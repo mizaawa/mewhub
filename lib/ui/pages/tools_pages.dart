@@ -17,17 +17,21 @@ import '../../core/paths.dart';
 import '../../core/util.dart';
 import '../../data/backup.dart';
 import '../../data/database.dart';
+import '../../data/models_misc.dart';
 import '../../data/settings.dart';
 import '../../state/app_state.dart';
 import '../../state/settings_store.dart';
 import '../chat/model_picker.dart';
 import '../settings/config_transfer_pages.dart';
+import '../settings/webdav_dialog.dart';
 import '../export.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/image_viewer.dart';
 import '../widgets/markdown_view.dart';
 import '../widgets/motion.dart';
+import 'backup_browser_page.dart';
+import 'backup_restore.dart';
 
 export 'usage_stats_page.dart' show StatsPage;
 
@@ -41,7 +45,6 @@ class BackupPage extends StatefulWidget {
 class _BackupPageState extends State<BackupPage> {
   bool _busy = false;
   bool _secrets = true;
-  List<WebDavFile>? _remote;
 
   Future<void> _run(Future<void> Function() f) async {
     setState(() => _busy = true);
@@ -61,22 +64,7 @@ class _BackupPageState extends State<BackupPage> {
   }
 
   Future<void> _restoreBytes(Uint8List bytes) async {
-    final app = context.read<AppState>();
-    final store = context.read<SettingsStore>();
-    final ok = await confirm(
-      context,
-      t('从备份恢复？', 'Restore from backup?'),
-      message: t('设置会被替换，对话会按 ID 合并。', 'Settings are replaced; chats are merged by id.'),
-      ok: t('恢复', 'Restore'),
-    );
-    if (!ok) return;
-    final s = await BackupService(app.db).restore(bytes, store.value);
-    store.replace(s);
-    await store.flush();
-    app.favoriteIds = await app.db.favoriteMessageIds();
-    await app.refreshList();
-    app.newChat();
-    if (mounted) toast(context, t('恢复完成', 'Restored'));
+    await restoreBackupBytes(context, bytes);
   }
 
   Future<void> _exportLocal() => _run(() async {
@@ -95,19 +83,62 @@ class _BackupPageState extends State<BackupPage> {
     await _restoreBytes(await files.first.readAsBytes());
   });
 
-  Future<void> _webdavUpload() => _run(() async {
-    final s = context.read<SettingsStore>();
-    final bytes = await _build();
-    await WebDavClient(s.value.webDav).upload(BackupService.fileName(), bytes);
-    s.update((x) => x.copyWith(lastBackupAt: DateTime.now()));
-    await _webdavList();
-    if (mounted) toast(context, t('已上传', 'Uploaded'));
-  });
+  Future<void> _webdavUpload() async {
+    final store = context.read<SettingsStore>();
+    final app = context.read<AppState>();
+    final dav = store.value.webDav;
+    if (!dav.configured) return;
+    final progress = ValueNotifier(const _TransferProgress(phase: _TransferPhase.packing));
+    unawaited(
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        useRootNavigator: true,
+        builder: (_) => _TransferProgressDialog(progress: progress),
+      ),
+    );
+    try {
+      final bytes = await BackupService(app.db).build(store.value, includeSecrets: _secrets);
+      final name = BackupService.fileName();
+      progress.value = _TransferProgress(phase: _TransferPhase.uploading, total: bytes.length);
+      await WebDavClient(dav).upload(
+        name,
+        bytes,
+        onProgress: (sent, total) => progress.value = _TransferProgress(
+          phase: sent >= total ? _TransferPhase.waiting : _TransferPhase.uploading,
+          sent: sent,
+          total: total,
+        ),
+      );
+      // The local copy only feeds the browser; a disk error must not turn a
+      // completed upload into a failure message.
+      try {
+        await BackupLibrary.save(name, bytes);
+      } catch (_) {}
+      store.update((x) => x.copyWith(lastBackupAt: DateTime.now()));
+      if (mounted) Navigator.of(context, rootNavigator: true).pop();
+      if (mounted) {
+        toast(context, t('已上传 ${formatBytes(bytes.length)}', 'Uploaded ${formatBytes(bytes.length)}'));
+      }
+    } catch (e) {
+      if (mounted) Navigator.of(context, rootNavigator: true).pop();
+      if (mounted) toast(context, '$e', error: true);
+    }
+  }
 
-  Future<void> _webdavList() async {
-    final s = context.read<SettingsStore>().value;
-    final list = await WebDavClient(s.webDav).list();
-    if (mounted) setState(() => _remote = list);
+  Future<void> _editWebDav(SettingsStore store, WebDavConfig dav) async {
+    final next = await showWebDavDialog(context, dav);
+    if (next == null) return;
+    store.update((s) => s.copyWith(webDav: next));
+  }
+
+  void _openBrowser() {
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const BackupBrowserPage()));
+  }
+
+  String _davSummary(WebDavConfig dav) {
+    final who = dav.username.isEmpty ? t('未填写账号', 'no account') : dav.username;
+    return '${dav.url}\n$who · ${dav.path}';
   }
 
   @override
@@ -164,72 +195,39 @@ class _BackupPageState extends State<BackupPage> {
             SettingsGroup(
               index: 2,
               title: 'WebDAV',
+              footer: t(
+                '服务器、账号、密码和目录都在同一个对话框里修改；上传和下载会显示实时进度。',
+                'Server, account, password and folder are edited in one dialog; transfers show live progress.',
+              ),
               children: [
                 ListTile(
                   leading: const IconBadge(Icons.cloud_outlined),
                   title: Text(t('服务器', 'Server')),
-                  subtitle: Text(dav.url.isEmpty ? t('未配置（坚果云、Nextcloud 等）', 'Not set (Nextcloud, etc.)') : dav.url),
-                  onTap: () async {
-                    final url = await promptText(
-                      context,
-                      'WebDAV URL',
-                      initial: dav.url,
-                      hint: 'https://dav.jianguoyun.com/dav/',
-                    );
-                    if (url == null || !context.mounted) return;
-                    final user = await promptText(context, t('用户名', 'Username'), initial: dav.username);
-                    if (user == null || !context.mounted) return;
-                    final pass = await promptText(
-                      context,
-                      t('密码 / 应用密码', 'Password / app password'),
-                      initial: dav.password,
-                    );
-                    if (pass == null) return;
-                    store.update(
-                      (x) => x.copyWith(
-                        webDav: dav.copyWith(url: url.trim(), username: user.trim(), password: pass),
-                      ),
-                    );
-                  },
-                ),
-                ListTile(
-                  leading: const IconBadge(Icons.folder_open_outlined),
-                  title: Text(t('远程目录', 'Remote folder')),
-                  subtitle: Text(dav.path),
-                  onTap: () async {
-                    final v = await promptText(context, t('远程目录', 'Remote folder'), initial: dav.path);
-                    if (v != null) store.update((x) => x.copyWith(webDav: dav.copyWith(path: v.trim())));
-                  },
+                  subtitle: Text(
+                    dav.configured ? _davSummary(dav) : t('未配置（坚果云、Nextcloud 等）', 'Not set (Nextcloud, etc.)'),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => _editWebDav(store, dav),
                 ),
                 ListTile(
                   enabled: dav.configured,
                   leading: const IconBadge(Icons.cloud_upload_outlined),
                   title: Text(t('立即备份到 WebDAV', 'Back up to WebDAV now')),
+                  subtitle: Text(t('打包并上传，显示实时进度', 'Packs and uploads with live progress')),
                   onTap: _webdavUpload,
                 ),
                 ListTile(
                   enabled: dav.configured,
-                  leading: const IconBadge(Icons.cloud_download_outlined),
-                  title: Text(t('查看远程备份', 'Browse remote backups')),
-                  onTap: () => _run(_webdavList),
+                  leading: const IconBadge(Icons.folder_copy_outlined),
+                  title: Text(t('查看备份文件', 'Browse backup files')),
+                  subtitle: Text(
+                    t('本地与云端合并列表，可搜索、分页、下载和应用', 'Local and cloud in one list: search, page, download, apply'),
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: _openBrowser,
                 ),
-                if (_remote != null)
-                  for (final f in _remote!)
-                    ListTile(
-                      leading: const Icon(Icons.archive_outlined),
-                      title: Text(f.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                      subtitle: Text(
-                        '${formatBytes(f.size)}${f.modified == null ? '' : ' · ${formatDateTime(f.modified!.toLocal())}'}',
-                      ),
-                      onTap: () => _run(() async => _restoreBytes(await WebDavClient(dav).download(f.href))),
-                      trailing: IconButton(
-                        icon: const Icon(Icons.delete_outline_rounded),
-                        onPressed: () => _run(() async {
-                          await WebDavClient(dav).delete(f.href);
-                          await _webdavList();
-                        }),
-                      ),
-                    ),
               ],
             ),
             SettingsGroup(
@@ -1033,6 +1031,63 @@ class AboutPage extends StatelessWidget {
               ],
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+enum _TransferPhase { packing, uploading, waiting }
+
+class _TransferProgress {
+  const _TransferProgress({required this.phase, this.sent = 0, this.total = 0});
+  final _TransferPhase phase;
+  final int sent;
+  final int total;
+
+  /// null shows an indeterminate bar (packing, or waiting on the server).
+  double? get value {
+    if (phase != _TransferPhase.uploading || total <= 0) return null;
+    return (sent / total).clamp(0.0, 1.0);
+  }
+}
+
+/// Modal progress for a WebDAV upload: packing, a real byte percentage while
+/// the request body streams out, then waiting for the server's response.
+class _TransferProgressDialog extends StatelessWidget {
+  const _TransferProgressDialog({required this.progress});
+  final ValueNotifier<_TransferProgress> progress;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    return PopScope(
+      canPop: false,
+      child: AlertDialog(
+        title: Text(t('正在备份', 'Backing up')),
+        content: ValueListenableBuilder<_TransferProgress>(
+          valueListenable: progress,
+          builder: (context, p, _) => Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              LinearProgressIndicator(value: p.value, minHeight: 6, borderRadius: BorderRadius.circular(3)),
+              const SizedBox(height: 16),
+              Text(switch (p.phase) {
+                _TransferPhase.packing => t('正在打包设置、对话和附件…', 'Packing settings, chats and files…'),
+                _TransferPhase.uploading => t('正在上传到 WebDAV…', 'Uploading to WebDAV…'),
+                _TransferPhase.waiting => t('正在等待服务器确认…', 'Waiting for the server…'),
+              }),
+              if (p.total > 0) ...[
+                const SizedBox(height: 6),
+                Text(
+                  '${formatBytes(p.sent)} / ${formatBytes(p.total)} · ${(p.sent / p.total * 100).round()}%',
+                  style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+              ],
+            ],
+          ),
         ),
       ),
     );

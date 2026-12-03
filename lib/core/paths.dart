@@ -23,6 +23,10 @@ class AppPaths {
   static Directory get files => Directory(p.join(support.path, 'files'));
   static Directory get avatars => Directory(p.join(support.path, 'avatars'));
   static Directory get backgrounds => Directory(p.join(support.path, 'backgrounds'));
+
+  /// Backup archives downloaded from (or uploaded to) WebDAV, kept so the
+  /// browser can list them offline and restore without re-downloading.
+  static Directory get backups => Directory(p.join(support.path, 'backups'));
   static Directory get exports => Directory(p.join(cache.path, 'exports'));
 
   static String get dbPath => p.join(support.path, 'mewhub.db');
