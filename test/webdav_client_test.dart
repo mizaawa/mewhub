@@ -19,7 +19,9 @@ class _FakeDav {
   /// Names whose href is written verbatim, to imitate servers that return
   /// malformed or unencoded hrefs.
   final rawHrefs = <String>{};
-  String? lastDestination;
+  final moveDestinations = <String>[];
+  int? rejectPathMoveWith;
+  int? rejectAbsoluteMoveWith;
 
   /// When set, the next PUT answers with this status instead of storing.
   int? failPut;
@@ -77,8 +79,16 @@ class _FakeDav {
       return;
     }
     if (req.method == 'MOVE') {
-      lastDestination = req.headers.value('destination');
-      final dest = Uri.parse(lastDestination!).path;
+      final destination = req.headers.value('destination')!;
+      moveDestinations.add(destination);
+      final uri = Uri.parse(destination);
+      final rejection = uri.hasAuthority ? rejectAbsoluteMoveWith : rejectPathMoveWith;
+      if (rejection != null) {
+        res.statusCode = rejection;
+        await res.close();
+        return;
+      }
+      final dest = uri.path;
       final moved = files.remove(path);
       if (moved == null) {
         res.statusCode = 404;
@@ -170,7 +180,8 @@ void main() {
     });
   });
 
-  test('upload writes a .part object, then moves it to the final name', () async {
+  test('a reverse proxy can finalize a staged upload without resolving its public host', () async {
+    fake.rejectAbsoluteMoveWith = HttpStatus.badGateway;
     final bytes = Uint8List.fromList(List<int>.generate(200000, (i) => i % 256));
     final progress = <int>[];
     await _real(() async {
@@ -190,11 +201,55 @@ void main() {
     // The final name only appears once the body was moved there.
     expect(fake.files['/dav/mewhub_backups/mewhub_backup_20260102_100000.zip'], bytes);
     expect(fake.files.keys.where((k) => k.endsWith('.part')), isEmpty);
-    expect(fake.lastDestination, '${fake.url}/mewhub_backups/mewhub_backup_20260102_100000.zip');
+    expect(fake.moveDestinations, ['/dav/mewhub_backups/mewhub_backup_20260102_100000.zip']);
     expect(progress.first, 0);
     expect(progress.last, bytes.length);
     expect(progress, orderedEquals([...progress]..sort()));
     expect(progress.length, greaterThan(2));
+  });
+
+  for (final status in [HttpStatus.badRequest, HttpStatus.badGateway]) {
+    test('a server rejecting a path with $status retries MOVE, not PUT, using an absolute URI', () async {
+      fake.rejectPathMoveWith = status;
+      const name = '备份 copy.zip';
+      final bytes = Uint8List.fromList([4, 2]);
+      await _real(() => fake.client.upload(name, bytes));
+      final encodedPath = '/dav/mewhub_backups/${Uri.encodeComponent(name)}';
+      expect(fake.moveDestinations, [encodedPath, '${Uri.parse(fake.url).origin}$encodedPath']);
+      expect(fake.calls.where((c) => c.startsWith('PUT ')), hasLength(1));
+      expect(fake.files, {'/dav/mewhub_backups/$name': bytes});
+    });
+  }
+
+  test('a permission error is not retried and cleanup preserves an existing archive', () async {
+    fake.rejectPathMoveWith = HttpStatus.forbidden;
+    const path = '/dav/mewhub_backups/existing.zip';
+    fake.files[path] = [42];
+    await _real(() async {
+      await expectLater(
+        fake.client.upload('existing.zip', Uint8List.fromList([1])),
+        throwsA(isA<ApiException>().having((e) => e.status, 'status', HttpStatus.forbidden)),
+      );
+    });
+    expect(fake.moveDestinations, [path]);
+    expect(fake.calls.last, 'DELETE $path.part');
+    expect(fake.files, {
+      path: [42],
+    });
+  });
+
+  test('a failed fallback still reports failure and removes only the staged file', () async {
+    fake.rejectPathMoveWith = HttpStatus.badRequest;
+    fake.rejectAbsoluteMoveWith = HttpStatus.insufficientStorage;
+    await _real(() async {
+      await expectLater(
+        fake.client.upload('new.zip', Uint8List.fromList([1])),
+        throwsA(isA<ApiException>().having((e) => e.status, 'status', HttpStatus.insufficientStorage)),
+      );
+    });
+    expect(fake.moveDestinations, hasLength(2));
+    expect(fake.calls.last, 'DELETE /dav/mewhub_backups/new.zip.part');
+    expect(fake.files, isEmpty);
   });
 
   test('a rejected upload leaves no archive and removes the temp object', () async {

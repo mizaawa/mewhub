@@ -256,7 +256,7 @@ class WebDavClient {
       // uplink. Interrupted uploads are safe now that they use a temp name.
       final res = await Net.sendRequest(request, timeout: const Duration(minutes: 20));
       await res.stream.drain<void>();
-      await Net.text('MOVE', _uri(temp), headers: {..._auth, 'Destination': _uri(name).toString(), 'Overwrite': 'T'});
+      await _finishUpload(_uri(temp), _uri(name));
     } catch (_) {
       // Best effort: a stale temp file is invisible to the browser, but it
       // still wastes space on the server.
@@ -264,6 +264,23 @@ class WebDavClient {
         await Net.text('DELETE', _uri(temp), headers: _auth);
       } catch (_) {}
       rethrow;
+    }
+  }
+
+  Future<void> _finishUpload(Uri source, Uri target) async {
+    Future<void> move(String destination) =>
+        Net.text('MOVE', source, headers: {..._auth, 'Destination': destination, 'Overwrite': 'T'});
+
+    // The archive stays on the same server. Behind a reverse proxy, the public
+    // authority may differ from the backend's; an absolute URL can yield 502.
+    final path = target.hasQuery ? '${target.path}?${target.query}' : target.path;
+    try {
+      await move(path);
+    } on ApiException catch (e) {
+      // Some servers accept only the absolute URI form. Retry just the rename,
+      // never the body, and don't turn auth, lock or quota failures into retries.
+      if (e.status != HttpStatus.badRequest && e.status != HttpStatus.badGateway) rethrow;
+      await move(target.toString());
     }
   }
 
