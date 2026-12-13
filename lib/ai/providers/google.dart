@@ -206,6 +206,14 @@ class GoogleProvider extends AiProvider {
     if (p.model.builtInTools.contains(BuiltInTool.urlContext)) {
       tools.add({'url_context': <String, dynamic>{}});
     }
+    if (p.requireSearchFunction && !p.model.builtInTools.contains(BuiltInTool.urlContext)) {
+      body['toolConfig'] = {
+        'functionCallingConfig': {
+          'mode': 'ANY',
+          'allowedFunctionNames': ['search_web'],
+        },
+      };
+    }
     if (tools.isNotEmpty) body['tools'] = tools;
     body['safetySettings'] = [
       for (final c in const [

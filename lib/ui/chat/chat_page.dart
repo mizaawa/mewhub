@@ -576,8 +576,14 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
                       },
                       searchEnabled: a.enableWebSearch,
                       onToggleSearch: () {
-                        final on = !a.enableWebSearch;
-                        store.upsertAssistant(a.copyWith(enableWebSearch: on));
+                        final current = c.assistant;
+                        final on = !current.enableWebSearch;
+                        final issue = on ? c.webSearchIssue : null;
+                        if (issue != null) {
+                          toast(context, issue, error: true);
+                          return;
+                        }
+                        store.upsertAssistant(current.copyWith(enableWebSearch: on));
                         toast(context, on ? t('联网搜索已开启', 'Web search on') : t('联网搜索已关闭', 'Web search off'));
                       },
                       reasoning: c.reasoning,

@@ -289,7 +289,7 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
                           children: [
                             Text(t('前往 Zako AI', 'Visit Zako AI'), style: const TextStyle(fontWeight: FontWeight.w700)),
                             const SizedBox(height: 3),
-                            const Text('www.zayuapi.com', style: TextStyle(fontSize: 12)),
+                            const Text(zakoWebsiteHost, style: TextStyle(fontSize: 12)),
                           ],
                         ),
                       ),

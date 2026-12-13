@@ -85,6 +85,7 @@ class GenerationParams {
     this.extraBodies = const [],
     this.stream = true,
     this.useBuiltInSearch = false,
+    this.requireWebSearch = false,
     this.sessionId,
   });
 
@@ -98,6 +99,13 @@ class GenerationParams {
   final List<CustomBody> extraBodies;
   final bool stream;
   final bool useBuiltInSearch;
+
+  /// Request a search on the first round only. After a tool result (including
+  /// a refusal or error), the model must be free to answer without another call.
+  final bool requireWebSearch;
+  bool get requireSearchFunction =>
+      requireWebSearch && !useBuiltInSearch && model.tools && tools.any((tool) => tool.name == 'search_web');
+
   final String? sessionId;
 }
 

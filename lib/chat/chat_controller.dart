@@ -26,9 +26,11 @@ import 'accumulator.dart';
 import 'auto_compression.dart';
 import 'helpers.dart';
 import 'prompt_builder.dart';
+import 'web_search.dart';
 
 /// Called by the UI to resolve a pending tool approval.
 typedef ApprovalDecision = ({String callId, bool approved, String? reason});
+typedef ResolvedChatModel = ({ProviderConfig provider, ModelConfig model});
 
 /// Owns one open conversation: sending, streaming, tool loop, branches.
 class ChatController extends ChangeNotifier {
@@ -83,9 +85,15 @@ class ChatController extends ChangeNotifier {
   /// The level last picked in any chat wins over the assistant's stored one.
   ReasoningLevel get reasoning => settings.lastReasoning ?? assistant.reasoning;
 
-  ({ProviderConfig provider, ModelConfig model})? get resolvedModel {
+  ResolvedChatModel? get resolvedModel {
     final s = settings;
     return s.findModel(_conv.modelId) ?? s.findModel(assistant.chatModelId) ?? s.findModel(s.chatModelId);
+  }
+
+  String? get webSearchIssue {
+    final resolved = resolvedModel;
+    if (resolved == null) return null;
+    return WebSearchRoute.resolve(resolved.provider, resolved.model, settings.currentSearch).error;
   }
 
   // ------------------------------------------------------------------ public
@@ -242,12 +250,10 @@ class ChatController extends ChangeNotifier {
 
   // ---------------------------------------------------------------- internal
 
-  Future<List<AppTool>> _collectTools(ModelConfig model) async {
-    final a = assistant;
-    final s = settings;
+  Future<List<AppTool>> _collectTools(AppSettings s, Assistant a, WebSearchRoute? search) async {
     final tools = <AppTool>[
       ...buildLocalTools(a.localTools, latex: s.display.latex),
-      if (a.enableWebSearch && !_useBuiltInSearch(model)) ...buildSearchTools(s),
+      if (search == WebSearchRoute.service) ...buildSearchTools(s),
       if (a.enableMemory) ...buildMemoryTools(db, assistantId: a.useGlobalMemory ? null : a.id),
     ];
     final servers = [
@@ -311,11 +317,13 @@ class ChatController extends ChangeNotifier {
     }
   }
 
-  bool _useBuiltInSearch(ModelConfig model) =>
-      assistant.enableWebSearch && model.builtInTools.contains(BuiltInTool.search);
-
   Future<void> _generate({String? targetNodeId}) async {
     if (_disposed || _generating) return;
+    // Capture the turn before persistence, background setup or MCP can yield.
+    // Toggling search while a reply is in flight applies to the next send.
+    final snapshot = settings;
+    final a = assistant;
+    final resolved = resolvedModel;
     _generating = true;
     _epoch++;
     final epoch = _epoch;
@@ -331,7 +339,9 @@ class ChatController extends ChangeNotifier {
       } catch (e) {
         debugPrint('Unable to start background generation: $e');
       }
-      if (!cancel.isCancelled && !_disposed) await _generateResponse(targetNodeId: targetNodeId, epoch: epoch);
+      if (!cancel.isCancelled && !_disposed) {
+        await _generateResponse(snapshot, a, resolved, targetNodeId: targetNodeId, epoch: epoch);
+      }
     } catch (e) {
       if (!cancel.isCancelled) lastError = '$e';
     } finally {
@@ -349,9 +359,14 @@ class ChatController extends ChangeNotifier {
     }
   }
 
-  Future<void> _generateResponse({String? targetNodeId, required int epoch}) async {
+  Future<void> _generateResponse(
+    AppSettings settings,
+    Assistant a,
+    ResolvedChatModel? resolved, {
+    String? targetNodeId,
+    required int epoch,
+  }) async {
     bool live() => epoch == _epoch && !_disposed;
-    final resolved = resolvedModel;
     if (resolved == null) {
       lastError = t('请先在设置里添加供应商并选择模型', 'Add a provider and pick a model in Settings first');
       notifyListeners();
@@ -362,6 +377,12 @@ class ChatController extends ChangeNotifier {
         !provider.trimmedBaseUrl.contains('127.0.0.1') &&
         !provider.trimmedBaseUrl.contains('localhost')) {
       lastError = t('「${provider.name}」还没有填写 API Key', '"${provider.name}" has no API key yet');
+      notifyListeners();
+      return;
+    }
+    final search = a.enableWebSearch ? WebSearchRoute.resolve(provider, model, settings.currentSearch) : null;
+    if (search?.error case final String issue) {
+      lastError = issue;
       notifyListeners();
       return;
     }
@@ -378,9 +399,8 @@ class ChatController extends ChangeNotifier {
     _conv = _conv.upsertMessage(nodeId, msg);
     notifyListeners();
 
-    final a = assistant;
     final ai = providerFor(provider);
-    final tools = model.tools ? await _collectTools(model) : <AppTool>[];
+    final tools = model.tools ? await _collectTools(settings, a, search) : <AppTool>[];
     final toolMap = {for (final t in tools) t.name: t};
     final memories = a.enableMemory
         ? await memoriesForPrompt(db, assistantId: a.useGlobalMemory ? null : a.id)
@@ -414,28 +434,45 @@ class ChatController extends ChangeNotifier {
           extraModeIds: _conv.modeIds,
           memories: memories,
           recentTitles: recent,
-          toolHints: [for (final tool in tools) ?tool.promptHint],
+          toolHints: [
+            for (final tool in tools) ?tool.promptHint,
+            if (round == 0 && search != null) search.firstRoundHint,
+          ],
         );
-        final params = GenerationParams(
+        final requireSearch =
+            round == 0 && search != null && WebSearchRoute.canSetChoice([...model.bodies, ...a.bodies]);
+        GenerationParams params(bool forceSearch) => GenerationParams(
           model: model,
           temperature: a.temperature,
           topP: a.topP,
           maxTokens: a.maxTokens,
-          reasoning: reasoning,
+          reasoning: settings.lastReasoning ?? a.reasoning,
           tools: tools.map((e) => e.spec).toList(),
           extraHeaders: a.headers,
           extraBodies: a.bodies,
           stream: a.stream,
-          useBuiltInSearch: _useBuiltInSearch(model),
+          useBuiltInSearch: search == WebSearchRoute.builtIn,
+          requireWebSearch: forceSearch,
           sessionId: _conv.id,
         );
         acc.usage = const TokenUsage();
-        await _streamWithRetry(ai, prompt, params, cancel, acc, (parts) {
+        var received = false;
+        void update(List<Part> parts) {
+          received = true;
           if (!live()) return;
           msg = msg.copyWith(parts: parts);
           _conv = _conv.upsertMessage(nodeId, msg);
           _scheduleNotify();
-        });
+        }
+
+        try {
+          await _streamWithRetry(ai, prompt, params(requireSearch), cancel, acc, update);
+        } on ApiException catch (e) {
+          // Some compatible gateways accept tools but reject a named choice.
+          // Keep the tools and instruction, never replay a partially streamed reply.
+          if (!requireSearch || received || cancel.isCancelled || !WebSearchRoute.choiceRejected(e)) rethrow;
+          await _streamWithRetry(ai, prompt, params(false), cancel, acc, update);
+        }
         acc.closeAll();
         totalUsage = totalUsage + acc.usage;
         if (!acc.usage.isEmpty) {

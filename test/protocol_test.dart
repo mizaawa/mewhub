@@ -154,6 +154,28 @@ void main() {
     expect(r.body.containsKey('temperature'), isFalse);
   });
 
+  test('web search uses each protocol’s named function choice without forcing extended thinking', () async {
+    const search = ToolSpec(name: 'search_web', description: 'Search', parameters: {'type': 'object'});
+    final model = ModelConfig(modelId: 'fixture', abilities: {ModelAbility.tool});
+    Future<Captured> capture(ProviderKind kind, {bool thinking = false}) => runAgainst(
+      (base) => ProviderConfig(kind: kind, name: 'test', baseUrl: base, useResponsesApi: kind == ProviderKind.openai),
+      const [],
+      GenerationParams(model: thinking ? reasoningTools : model, tools: [search], requireWebSearch: true),
+    );
+
+    final responses = await capture(ProviderKind.openai);
+    expect(responses.body['tool_choice'], {'type': 'function', 'name': 'search_web'});
+    final claude = await capture(ProviderKind.anthropic);
+    expect(claude.body['tool_choice'], {'type': 'tool', 'name': 'search_web'});
+    final thinking = await capture(ProviderKind.anthropic, thinking: true);
+    expect(thinking.body, isNot(contains('tool_choice')));
+    final gemini = await capture(ProviderKind.google);
+    expect(gemini.body['toolConfig']['functionCallingConfig'], {
+      'mode': 'ANY',
+      'allowedFunctionNames': ['search_web'],
+    });
+  });
+
   test('OpenAI Responses: reasoning summary, encrypted content, function call', () async {
     final searchStatuses = <(String, bool)>[];
     final r = await runAgainst(
@@ -214,6 +236,7 @@ void main() {
         reasoning: ReasoningLevel.medium,
         tools: [timeTool],
         useBuiltInSearch: true,
+        requireWebSearch: true,
       ),
       messages: [ChatMessage.text(Role.system, 'sys'), ChatMessage.text(Role.user, 'hi')],
       onParts: (parts) {
@@ -228,6 +251,7 @@ void main() {
     expect(r.path, '/v1/responses');
     expect(r.body['store'], isFalse);
     expect(r.body['instructions'], 'sys');
+    expect(r.body['tool_choice'], {'type': 'web_search'});
     expect(r.body['reasoning'], {'summary': 'auto', 'effort': 'medium'});
     expect(r.body['include'], ['reasoning.encrypted_content']);
     expect((r.body['tools'] as List).map((tool) => (tool as Map)['type']), contains('web_search'));

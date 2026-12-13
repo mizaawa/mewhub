@@ -15,6 +15,8 @@
 
 MewHub 是一个多供应商 AI 聊天客户端，功能参考 [RikkaHub](https://github.com/rikkahub/rikkahub)，用 Flutter 重写以同时支持 Android 与 iOS。界面是奶白色系，动画贯穿全程。
 
+> **推广 · [Zako AI](https://www.zakoapi.ai)**：在「设置 → 供应商」中选择 Zako AI，填写 API Key 即可使用。内置 API 地址为 `https://api.zakoapi.ai`，无需添加 `/v1`。
+
 ### 功能
 
 - **四种协议原生实现**：OpenAI Chat Completions、OpenAI Responses、Anthropic Messages、Google Gemini，全部流式输出
@@ -86,6 +88,8 @@ flutter run
 ## English
 
 MewHub is a multi-provider AI chat client inspired by [RikkaHub](https://github.com/rikkahub/rikkahub), rebuilt in Flutter for Android and iOS, with a milk-white theme and motion throughout.
+
+> **Ad · [Zako AI](https://www.zakoapi.ai)**: Select Zako AI under Settings → Providers and enter your API key. The preset uses `https://api.zakoapi.ai` without a `/v1` suffix.
 
 **Highlights:** native OpenAI Chat / OpenAI Responses / Anthropic / Gemini streaming; any compatible gateway with custom URLs, headers, bodies and key rotation; reasoning controls mapped per vendor; agent tool loop with web search, page reading, memory and MCP, with in-chat drawers to toggle MCP servers, modes, lorebooks and quick messages; an opt-in local coordinate plotting tool with 2D curves, interactive 3D surfaces (one-finger orbit, two-finger pan/zoom), points, segments, on-device rendering and full-screen editing; vision and document attachments; a RikkaHub-style cropper for camera and gallery photos (drag the corners, pinch to zoom, rotate, preset ratios); Android gallery selection with compatibility support for older devices; a chat list that runs behind a compact composer with model and reasoning controls inside the input; parallel background chats with Android streaming and completion notifications; a conversation history page with pinning, swipe-to-delete and undo, plus message search scoped by assistant with relevance/time sorting and highlighted matches; message branches, forks, favorites and context compression; replies that write themselves in character by character; editing a sent message always applies and regenerates, and a stopped reply keeps the text that arrived as context; assistants with lorebooks, regexes and SillyTavern card import; translation, image generation, TTS, usage stats, a WebDAV backup center with one-dialog setup, live transfer progress and a merged local/cloud browser, and multi-code QR transfer of the whole configuration; light/dark themes with six accents that tint the whole interface, Chinese and English.
 

@@ -19,10 +19,10 @@ void main() {
     final p = list.first;
     expect(p.name, 'Zako AI');
     expect(p.isZako, isTrue);
-    expect(p.baseUrl, 'https://api.zayuapi.com');
+    expect(p.baseUrl, 'https://api.zakoapi.ai');
     expect(p.kind, ProviderKind.openai);
     expect(p.useResponsesApi, isTrue);
-    expect(p.balanceUrl.replaceAll('{{baseUrl}}', p.trimmedBaseUrl), 'https://api.zayuapi.com/usage');
+    expect(p.balanceUrl.replaceAll('{{baseUrl}}', p.trimmedBaseUrl), 'https://api.zakoapi.ai/usage');
     expect(p.apiKey, isEmpty);
     expect(p.enabled, isTrue);
     expect(list.any((p) => p.id == 'p-ollama'), isFalse);
@@ -78,6 +78,12 @@ void main() {
     expect(list.first.responsesPath, '/custom/responses');
     expect(list.first.models.single.modelId, 'my-model');
     expect(list.where((p) => p.isZako), hasLength(1));
+
+    final previous = p.copyWith(baseUrl: 'https://api.old.example');
+    final migrated = AppSettings.fromJson({
+      'providers': [previous.toJson()],
+    }).providers.first;
+    expect(migrated.toJson(), p.toJson());
   });
 
   test('normalization repairs tampered Zako name and base URL', () {

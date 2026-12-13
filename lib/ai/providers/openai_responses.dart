@@ -235,6 +235,9 @@ class OpenAiResponsesProvider extends AiProvider with OpenAiCommon {
     }
     if (p.useBuiltInSearch) {
       tools.add({'type': 'web_search'});
+      if (p.requireWebSearch) body['tool_choice'] = {'type': 'web_search'};
+    } else if (p.requireSearchFunction) {
+      body['tool_choice'] = {'type': 'function', 'name': 'search_web'};
     }
     if (tools.isNotEmpty) body['tools'] = tools;
 

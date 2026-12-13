@@ -170,7 +170,13 @@ class OpenAiChatProvider extends AiProvider with OpenAiCommon {
           },
       ];
     }
-    if (p.useBuiltInSearch && host == 'openrouter.ai') {
+    if (p.requireSearchFunction) {
+      body['tool_choice'] = {
+        'type': 'function',
+        'function': {'name': 'search_web'},
+      };
+    }
+    if (p.useBuiltInSearch && config.supportsBuiltInSearch) {
       body['plugins'] = [
         {'id': 'web'},
       ];

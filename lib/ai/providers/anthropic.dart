@@ -231,6 +231,11 @@ class AnthropicProvider extends AiProvider {
     if (p.useBuiltInSearch) {
       tools.add({'type': 'web_search_20250305', 'name': 'web_search', 'max_uses': 5});
     }
+    // Extended thinking only accepts auto/none. Keep the search instruction
+    // and tools available without sending an incompatible forced choice.
+    if (!thinking && p.requireWebSearch && (p.useBuiltInSearch || p.requireSearchFunction)) {
+      body['tool_choice'] = {'type': 'tool', 'name': p.useBuiltInSearch ? 'web_search' : 'search_web'};
+    }
     if (tools.isNotEmpty) {
       if (config.promptCaching) tools.last['cache_control'] = _cache;
       body['tools'] = tools;

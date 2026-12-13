@@ -261,6 +261,11 @@ class ProviderConfig {
 
   String get trimmedBaseUrl => baseUrl.trim().replaceAll(RegExp(r'/+$'), '');
 
+  /// Chat Completions has no generic native search tool. Its OpenRouter
+  /// adapter can request the web plugin; the other protocols have native tools.
+  bool get supportsBuiltInSearch =>
+      kind != ProviderKind.openai || useResponsesApi || Uri.tryParse(trimmedBaseUrl)?.host == 'openrouter.ai';
+
   ModelConfig? findModel(String id) {
     for (final m in models) {
       if (m.id == id) return m;
