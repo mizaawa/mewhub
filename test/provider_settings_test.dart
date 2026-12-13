@@ -86,7 +86,7 @@ void main() {
       await tester.pumpWidget(app(const ProviderDetailPage(providerId: zakoProviderId), dark: dark));
       await tester.pumpAndSettle();
       expect(find.text('前往 Zako AI'), findsOneWidget);
-      expect(find.text('www.zakoapi.ai'), findsOneWidget);
+      expect(find.text('zakoapi.ai'), findsOneWidget);
       expect(find.byIcon(Icons.delete_outline_rounded), findsNothing);
       expect(find.text('始终启用'), findsNothing);
       expect(find.text('官方供应商无法停用'), findsNothing);
@@ -107,7 +107,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(launches.single.method, 'launch');
       final args = launches.single.arguments as Map;
-      expect(args['url'], 'https://www.zakoapi.ai');
+      expect(args['url'], 'https://zakoapi.ai');
       expect(args['useWebView'], isFalse);
       expect(args['useSafariVC'], isFalse);
       expect(tester.takeException(), isNull);

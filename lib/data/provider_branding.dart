@@ -1,9 +1,8 @@
 import '../ai/provider_config.dart';
 
 const zakoProviderId = 'p-zako';
-const _zakoDomain = 'zakoapi.ai';
-const zakoBaseUrl = 'https://api.$_zakoDomain';
-const zakoWebsiteHost = 'www.$_zakoDomain';
+const zakoWebsiteHost = 'zakoapi.ai';
+const zakoBaseUrl = 'https://api.$zakoWebsiteHost';
 const zakoWebsite = 'https://$zakoWebsiteHost';
 
 /// Website icons bundled with the app; provenance is in assets/providers/SOURCES.json.

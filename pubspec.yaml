@@ -2,7 +2,7 @@ name: mewhub
 description: "MewHub - an elegant multi-provider AI chat client for Android & iOS."
 publish_to: 'none'
 
-version: 1.10.2+11002
+version: 1.10.3+11003
 
 environment:
   sdk: ^3.13.0
