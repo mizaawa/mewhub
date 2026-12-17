@@ -28,8 +28,10 @@ MewHub 是一个多供应商 AI 聊天客户端，功能参考 [RikkaHub](https:
 - **MCP**：远程 Streamable HTTP 与 SSE 服务器，按工具开关；聊天输入框「+」里的 MCP 抽屉显示实时连接状态并一键开关，会话过期自动重连；MCP 工具默认直接执行，不再逐次请求确认
 - **模型内置能力**：OpenAI / Claude / Gemini 原生联网搜索、Gemini URL 上下文、生图模型
 - **多模态**：图片、拍照、PDF / Word / PPT / Excel / EPUB / 代码等文档（本地提取文本）；拍照和相册图片会先进入裁剪器：图片居中留边，拖动边角裁剪、松手后选区自动放大回到中间，支持双指缩放、旋转和自由 / 原图 / 1:1 / 4:3 / 3:4 / 16:9 / 9:16 比例；Android 10 以下通过系统相册兼容入口选择图片
+- **原地选字**：长按消息拖动选区。「复制」只复制选中的可见文字，「复制全部」保留整条原始 Markdown，「全选」选中当前消息。翻译、分叉、分享、删除等操作保留在消息下方的「…」。
+- **阅读与导出**：悬浮顶栏显示对话标题及「助手 / 模型（供应商）」，点第二行切换模型。滚动后用右侧圆形按钮逐条跳转。正文右滑打开对话地图，按问答轮次搜索、点卡片定位，左滑或返回退出；最左缘右滑仍打开历史。通过顶栏「⋮ → 导出对话」勾选消息，预览、保存或分享 Markdown / PNG，思考过程默认不导出。
 - **聊天界面**：消息一直延伸到输入框后面，追问建议浮在消息上，输入区只在底部渐隐；模型和思考强度收进输入框的操作行，阅读区域更大；助手参数里的 Temperature / Top P 附带用途说明
-- **对话管理**：历史页支持置顶、侧滑删除与撤销、保留置顶并清理其余记录；消息搜索可按当前 / 所有助手筛选，按相关度或时间排序并高亮命中；另有分支、分叉、收藏、上下文压缩、Markdown 导出、本对话用量面板
+- **对话管理**：历史页支持置顶、侧滑删除与撤销、保留置顶并清理其余记录；消息搜索可按当前 / 所有助手筛选，按相关度或时间排序并高亮命中；另有分支、分叉、收藏、上下文压缩、本对话用量面板
 - **流式书写**：回复逐字落屏而不是整段跳出，落后的文字会自动追赶，结束时光标收束；中途停止会留下已经到达的内容并标记为「已停止生成」，可一键继续，下一轮对话仍把它当作上下文
 - **后台会话**：发送后立即进入侧栏，可切换到新对话而不打断旧回复；生成中的标题旁显示进度，Android 后台持续流式生成并在完成时按通知设置提醒；相册多选图片会逐张进入裁剪器，Android 回收进程后可以恢复尚未发送的相册和拍照附件。iOS 后台运行时间由系统限制。
 - **助手**：系统提示词变量、开场白、预设消息、消息模板、正则替换、世界书与模式注入、独立参数与背景图；导入 SillyTavern 角色卡（PNG / JSON，V1-V3）与世界书
@@ -92,6 +94,8 @@ MewHub is a multi-provider AI chat client inspired by [RikkaHub](https://github.
 > **Ad · [Zako AI](https://zakoapi.ai)**: Select Zako AI under Settings → Providers and enter your API key. The preset uses `https://api.zakoapi.ai` without a `/v1` suffix.
 
 **Highlights:** native OpenAI Chat / OpenAI Responses / Anthropic / Gemini streaming; any compatible gateway with custom URLs, headers, bodies and key rotation; reasoning controls mapped per vendor; agent tool loop with web search, page reading, memory and MCP, with in-chat drawers to toggle MCP servers, modes, lorebooks and quick messages; an opt-in local coordinate plotting tool with 2D curves, interactive 3D surfaces (one-finger orbit, two-finger pan/zoom), points, segments, on-device rendering and full-screen editing; vision and document attachments; a RikkaHub-style cropper for camera and gallery photos (drag the corners, pinch to zoom, rotate, preset ratios); Android gallery selection with compatibility support for older devices; a chat list that runs behind a compact composer with model and reasoning controls inside the input; parallel background chats with Android streaming and completion notifications; a conversation history page with pinning, swipe-to-delete and undo, plus message search scoped by assistant with relevance/time sorting and highlighted matches; message branches, forks, favorites and context compression; replies that write themselves in character by character; editing a sent message always applies and regenerates, and a stopped reply keeps the text that arrived as context; assistants with lorebooks, regexes and SillyTavern card import; translation, image generation, TTS, usage stats, a WebDAV backup center with one-dialog setup, live transfer progress and a merged local/cloud browser, and multi-code QR transfer of the whole configuration; light/dark themes with six accents that tint the whole interface, Chinese and English.
+
+**Reading and export:** Long-press to copy selected visible text, copy the full Markdown source, or select the message. Tap the subtitle to switch models. Swipe right in chat for a searchable map of turns, or from the left edge for history. Use the top menu to export selected messages as Markdown or PNG. Reasoning is opt-in.
 
 **Privacy:** keys live in the iOS Keychain / Android Keystore; data stays in the app sandbox; no analytics; requests go only to endpoints you configure.
 

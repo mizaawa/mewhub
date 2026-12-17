@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
+import 'package:flutter_math_fork/ast.dart' as ast;
 import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'package:url_launcher/url_launcher.dart';
@@ -15,6 +16,7 @@ class MarkdownView extends StatelessWidget {
     required this.data,
     this.latex = true,
     this.codeWrap = false,
+    this.forExport = false,
     this.lineNumbers = false,
     this.selectable = false,
     this.fontScale = 1.0,
@@ -24,6 +26,7 @@ class MarkdownView extends StatelessWidget {
   final String data;
   final bool latex;
   final bool codeWrap;
+  final bool forExport;
   final bool lineNumbers;
   final bool selectable;
   final double fontScale;
@@ -100,7 +103,7 @@ class MarkdownView extends StatelessWidget {
         [...md.ExtensionSet.gitHubFlavored.inlineSyntaxes, if (latex) InlineMathSyntax()],
       ),
       builders: {
-        'pre': _CodeBuilder(wrap: codeWrap, lineNumbers: lineNumbers),
+        'pre': _CodeBuilder(wrap: codeWrap, lineNumbers: lineNumbers, forExport: forExport),
         if (latex) 'math': _MathBuilder(sheet.p!),
       },
       onTapLink: (text, href, title) {
@@ -115,7 +118,8 @@ class MarkdownView extends StatelessWidget {
 }
 
 class _CodeBuilder extends MarkdownElementBuilder {
-  _CodeBuilder({required this.wrap, required this.lineNumbers});
+  _CodeBuilder({required this.wrap, required this.lineNumbers, required this.forExport});
+  final bool forExport;
   final bool wrap;
   final bool lineNumbers;
 
@@ -134,6 +138,13 @@ class _CodeBuilder extends MarkdownElementBuilder {
     final lang = cls.startsWith('language-') ? cls.substring(9) : null;
     var code = (codeEl ?? element).textContent;
     if (code.endsWith('\n')) code = code.substring(0, code.length - 1);
+    if (forExport) {
+      return Container(
+        padding: const EdgeInsets.all(12),
+        color: MewThemeColors.of(context).codeSurface,
+        child: Text(code, style: const TextStyle(fontFamily: 'monospace', fontSize: 13)),
+      );
+    }
     return CodeBlock(code: code, language: lang, wrap: wrap, lineNumbers: lineNumbers);
   }
 }
@@ -160,12 +171,65 @@ class _MathBuilder extends MarkdownElementBuilder {
       textStyle: (parentStyle ?? style).copyWith(fontSize: (style.fontSize ?? 15) * (display ? 1.08 : 1.0)),
       onErrorFallback: (e) => Text(display ? '\$\$$tex\$\$' : '\$$tex\$', style: style),
     );
-    if (!display) return math;
+    Widget result = math;
+    // Math paints glyphs rather than selectable text. Give the same bounds a
+    // linear reading of its parsed tree, without changing layout or the TeX.
+    if (math.ast != null && SelectionContainer.maybeOf(context) != null) {
+      final plain = _linearMath(math.ast!.greenRoot);
+      if (plain.isNotEmpty) {
+        result = Stack(
+          children: [
+            SelectionContainer.disabled(child: math),
+            Positioned.fill(
+              child: ExcludeSemantics(
+                child: FittedBox(
+                  fit: BoxFit.fill,
+                  child: Text(plain, style: const TextStyle(inherit: false, color: Colors.transparent)),
+                ),
+              ),
+            ),
+          ],
+        );
+      }
+    }
+    if (!display) return result;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
-      child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: math),
+      child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: result),
     );
   }
+}
+
+String _linearMath(ast.GreenNode? node) {
+  String grouped(ast.GreenNode? n) {
+    final value = _linearMath(n);
+    return value.runes.length > 1 ? '($value)' : value;
+  }
+
+  String scripts(ast.GreenNode? sub, ast.GreenNode? sup) {
+    String digits(ast.GreenNode? n, String alphabet, String prefix) {
+      if (n == null) return '';
+      final value = _linearMath(n);
+      if (!RegExp(r'^[0-9]+$').hasMatch(value)) return '$prefix${grouped(n)}';
+      return value.codeUnits.map((d) => alphabet[d - 48]).join();
+    }
+
+    return digits(sub, '₀₁₂₃₄₅₆₇₈₉', '_') + digits(sup, '⁰¹²³⁴⁵⁶⁷⁸⁹', '^');
+  }
+
+  return switch (node) {
+    null => '',
+    ast.SymbolNode() => node.symbol,
+    ast.SpaceNode() => ' ',
+    ast.FracNode() => '${grouped(node.numerator)}/${grouped(node.denominator)}',
+    ast.SqrtNode() => '${_linearMath(node.index)}√${grouped(node.base)}',
+    ast.MultiscriptsNode() =>
+      '${scripts(node.presub, node.presup)}${_linearMath(node.base)}${scripts(node.sub, node.sup)}',
+    ast.NaryOperatorNode() =>
+      '${node.operator}${scripts(node.lowerLimit, node.upperLimit)}${_linearMath(node.naryand)}',
+    ast.LeftRightNode() => '${node.leftDelim ?? ''}${node.body.map(_linearMath).join()}${node.rightDelim ?? ''}',
+    _ => node.children.map(_linearMath).join(),
+  };
 }
 
 /// `$$ ... $$` on its own line(s).

@@ -52,9 +52,9 @@ void main() {
       final targets = find.descendant(of: navigation, matching: find.byType(InkWell));
       expect(targets, findsNWidgets(4));
       for (var i = 0; i < 4; i++) {
-        expect(tester.getSize(tiles.at(i)), const Size(24, 24));
+        expect(tester.getSize(tiles.at(i)), const Size(34, 34));
         expect(tester.getSize(targets.at(i)), const Size(48, 48));
-        // Hit the transparent padding, beyond the 24px visual tile.
+        // Hit the transparent padding, beyond the 34px circle.
         await tester.tapAt(tester.getCenter(targets.at(i)) + const Offset(20, 0));
       }
       expect(taps, [0, 1, 2, 3]);

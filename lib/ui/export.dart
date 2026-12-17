@@ -17,7 +17,7 @@ class ConversationExport {
     return base.replaceAll(RegExp(r'[\\/:*?"<>|\s]+'), '_');
   }
 
-  static String markdown(Conversation c) {
+  static String markdown(Conversation c, {bool includeReasoning = false}) {
     final b = StringBuffer('# ${c.title.isEmpty ? 'MewHub chat' : c.title}\n\n');
     b.writeln('> ${formatDateTime(c.createdAt)}\n');
     for (final m in c.currentMessages) {
@@ -26,17 +26,17 @@ class ConversationExport {
         Role.assistant => '🐱 ${m.modelName ?? 'Assistant'}',
         _ => m.role.name,
       };
-      b.writeln('### $who\n');
+      b.writeln('### $who · ${formatDateTime(m.createdAt)}\n');
       for (final part in m.parts) {
         switch (part) {
           case TextPart(:final text):
             b.writeln('$text\n');
           case ReasoningPart(:final text):
-            if (text.trim().isNotEmpty) {
+            if (includeReasoning && text.trim().isNotEmpty) {
               b.writeln('<details><summary>Thinking</summary>\n\n$text\n\n</details>\n');
             }
           case ToolPart():
-            b.writeln('`tool: ${part.name}(${part.input})`\n');
+            b.writeln('`tool: ${part.name}`\n');
           case CitationsPart(:final items):
             for (var i = 0; i < items.length; i++) {
               b.writeln('${i + 1}. [${items[i].title}](${items[i].url})');

@@ -16,23 +16,11 @@ import '../widgets/image_viewer.dart';
 import '../widgets/markdown_view.dart';
 import '../widgets/motion.dart';
 import '../widgets/streaming_reveal.dart';
+import 'message_selection.dart';
 import 'reasoning_card.dart';
 import 'tool_card.dart';
 
-enum MessageAction {
-  copy,
-  edit,
-  regenerate,
-  branchPrev,
-  branchNext,
-  delete,
-  fork,
-  translate,
-  speak,
-  favorite,
-  share,
-  select,
-}
+enum MessageAction { copy, edit, regenerate, branchPrev, branchNext, delete, fork, translate, speak, favorite, share }
 
 String? fontFamilyFor(ChatFont f) => switch (f) {
   ChatFont.system => null,
@@ -120,7 +108,7 @@ class MessageBubble extends StatelessWidget {
           BoxShadow(color: scheme.primary.withValues(alpha: 0.18), blurRadius: 14, offset: const Offset(0, 5)),
         ],
       ),
-      child: SelectableText(
+      child: Text(
         text,
         style: TextStyle(
           color: Colors.white,
@@ -153,7 +141,7 @@ class MessageBubble extends StatelessWidget {
               children: [for (final d in docs) _DocChip(doc: d)],
             ),
           ),
-        if (text.trim().isNotEmpty) GestureDetector(onLongPress: () => _menu(context), child: bubble),
+        if (text.trim().isNotEmpty) MessageSelection(key: ValueKey(m.id), source: m.text, child: bubble),
         _footer(context, alignEnd: true),
       ],
     );
@@ -171,6 +159,7 @@ class MessageBubble extends StatelessWidget {
       },
     );
     for (final p in parts) {
+      final start = children.length;
       switch (p) {
         case ReasoningPart():
           if (display.showThinking && (p.text.trim().isNotEmpty || (streaming && !p.finished))) {
@@ -218,6 +207,11 @@ class MessageBubble extends StatelessWidget {
         case DocumentPart():
           children.add(_DocChip(doc: p));
       }
+      // Controls, attachment names and tool metadata are not reply text.
+      if (p is! TextPart && children.length > start) {
+        final child = children.removeLast();
+        children.add(SelectionContainer.disabled(key: child.key, child: child));
+      }
     }
     if (streaming && (!hasVisible || _waitingAfterTool)) {
       children.add(
@@ -227,6 +221,7 @@ class MessageBubble extends StatelessWidget {
         ),
       );
     }
+    final bodyCount = children.length;
     if (m.translation != null && m.translation!.isNotEmpty) {
       children.add(
         Container(
@@ -250,7 +245,10 @@ class MessageBubble extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 4),
-              MarkdownView(data: m.translation!, latex: display.latex, fontScale: display.fontScale * 0.95),
+              MessageSelection(
+                source: m.translation!,
+                child: MarkdownView(data: m.translation!, latex: display.latex, fontScale: display.fontScale * 0.95),
+              ),
             ],
           ),
         ),
@@ -264,7 +262,13 @@ class MessageBubble extends StatelessWidget {
       children.add(_InterruptedMark(onRetry: () => onAction(MessageAction.regenerate)));
     }
 
-    final content = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children);
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ...children.take(bodyCount),
+        for (final extra in children.skip(bodyCount)) SelectionContainer.disabled(child: extra),
+      ],
+    );
     final body = display.bubbleAssistant
         ? Container(
             padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
@@ -285,7 +289,7 @@ class MessageBubble extends StatelessWidget {
       children: [
         _assistantHeader(context),
         const SizedBox(height: 6),
-        GestureDetector(onLongPress: () => _menu(context), child: body),
+        MessageSelection(key: ValueKey(m.id), source: m.text, child: body),
         _footer(context, alignEnd: false),
       ],
     );
@@ -417,8 +421,7 @@ class MessageBubble extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                tile(Icons.copy_rounded, t('复制', 'Copy'), MessageAction.copy),
-                tile(Icons.text_fields_rounded, t('选择文本', 'Select text'), MessageAction.select),
+                tile(Icons.copy_rounded, t('复制全部', 'Copy all'), MessageAction.copy),
                 tile(Icons.edit_outlined, t('编辑', 'Edit'), MessageAction.edit),
                 if (isAssistant) tile(Icons.refresh_rounded, t('重新生成', 'Regenerate'), MessageAction.regenerate),
                 tile(Icons.translate_rounded, t('翻译', 'Translate'), MessageAction.translate),

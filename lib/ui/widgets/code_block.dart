@@ -80,15 +80,18 @@ class _CodeBlockState extends State<CodeBlock> {
       color: scheme.onSurface,
     );
     final lines = widget.code.split('\n');
-    Widget body = SelectableText.rich(_highlight(base, dark));
+    final span = _highlight(base, dark);
+    Widget body = SelectionContainer.maybeOf(context) == null ? SelectableText.rich(span) : Text.rich(span);
     if (widget.lineNumbers) {
       body = Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            List.generate(lines.length, (i) => '${i + 1}').join('\n'),
-            style: base.copyWith(color: scheme.onSurfaceVariant.withValues(alpha: 0.6)),
-            textAlign: TextAlign.right,
+          SelectionContainer.disabled(
+            child: Text(
+              List.generate(lines.length, (i) => '${i + 1}').join('\n'),
+              style: base.copyWith(color: scheme.onSurfaceVariant.withValues(alpha: 0.6)),
+              textAlign: TextAlign.right,
+            ),
           ),
           const SizedBox(width: 12),
           if (_wrap) Expanded(child: body) else body,
@@ -109,9 +112,11 @@ class _CodeBlockState extends State<CodeBlock> {
             color: scheme.onSurface.withValues(alpha: 0.03),
             child: Row(
               children: [
-                Text(
-                  widget.language?.isNotEmpty == true ? widget.language! : 'text',
-                  style: Theme.of(context).textTheme.labelMedium?.copyWith(color: scheme.onSurfaceVariant),
+                SelectionContainer.disabled(
+                  child: Text(
+                    widget.language?.isNotEmpty == true ? widget.language! : 'text',
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(color: scheme.onSurfaceVariant),
+                  ),
                 ),
                 const Spacer(),
                 _HeaderButton(

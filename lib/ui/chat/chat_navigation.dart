@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/i18n.dart';
 import '../widgets/motion.dart';
 
-/// Shares the old jump button's position above the composer.
+/// A floating rail between the header and the measured composer.
 class ChatNavigation extends StatefulWidget {
   const ChatNavigation({
     super.key,
@@ -65,8 +65,8 @@ class _ChatNavigationState extends State<ChatNavigation> with SingleTickerProvid
     final scheme = Theme.of(context).colorScheme;
     final buttons = [
       (t('到最顶部', 'First message'), Icons.keyboard_double_arrow_up_rounded, widget.onTop),
-      (t('上一条我的消息', 'Previous user message'), Icons.keyboard_arrow_up_rounded, widget.onPrevious),
-      (t('下一条我的消息', 'Next user message'), Icons.keyboard_arrow_down_rounded, widget.onNext),
+      (t('上一条消息', 'Previous message'), Icons.keyboard_arrow_up_rounded, widget.onPrevious),
+      (t('下一条消息', 'Next message'), Icons.keyboard_arrow_down_rounded, widget.onNext),
       (t('到最底部', 'Latest message'), Icons.keyboard_double_arrow_down_rounded, widget.onBottom),
     ];
     return AnimatedBuilder(
@@ -107,7 +107,7 @@ class _ChatNavigationState extends State<ChatNavigation> with SingleTickerProvid
     return Opacity(
       opacity: progress,
       child: Transform.translate(
-        offset: Offset(8 * (1 - progress), 0),
+        offset: Offset(48 * (1 - progress), 0),
         child: Transform.scale(scale: 0.92 + 0.08 * progress, child: child),
       ),
     );
@@ -139,7 +139,7 @@ class _JumpButtonState extends State<_JumpButton> {
   Widget build(BuildContext context) {
     final enabled = widget.onPressed != null;
     final scheme = widget.scheme;
-    final color = scheme.surfaceContainerHigh.withValues(alpha: 0.94);
+    final color = scheme.surfaceContainerHigh.withValues(alpha: 0.78);
     final foreground = scheme.onSurfaceVariant.withValues(alpha: enabled ? 0.9 : 0.28);
     return Semantics(
       button: true,
@@ -154,7 +154,7 @@ class _JumpButtonState extends State<_JumpButton> {
             type: MaterialType.transparency,
             child: InkWell(
               onTap: widget.onPressed,
-              borderRadius: BorderRadius.circular(12),
+              customBorder: const CircleBorder(),
               onHighlightChanged: (pressed) => setState(() => _pressed = pressed),
               child: Center(
                 child: AnimatedScale(
@@ -163,11 +163,11 @@ class _JumpButtonState extends State<_JumpButton> {
                   curve: Curves.easeOutCubic,
                   child: Container(
                     key: ValueKey('jump-tile-${widget.icon.codePoint}'),
-                    width: 24,
-                    height: 24,
+                    width: 34,
+                    height: 34,
                     decoration: BoxDecoration(
                       color: color,
-                      borderRadius: BorderRadius.circular(8),
+                      shape: BoxShape.circle,
                       boxShadow: [
                         BoxShadow(
                           color: scheme.shadow.withValues(alpha: 0.1),
@@ -176,7 +176,7 @@ class _JumpButtonState extends State<_JumpButton> {
                         ),
                       ],
                     ),
-                    child: Icon(widget.icon, size: 16, color: foreground),
+                    child: Icon(widget.icon, size: 22, color: foreground),
                   ),
                 ),
               ),

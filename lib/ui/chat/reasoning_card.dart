@@ -6,6 +6,7 @@ import '../../ai/message.dart';
 import '../../core/i18n.dart';
 import '../widgets/markdown_view.dart';
 import '../widgets/motion.dart';
+import 'message_selection.dart';
 
 class ReasoningCard extends StatefulWidget {
   const ReasoningCard({
@@ -99,7 +100,10 @@ class _ReasoningCardState extends State<ReasoningCard> {
                           style: TextStyle(color: scheme.onSurfaceVariant),
                           child: Opacity(
                             opacity: 0.85,
-                            child: MarkdownView(data: text, latex: false, fontScale: widget.fontScale * 0.92),
+                            child: MessageSelection(
+                              source: widget.part.text,
+                              child: MarkdownView(data: text, latex: false, fontScale: widget.fontScale * 0.92),
+                            ),
                           ),
                         ),
                       ),

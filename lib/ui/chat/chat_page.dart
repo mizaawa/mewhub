@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
@@ -18,14 +19,17 @@ import '../../data/conversation.dart';
 import '../../state/app_state.dart';
 import '../../state/settings_store.dart';
 import '../../state/tts.dart';
-import '../export.dart';
 import '../widgets/common.dart';
 import '../widgets/motion.dart';
 import 'chat_drawer.dart';
+import 'chat_export_sheet.dart';
+import 'chat_header.dart';
 import 'chat_navigation.dart';
 import 'chat_quick_sheets.dart';
 import 'chat_usage_sheet.dart';
 import 'composer.dart';
+import 'conversation_map.dart';
+import 'map_swipe.dart';
 import 'message_bubble.dart';
 import 'model_picker.dart';
 
@@ -44,6 +48,9 @@ class ChatPage extends StatefulWidget {
 class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin {
   final _scaffold = GlobalKey<ScaffoldState>();
   final _composer = GlobalKey<ComposerState>();
+  final _searchFocus = FocusNode();
+  bool _mapOpen = false;
+  int _mapAnchor = 0;
   final _scroll = ScrollController(keepScrollOffset: false);
   final _list = ListController();
   final _messageKeys = <String, GlobalKey>{};
@@ -91,6 +98,7 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
     _navigationTimer?.cancel();
     _motion.dispose();
     _list.dispose();
+    _searchFocus.dispose();
     _scroll.dispose();
     _dock.dispose();
     super.dispose();
@@ -235,7 +243,7 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
     _updateNavigation();
   }
 
-  int? _adjacentUser({required bool next}) {
+  int? _currentMessage() {
     if (!_list.isAttached || !_scroll.hasClients) return null;
     final nodes = _bound!.conversation.nodes;
     if (nodes.isEmpty) return null;
@@ -247,10 +255,28 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
         if (_messageOffset(i) <= readingLine) current = i;
       }
     }
-    for (var i = current + (next ? 1 : -1); i >= 0 && i < nodes.length; i += next ? 1 : -1) {
-      if (nodes[i].role == Role.user) return i;
-    }
-    return null;
+    return current;
+  }
+
+  int? _adjacentMessage({required bool next}) {
+    final current = _currentMessage();
+    if (current == null) return null;
+    final index = current + (next ? 1 : -1);
+    return index >= 0 && index < _bound!.conversation.nodes.length ? index : null;
+  }
+
+  void _setMap(bool open, {bool search = false}) {
+    if (open && _bound!.conversation.nodes.isEmpty) return;
+    FocusScope.of(context).unfocus();
+    _hideNavigation();
+    if (open && !_mapOpen) _mapAnchor = _currentMessage() ?? 0;
+    setState(() => _mapOpen = open);
+    if (search) _searchFocus.requestFocus();
+  }
+
+  void _jumpFromMap(int index) {
+    _setMap(false);
+    _jumpToMessage(index);
   }
 
   void _jumpToMessage(int index) {
@@ -266,6 +292,8 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
     if (identical(_bound, c)) return;
     _bound?.removeListener(_onChat);
     _bound = c;
+    _mapOpen = false;
+    _mapAnchor = 0;
     _messageKeys.clear();
     c.addListener(_onChat);
     _stopMotion();
@@ -281,6 +309,7 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
   void _onChat() {
     final c = _bound;
     if (c == null || !mounted) return;
+    if (_mapOpen && c.conversation.isEmpty) _setMap(false);
     if (c.lastError != null && !c.generating && c.conversation.nodes.isEmpty) {
       toast(context, c.lastError!, error: true);
       c.lastError = null;
@@ -327,8 +356,6 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
     switch (a) {
       case MessageAction.copy:
         await copyText(context, m.text);
-      case MessageAction.select:
-        await _selectText(m.text);
       case MessageAction.edit:
         await _edit(c, index);
       case MessageAction.regenerate:
@@ -360,16 +387,6 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
         await SharePlus.instance.share(ShareParams(text: m.text));
     }
   }
-
-  Future<void> _selectText(String text) => showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    builder: (ctx) => Padding(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-      child: SingleChildScrollView(child: SelectableText(text, style: const TextStyle(fontSize: 16, height: 1.6))),
-    ),
-  );
 
   Future<void> _edit(ChatController c, int index) async {
     final m = c.conversation.nodes[index].current;
@@ -477,65 +494,94 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  ShaderMask(
-                    key: const ValueKey('chat-top-fade'),
-                    blendMode: BlendMode.dstIn,
-                    shaderCallback: (bounds) => const LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [Colors.transparent, Color(0x26000000), Colors.black],
-                      stops: [0, 0.6, 1],
-                    ).createShader(Rect.fromLTWH(0, 0, bounds.width, math.min(_readingInset, bounds.height))),
-                    child: _messages(context, c, conv),
+                  MapSwipe(
+                    key: ValueKey('reading-${conv.id}'),
+                    open: _mapOpen,
+                    onChanged: _setMap,
+                    chat: ShaderMask(
+                      key: const ValueKey('chat-top-fade'),
+                      blendMode: BlendMode.dstIn,
+                      shaderCallback: (bounds) => const LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Colors.transparent, Color(0x10000000), Colors.black],
+                        stops: [0, 0.72, 1],
+                      ).createShader(Rect.fromLTWH(0, 0, bounds.width, math.min(_readingInset, bounds.height))),
+                      child: _messages(context, c, conv),
+                    ),
+                    map: conv.isEmpty
+                        ? null
+                        : ValueListenableBuilder<double>(
+                            valueListenable: _dock,
+                            builder: (context, height, child) => Padding(
+                              padding: EdgeInsets.only(top: _readingInset - 10, bottom: _dockInset(height) + 8),
+                              child: child,
+                            ),
+                            child: ConversationMap(
+                              conversation: conv,
+                              assistant: a,
+                              focus: _searchFocus,
+                              current: _mapOpen ? _mapAnchor : (_currentMessage() ?? 0),
+                              favorites: app.favoriteIds,
+                              onJump: _jumpFromMap,
+                            ),
+                          ),
                   ),
                   // Floating controls keep clear of the dock as it grows.
-                  ValueListenableBuilder<double>(
-                    valueListenable: _dock,
-                    builder: (context, measured, _) {
-                      final dock = _dockInset(measured);
-                      return Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          if (_readingHistory && c.generating)
+                  if (!_mapOpen)
+                    ValueListenableBuilder<double>(
+                      valueListenable: _dock,
+                      builder: (context, measured, _) {
+                        final dock = _dockInset(measured);
+                        return Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            if (_readingHistory && c.generating)
+                              Positioned(
+                                bottom: dock + 16,
+                                left: 0,
+                                right: 72,
+                                child: Center(
+                                  child: StreamingBelow(
+                                    key: const ValueKey('streaming-below'),
+                                    onTap: () => _scrollToBottom(),
+                                  ),
+                                ),
+                              ),
                             Positioned(
-                              bottom: dock + 16,
-                              left: 0,
-                              right: 72,
+                              right: 4 + MediaQuery.paddingOf(context).right,
+                              top: _readingInset,
+                              bottom: dock + 12,
                               child: Center(
-                                child: StreamingBelow(
-                                  key: const ValueKey('streaming-below'),
-                                  onTap: () => _scrollToBottom(),
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: ListenableBuilder(
+                                    listenable: _scroll,
+                                    builder: (context, _) => ChatNavigation(
+                                      visible: _showJump,
+                                      onTop: () => _jumpToMessage(0),
+                                      onPrevious: _adjacentMessage(next: false) == null
+                                          ? null
+                                          : () {
+                                              final index = _adjacentMessage(next: false);
+                                              if (index != null) _jumpToMessage(index);
+                                            },
+                                      onNext: _adjacentMessage(next: true) == null
+                                          ? null
+                                          : () {
+                                              final index = _adjacentMessage(next: true);
+                                              if (index != null) _jumpToMessage(index);
+                                            },
+                                      onBottom: () => _scrollToBottom(),
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
-                          Positioned(
-                            right: 16,
-                            bottom: dock + 16,
-                            child: ListenableBuilder(
-                              listenable: _scroll,
-                              builder: (context, _) => ChatNavigation(
-                                visible: _showJump,
-                                onTop: () => _jumpToMessage(0),
-                                onPrevious: _adjacentUser(next: false) == null
-                                    ? null
-                                    : () {
-                                        final index = _adjacentUser(next: false);
-                                        if (index != null) _jumpToMessage(index);
-                                      },
-                                onNext: _adjacentUser(next: true) == null
-                                    ? null
-                                    : () {
-                                        final index = _adjacentUser(next: true);
-                                        if (index != null) _jumpToMessage(index);
-                                      },
-                                onBottom: () => _scrollToBottom(),
-                              ),
-                            ),
-                          ),
-                        ],
-                      );
-                    },
-                  ),
+                          ],
+                        );
+                      },
+                    ),
                 ],
               ),
             ),
@@ -549,7 +595,7 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     _Suggestions(
-                      items: c.generating ? const [] : conv.suggestions,
+                      items: c.generating || _mapOpen ? const [] : conv.suggestions,
                       onTap: (v) => c.send([TextPart(v)]),
                     ),
                     Composer(
@@ -557,6 +603,7 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
                       settings: s,
                       generating: c.generating,
                       onSend: (parts) async {
+                        if (_mapOpen) _setMap(false);
                         _stickToBottom = true;
                         _scrollToBottom();
                         await c.send(parts);
@@ -567,13 +614,7 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
                       onStop: c.stop,
                       modelLabel: model?.displayName ?? t('选择模型', 'Pick model'),
                       providerLabel: resolved?.provider.name ?? '',
-                      onPickModel: () async {
-                        final id = await pickModel(context, selected: model?.id);
-                        if (id == null || id.isEmpty) return;
-                        await c.setModel(id);
-                        // New chats start with the model picked last.
-                        store.update((s) => s.copyWith(lastChatModelId: id));
-                      },
+                      onPickModel: () => _pickModel(c),
                       searchEnabled: a.enableWebSearch,
                       onToggleSearch: () {
                         final current = c.assistant;
@@ -619,11 +660,18 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
           backgroundColor: Colors.transparent,
           extendBodyBehindAppBar: true,
           drawer: wide ? null : const ChatDrawer(),
-          drawerEdgeDragWidth: 48,
+          drawerEdgeDragWidth: 28,
+          drawerEnableOpenDragGesture: !_mapOpen,
           appBar: _appBar(context, c, wide),
           body: body,
         );
-        final page = AmbientBackground(child: scaffold);
+        final page = PopScope(
+          canPop: !_mapOpen,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop && _mapOpen) _setMap(false);
+          },
+          child: AmbientBackground(child: scaffold),
+        );
         if (!wide) return page;
         return Row(
           children: [
@@ -636,74 +684,34 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
     );
   }
 
+  Future<void> _pickModel(ChatController c) async {
+    final store = context.read<SettingsStore>();
+    final id = await pickModel(context, selected: c.resolvedModel?.model.id);
+    if (id == null || id.isEmpty || !mounted || _bound != c) return;
+    await c.setModel(id);
+    store.update((s) => s.copyWith(lastChatModelId: id));
+  }
+
   PreferredSizeWidget _appBar(BuildContext context, ChatController c, bool wide) {
-    final scheme = Theme.of(context).colorScheme;
     final conv = c.conversation;
-    final a = c.assistant;
     final model = c.resolvedModel;
-    final title = conv.title.isEmpty ? (a.name.isEmpty ? 'MewHub' : a.name) : conv.title;
-    return AppBar(
-      backgroundColor: Colors.transparent,
-      leading: wide
-          ? null
-          : IconButton(icon: const Icon(Icons.menu_rounded), onPressed: () => _scaffold.currentState?.openDrawer()),
-      automaticallyImplyLeading: !wide,
-      titleSpacing: wide ? 20 : 0,
-      title: GestureDetector(
-        onTap: () async {
-          if (conv.nodes.isEmpty) return;
-          final v = await promptText(context, t('重命名对话', 'Rename chat'), initial: conv.title);
-          if (v != null) await c.setTitle(v.trim());
-          if (context.mounted) unawaited(context.read<AppState>().refreshList());
-        },
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            AnimatedSwitcher(
-              duration: const Duration(milliseconds: 300),
-              transitionBuilder: (child, anim) => FadeTransition(
-                opacity: anim,
-                child: SlideTransition(
-                  position: Tween(begin: const Offset(0, 0.3), end: Offset.zero).animate(anim),
-                  child: child,
-                ),
-              ),
-              child: Text(title, key: ValueKey(title), maxLines: 1, overflow: TextOverflow.ellipsis),
-            ),
-            if (model != null)
-              Text(
-                '${model.model.displayName} · ${model.provider.name}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
-              ),
-          ],
-        ),
-      ),
-      actions: [
-        IconButton(
-          tooltip: t('新对话', 'New chat'),
-          icon: const Icon(Icons.edit_square),
-          onPressed: () => context.read<AppState>().newChat(),
-        ),
-        PopupMenuButton<String>(
-          icon: const Icon(Icons.more_vert_rounded),
-          onSelected: (v) => _menuAction(c, v),
-          itemBuilder: (context) => [
-            PopupMenuItem(value: 'prompt', child: _MenuRow(Icons.tune_rounded, t('本对话系统提示词', 'Chat system prompt'))),
-            PopupMenuItem(
-              value: 'export_md',
-              child: _MenuRow(Icons.description_outlined, t('导出 Markdown', 'Export Markdown')),
-            ),
-            PopupMenuItem(value: 'usage', child: _MenuRow(Icons.data_usage_rounded, t('用量统计', 'Token usage'))),
-            PopupMenuItem(
-              value: 'delete',
-              child: _MenuRow(Icons.delete_outline_rounded, t('删除对话', 'Delete chat'), color: scheme.error),
-            ),
-          ],
-        ),
-        const SizedBox(width: 4),
-      ],
+    return ChatHeader(
+      title: conv.title,
+      assistant: c.assistant.name,
+      model: model?.model.displayName,
+      provider: model?.provider.name,
+      inMap: _mapOpen,
+      hasMessages: !conv.isEmpty,
+      onDrawer: wide ? null : () => _scaffold.currentState?.openDrawer(),
+      onCloseMap: () => _setMap(false),
+      onModel: () => _pickModel(c),
+      onRename: () async {
+        final v = await promptText(context, t('重命名对话', 'Rename chat'), initial: conv.title);
+        if (v != null) await c.setTitle(v.trim());
+        if (context.mounted) unawaited(context.read<AppState>().refreshList());
+      },
+      onNew: () => context.read<AppState>().newChat(),
+      onMenu: (v) => _menuAction(c, v),
     );
   }
 
@@ -720,8 +728,12 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
           maxLines: 8,
         );
         if (p != null) await c.setCustomSystemPrompt(p);
-      case 'export_md':
-        await shareText(ConversationExport.markdown(conv), '${ConversationExport.fileName(conv)}.md');
+      case 'map':
+        _setMap(!_mapOpen);
+      case 'search':
+        _setMap(true, search: true);
+      case 'export':
+        await showChatExportSheet(context, conv, c.assistant);
       case 'usage':
         if (!mounted) return;
         await showChatUsageSheet(context, conv, contextLength: c.resolvedModel?.model.contextLength);
@@ -757,6 +769,7 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
       child: NotificationListener<ScrollNotification>(
         onNotification: _onScrollNotification,
         child: CustomScrollView(
+          dragStartBehavior: DragStartBehavior.down,
           key: ValueKey(conv.id),
           controller: _scroll,
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
@@ -810,22 +823,6 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
       ),
     );
   }
-}
-
-class _MenuRow extends StatelessWidget {
-  const _MenuRow(this.icon, this.label, {this.color});
-  final IconData icon;
-  final String label;
-  final Color? color;
-
-  @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      Icon(icon, size: 20, color: color),
-      const SizedBox(width: 12),
-      Text(label, style: TextStyle(color: color)),
-    ],
-  );
 }
 
 class _SummaryDivider extends StatelessWidget {

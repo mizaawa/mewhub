@@ -232,14 +232,14 @@ void main() {
     final scrollable = find.byType(Scrollable).first;
     await tester.drag(scrollable, const Offset(0, 280));
     await _frames(tester, 12);
-    for (final tip in ['到最顶部', '上一条我的消息', '下一条我的消息', '到最底部']) {
+    for (final tip in ['到最顶部', '上一条消息', '下一条消息', '到最底部']) {
       expect(find.byTooltip(tip), findsOneWidget);
     }
     expect(find.byTooltip('展开消息导航'), findsNothing);
     final tiles = find.byWidgetPredicate((w) => w.key.toString().contains('jump-tile-'));
     expect(tiles, findsNWidgets(4));
     for (final tile in tiles.evaluate()) {
-      expect(tester.getSize(find.byWidget(tile.widget)), const Size(24, 24));
+      expect(tester.getSize(find.byWidget(tile.widget)), const Size(34, 34));
     }
     await _frames(tester, 180);
     expect(find.byKey(const ValueKey('chat-navigation')), findsNothing);
@@ -249,16 +249,77 @@ void main() {
     await tester.tap(find.byTooltip('到最顶部'));
     await _frames(tester, 60);
     expect(position.pixels, closeTo(position.minScrollExtent, 1));
-    await tester.tap(find.byTooltip('下一条我的消息'));
+    await tester.tap(find.byTooltip('下一条消息'));
     await _frames(tester, 40);
     expect(position.pixels, greaterThan(0));
-    await tester.tap(find.byTooltip('上一条我的消息'));
+    await tester.tap(find.byTooltip('上一条消息'));
     await _frames(tester, 40);
     expect(position.pixels, closeTo(position.minScrollExtent, 1));
     await tester.tap(find.byTooltip('到最底部'));
     await _frames(tester, 90);
     expect(position.extentAfter, lessThan(1));
     expect(find.byKey(const ValueKey('chat-navigation')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('right swipe opens rounds, searches answers and jumps to the matching message', (tester) async {
+    final position = await open(tester);
+    await tester.enterText(find.byType(TextField), 'draft in progress');
+    await tester.dragFrom(const Offset(90, 310), const Offset(235, 0));
+    await _frames(tester);
+    final search = find.byKey(const ValueKey('map-search'));
+    expect(search, findsOneWidget);
+    expect(tester.widget<Text>(find.byKey(const ValueKey('map-count'))).data, '20');
+    await capture(tester, 'map');
+    await tester.enterText(search, 'no such result');
+    await _frames(tester, 8);
+    expect(find.text('没有找到匹配的消息'), findsOneWidget);
+    await tester.enterText(search, 'MESSAGE 15');
+    await _frames(tester, 8);
+    expect(tester.widget<Text>(find.byKey(const ValueKey('map-count'))).data, '1');
+    await tester.tap(find.byKey(const ValueKey('map-round-node-14')));
+    await _frames(tester, 70);
+    expect(search, findsNothing);
+    expect(find.text('draft in progress'), findsOneWidget);
+    expect(position.extentAfter, greaterThan(300));
+    final item = find.byWidgetPredicate((w) => w is MessageBubble && w.node.id == 'node-15');
+    expect(tester.getTopLeft(item).dy, closeTo(80, 1));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('header opens message search and model picker, back preserves reading position', (tester) async {
+    final position = await open(tester, dark: true, reduceMotion: true);
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, 220));
+    await _frames(tester, 20);
+    final before = position.pixels;
+    await tester.tap(find.byIcon(Icons.more_vert_rounded));
+    await _frames(tester);
+    expect(find.text('对话地图'), findsOneWidget);
+    expect(find.text('导出对话'), findsOneWidget);
+    await tester.tap(find.text('搜索消息'));
+    await _frames(tester);
+    final field = find.byKey(const ValueKey('map-search'));
+    expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
+    await capture(tester, 'map-dark');
+    await tester.binding.handlePopRoute();
+    await _frames(tester);
+    expect(field, findsNothing);
+    expect(position.pixels, closeTo(before, 1));
+    await tester.tap(find.byKey(const ValueKey('chat-header-model')));
+    await _frames(tester);
+    expect(find.byType(DraggableScrollableSheet), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('map closes by reverse swipe without losing the conversation', (tester) async {
+    await open(tester);
+    await tester.dragFrom(const Offset(80, 320), const Offset(240, 0));
+    await _frames(tester);
+    expect(find.byKey(const ValueKey('map-search')), findsOneWidget);
+    await tester.dragFrom(const Offset(310, 320), const Offset(-240, 0));
+    await _frames(tester);
+    expect(find.byKey(const ValueKey('map-search')), findsNothing);
+    expect(find.byType(MessageBubble), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 
@@ -362,7 +423,7 @@ void main() {
     expect(find.byKey(const ValueKey('chat-navigation')), findsOneWidget);
   });
 
-  testWidgets('large variable-height history jumps only between user messages', (tester) async {
+  testWidgets('variable-height history visits each question and assistant message', (tester) async {
     app.chat.applyExternal(
       (c) => c.copyWith(
         nodes: [
@@ -385,17 +446,17 @@ void main() {
     await tester.tap(find.byTooltip('到最顶部'));
     await _frames(tester, 100);
     expect(position.pixels, closeTo(0, 1));
-    final previous = find.descendant(of: find.byTooltip('上一条我的消息'), matching: find.byType(InkWell));
+    final previous = find.descendant(of: find.byTooltip('上一条消息'), matching: find.byType(InkWell));
     expect(tester.widget<InkWell>(previous).onTap, isNull);
-    for (final index in [3, 6, 9]) {
-      await tester.tap(find.byTooltip('下一条我的消息'));
+    for (final index in [1, 2, 3]) {
+      await tester.tap(find.byTooltip('下一条消息'));
       await _frames(tester, 55);
       final item = find.byWidgetPredicate((w) => w is MessageBubble && w.node.id == 'long-$index');
       expect(tester.getTopLeft(item).dy, closeTo(80, 1));
     }
-    await tester.tap(find.byTooltip('上一条我的消息'));
+    await tester.tap(find.byTooltip('上一条消息'));
     await _frames(tester, 55);
-    final item = find.byWidgetPredicate((w) => w is MessageBubble && w.node.id == 'long-6');
+    final item = find.byWidgetPredicate((w) => w is MessageBubble && w.node.id == 'long-2');
     expect(tester.getTopLeft(item).dy, closeTo(80, 1));
     await tester.tap(find.byTooltip('到最底部'));
     await _frames(tester, 120);
