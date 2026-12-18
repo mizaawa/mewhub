@@ -335,6 +335,119 @@ void main() {
     expect(r.usage.output, 9);
   });
 
+  test('Anthropic: switching after a saved Responses search keeps the answer but not web_search_call', () async {
+    final previous = await runAgainst(
+      (b) => ProviderConfig(kind: ProviderKind.openai, name: 'x', baseUrl: b, apiKey: 'k', useResponsesApi: true),
+      [
+        sse({
+          'type': 'response.output_item.done',
+          'item': {
+            'type': 'web_search_call',
+            'id': 'ws_1',
+            'status': 'completed',
+            'action': {'type': 'search', 'query': 'original query'},
+          },
+        }),
+        sse({'type': 'response.output_text.delta', 'item_id': 'msg_1', 'delta': 'Original answer'}),
+      ],
+      GenerationParams(model: reasoningTools, useBuiltInSearch: true),
+    );
+    final saved = ChatMessage(role: Role.assistant, parts: previous.parts).encode();
+    final reply = ChatMessage.fromJson(jsonDecode(saved) as Map<String, dynamic>);
+    expect(saved, contains('web_search_call'));
+    final history = [
+      for (var i = 0; i < 44; i++) ...[ChatMessage.text(Role.user, 'Q$i'), ChatMessage.text(Role.assistant, 'A$i')],
+      ChatMessage.text(Role.user, 'Search'),
+      reply,
+      ChatMessage.text(Role.user, 'Continue'),
+    ];
+    for (final stream in [true, false]) {
+      final request = await runAgainst(
+        (b) => ProviderConfig(kind: ProviderKind.anthropic, name: 'c', baseUrl: b, apiKey: 'k'),
+        [
+          stream ? sse({'type': 'message_stop'}) : jsonEncode({'content': []}),
+        ],
+        GenerationParams(model: reasoningTools, stream: stream, useBuiltInSearch: stream),
+        messages: history,
+      );
+      final messages = request.body['messages'] as List;
+      expect(messages[89]['content'], [
+        {'type': 'text', 'text': 'Original answer'},
+      ]);
+      expect(messages.last['content'], [
+        {'type': 'text', 'text': 'Continue'},
+      ]);
+      expect(jsonEncode(messages), isNot(contains('web_search_call')));
+      expect(reply.encode(), saved);
+    }
+  });
+
+  test('Anthropic: preserve native server tool pairs and skip foreign-only turns', () async {
+    const use = {
+      'type': 'server_tool_use',
+      'id': 'srv_1',
+      'name': 'web_search',
+      'input': {'query': 'weather'},
+    };
+    const result = {
+      'type': 'web_search_tool_result',
+      'tool_use_id': 'srv_1',
+      'content': [
+        {'type': 'web_search_result', 'title': 'Weather', 'url': 'https://example.com', 'encrypted_content': 'opaque'},
+      ],
+    };
+    final r = await runAgainst(
+      (b) => ProviderConfig(kind: ProviderKind.anthropic, name: 'c', baseUrl: b, apiKey: 'k'),
+      [
+        sse({'type': 'message_stop'}),
+      ],
+      GenerationParams(model: reasoningTools),
+      messages: [
+        ChatMessage.text(Role.user, 'first'),
+        ChatMessage(
+          role: Role.assistant,
+          parts: const [
+            ServerToolPart(
+              callId: 'ws_1',
+              name: 'web_search',
+              meta: {
+                'raw': {'type': 'web_search_call'},
+              },
+            ),
+            ServerToolPart(
+              callId: 'other',
+              name: 'other',
+              meta: {
+                'raw': {'type': 'foreign_tool'},
+              },
+            ),
+          ],
+        ),
+        ChatMessage.text(Role.user, 'second'),
+        ChatMessage(
+          role: Role.assistant,
+          parts: const [
+            ServerToolPart(callId: 'srv_1', name: 'web_search', meta: {'raw': use}),
+            ServerToolPart(callId: 'srv_1', name: 'web_search_result', meta: {'raw': result}),
+            TextPart('Sunny'),
+          ],
+        ),
+        ChatMessage.text(Role.user, 'third'),
+      ],
+    );
+    final messages = r.body['messages'] as List;
+    expect(messages.map((m) => m['role']), ['user', 'assistant', 'user']);
+    expect(messages.first['content'], [
+      {'type': 'text', 'text': 'first'},
+      {'type': 'text', 'text': 'second'},
+    ]);
+    expect(messages[1]['content'], [
+      use,
+      result,
+      {'type': 'text', 'text': 'Sunny'},
+    ]);
+  });
+
   test('Anthropic: history replays signed thinking and tool results', () async {
     final history = [
       ChatMessage.text(Role.user, 'what time'),

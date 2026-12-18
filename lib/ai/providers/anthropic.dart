@@ -330,9 +330,14 @@ class AnthropicProvider extends AiProvider {
               if (part.isError) 'is_error': true,
             });
           case ServerToolPart():
+            // Saved conversations can mix protocols. Replay only the native
+            // blocks captured above, never a Responses item like web_search_call.
+            final raw = asMapOrNull(part.meta?['raw']);
+            if (raw == null || (raw['type'] != 'server_tool_use' && raw['type'] != 'web_search_tool_result')) {
+              continue;
+            }
             if (results.isNotEmpty) flushRound();
-            final raw = part.meta?['raw'];
-            if (raw is Map) assistant.add(Map<String, dynamic>.from(raw));
+            assistant.add(raw);
           default:
             break;
         }
