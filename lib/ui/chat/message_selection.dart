@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart';
 
 import '../../core/i18n.dart';
 import '../widgets/common.dart';
+import 'map_swipe.dart';
 
 /// One region per reply, not one editable field per Markdown paragraph.
 /// The full source is deliberately independent of the rendered selection.
@@ -48,7 +49,7 @@ class _MessageSelectionState extends State<MessageSelection> {
         ],
       );
     },
-    child: SelectionContainer(delegate: _blocks, child: widget.child),
+    child: MapSwipe.selectableContent(context, SelectionContainer(delegate: _blocks, child: widget.child)),
   );
 }
 

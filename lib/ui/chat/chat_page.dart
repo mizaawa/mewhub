@@ -50,7 +50,6 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
   final _composer = GlobalKey<ComposerState>();
   final _searchFocus = FocusNode();
   bool _mapOpen = false;
-  int _mapAnchor = 0;
   final _scroll = ScrollController(keepScrollOffset: false);
   final _list = ListController();
   final _messageKeys = <String, GlobalKey>{};
@@ -269,7 +268,6 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
     if (open && _bound!.conversation.nodes.isEmpty) return;
     FocusScope.of(context).unfocus();
     _hideNavigation();
-    if (open && !_mapOpen) _mapAnchor = _currentMessage() ?? 0;
     setState(() => _mapOpen = open);
     if (search) _searchFocus.requestFocus();
   }
@@ -293,7 +291,6 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
     _bound?.removeListener(_onChat);
     _bound = c;
     _mapOpen = false;
-    _mapAnchor = 0;
     _messageKeys.clear();
     c.addListener(_onChat);
     _stopMotion();
@@ -494,94 +491,71 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  MapSwipe(
-                    key: ValueKey('reading-${conv.id}'),
-                    open: _mapOpen,
-                    onChanged: _setMap,
-                    chat: ShaderMask(
-                      key: const ValueKey('chat-top-fade'),
-                      blendMode: BlendMode.dstIn,
-                      shaderCallback: (bounds) => const LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [Colors.transparent, Color(0x10000000), Colors.black],
-                        stops: [0, 0.72, 1],
-                      ).createShader(Rect.fromLTWH(0, 0, bounds.width, math.min(_readingInset, bounds.height))),
-                      child: _messages(context, c, conv),
-                    ),
-                    map: conv.isEmpty
-                        ? null
-                        : ValueListenableBuilder<double>(
-                            valueListenable: _dock,
-                            builder: (context, height, child) => Padding(
-                              padding: EdgeInsets.only(top: _readingInset - 10, bottom: _dockInset(height) + 8),
-                              child: child,
-                            ),
-                            child: ConversationMap(
-                              conversation: conv,
-                              assistant: a,
-                              focus: _searchFocus,
-                              current: _mapOpen ? _mapAnchor : (_currentMessage() ?? 0),
-                              favorites: app.favoriteIds,
-                              onJump: _jumpFromMap,
-                            ),
-                          ),
+                  ShaderMask(
+                    key: const ValueKey('chat-top-fade'),
+                    blendMode: BlendMode.dstIn,
+                    shaderCallback: (bounds) => const LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Colors.transparent, Color(0x10000000), Colors.black],
+                      stops: [0, 0.72, 1],
+                    ).createShader(Rect.fromLTWH(0, 0, bounds.width, math.min(_readingInset, bounds.height))),
+                    child: _messages(context, c, conv),
                   ),
                   // Floating controls keep clear of the dock as it grows.
-                  if (!_mapOpen)
-                    ValueListenableBuilder<double>(
-                      valueListenable: _dock,
-                      builder: (context, measured, _) {
-                        final dock = _dockInset(measured);
-                        return Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            if (_readingHistory && c.generating)
-                              Positioned(
-                                bottom: dock + 16,
-                                left: 0,
-                                right: 72,
-                                child: Center(
-                                  child: StreamingBelow(
-                                    key: const ValueKey('streaming-below'),
-                                    onTap: () => _scrollToBottom(),
-                                  ),
+                  ValueListenableBuilder<double>(
+                    valueListenable: _dock,
+                    builder: (context, measured, _) {
+                      final dock = _dockInset(measured);
+                      return Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          if (_readingHistory && c.generating)
+                            Positioned(
+                              bottom: dock + 16,
+                              left: 0,
+                              right: 72,
+                              child: Center(
+                                child: StreamingBelow(
+                                  key: const ValueKey('streaming-below'),
+                                  onTap: () => _scrollToBottom(),
                                 ),
                               ),
-                            Positioned(
-                              right: 4 + MediaQuery.paddingOf(context).right,
-                              top: _readingInset,
-                              bottom: dock + 12,
-                              child: Center(
-                                child: FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  child: ListenableBuilder(
-                                    listenable: _scroll,
-                                    builder: (context, _) => ChatNavigation(
-                                      visible: _showJump,
-                                      onTop: () => _jumpToMessage(0),
-                                      onPrevious: _adjacentMessage(next: false) == null
-                                          ? null
-                                          : () {
-                                              final index = _adjacentMessage(next: false);
-                                              if (index != null) _jumpToMessage(index);
-                                            },
-                                      onNext: _adjacentMessage(next: true) == null
-                                          ? null
-                                          : () {
-                                              final index = _adjacentMessage(next: true);
-                                              if (index != null) _jumpToMessage(index);
-                                            },
-                                      onBottom: () => _scrollToBottom(),
-                                    ),
+                            ),
+                          Positioned(
+                            right: 4 + MediaQuery.paddingOf(context).right,
+                            top: _readingInset,
+                            bottom: dock + 12,
+                            child: Center(
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: ListenableBuilder(
+                                  listenable: _scroll,
+                                  builder: (context, _) => ChatNavigation(
+                                    visible: _showJump,
+                                    onTop: () => _jumpToMessage(0),
+                                    onPrevious: _adjacentMessage(next: false) == null
+                                        ? null
+                                        : () {
+                                            final index = _adjacentMessage(next: false);
+                                            if (index != null) _jumpToMessage(index);
+                                          },
+                                    onNext: _adjacentMessage(next: true) == null
+                                        ? null
+                                        : () {
+                                            final index = _adjacentMessage(next: true);
+                                            if (index != null) _jumpToMessage(index);
+                                          },
+                                    onBottom: () => _scrollToBottom(),
                                   ),
                                 ),
                               ),
                             ),
-                          ],
-                        );
-                      },
-                    ),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
                 ],
               ),
             ),
@@ -595,7 +569,7 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     _Suggestions(
-                      items: c.generating || _mapOpen ? const [] : conv.suggestions,
+                      items: c.generating ? const [] : conv.suggestions,
                       onTap: (v) => c.send([TextPart(v)]),
                     ),
                     Composer(
@@ -670,7 +644,33 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
           onPopInvokedWithResult: (didPop, _) {
             if (!didPop && _mapOpen) _setMap(false);
           },
-          child: AmbientBackground(child: scaffold),
+          child: AmbientBackground(
+            child: MapSwipe(
+              key: ValueKey('reading-${conv.id}'),
+              open: _mapOpen,
+              onChanged: _setMap,
+              chat: scaffold,
+              map: conv.isEmpty
+                  ? null
+                  : Scaffold(
+                      backgroundColor: Colors.transparent,
+                      appBar: _appBar(context, c, wide, inMap: true),
+                      body: SafeArea(
+                        top: false,
+                        minimum: const EdgeInsets.only(top: 10),
+                        child: ConversationMap(
+                          conversation: conv,
+                          assistant: a,
+                          focus: _searchFocus,
+                          readingPosition: () =>
+                              _stickToBottom && _atBottom ? conv.nodes.length - 1 : _currentMessage() ?? 0,
+                          favorites: app.favoriteIds,
+                          onJump: _jumpFromMap,
+                        ),
+                      ),
+                    ),
+            ),
+          ),
         );
         if (!wide) return page;
         return Row(
@@ -692,7 +692,7 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
     store.update((s) => s.copyWith(lastChatModelId: id));
   }
 
-  PreferredSizeWidget _appBar(BuildContext context, ChatController c, bool wide) {
+  PreferredSizeWidget _appBar(BuildContext context, ChatController c, bool wide, {bool inMap = false}) {
     final conv = c.conversation;
     final model = c.resolvedModel;
     return ChatHeader(
@@ -700,7 +700,7 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
       assistant: c.assistant.name,
       model: model?.model.displayName,
       provider: model?.provider.name,
-      inMap: _mapOpen,
+      inMap: inMap,
       hasMessages: !conv.isEmpty,
       onDrawer: wide ? null : () => _scaffold.currentState?.openDrawer(),
       onCloseMap: () => _setMap(false),

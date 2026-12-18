@@ -54,14 +54,14 @@ class ConversationMap extends StatefulWidget {
     required this.conversation,
     required this.assistant,
     required this.focus,
-    required this.current,
+    required this.readingPosition,
     required this.favorites,
     required this.onJump,
   });
   final Conversation conversation;
   final Assistant assistant;
   final FocusNode focus;
-  final int current;
+  final ValueGetter<int> readingPosition;
   final Set<String> favorites;
   final ValueChanged<int> onJump;
 
@@ -71,17 +71,20 @@ class ConversationMap extends StatefulWidget {
 
 class _ConversationMapState extends State<ConversationMap> {
   final _input = TextEditingController();
-  late ScrollController _list;
+  ScrollController? _list;
+  late final int _current;
   late List<(int, int)> _rounds;
   // A streamed update creates a new message. Do not reparse all old answers
   // for each token or each keystroke; previews are computed on demand.
   var _previews = Expando<String>();
   RegExp? _match;
-  bool _positioned = false;
 
   @override
   void initState() {
     super.initState();
+    // A preview can mount well after the chat's last build. Read the actual
+    // viewport now, once per visit, not on every token or search edit.
+    _current = widget.readingPosition();
     _rounds = conversationRounds(widget.conversation.nodes);
   }
 
@@ -97,8 +100,14 @@ class _ConversationMapState extends State<ConversationMap> {
   @override
   void dispose() {
     _input.dispose();
-    _list.dispose();
+    _list?.dispose();
     super.dispose();
+  }
+
+  ScrollController _createController(double height, double viewport) {
+    final index = _rounds.indexWhere((r) => _current >= r.$1 && _current <= r.$2);
+    final maxOffset = (_rounds.length * height - viewport).clamp(0.0, double.infinity);
+    return ScrollController(initialScrollOffset: (index * height).clamp(0.0, maxOffset), keepScrollOffset: false);
   }
 
   String _preview(int i) {
@@ -117,7 +126,7 @@ class _ConversationMapState extends State<ConversationMap> {
   void _search(String text) {
     final q = text.trim();
     setState(() => _match = q.isEmpty ? null : RegExp(RegExp.escape(q), caseSensitive: false));
-    if (_list.hasClients) _list.jumpTo(0);
+    if (_list?.hasClients == true) _list!.jumpTo(0);
   }
 
   Widget _snippet(String text, TextStyle style, int lines) {
@@ -153,11 +162,6 @@ class _ConversationMapState extends State<ConversationMap> {
     final colors = theme.colorScheme;
     final nodes = widget.conversation.nodes;
     final height = 58 + MediaQuery.textScalerOf(context).scale(52);
-    if (!_positioned) {
-      final index = _rounds.indexWhere((r) => widget.current >= r.$1 && widget.current <= r.$2);
-      _list = ScrollController(initialScrollOffset: index > 0 ? (index - 1) * height : 0, keepScrollOffset: false);
-      _positioned = true;
-    }
     final results = [
       for (final round in _rounds)
         if (_target(round) case final int target) (round, target),
@@ -224,93 +228,103 @@ class _ConversationMapState extends State<ConversationMap> {
               children: [
                 if (results.isEmpty)
                   Center(child: Text(t('没有找到匹配的消息', 'No matching messages'), style: theme.textTheme.bodyMedium)),
-                ListView.builder(
-                  controller: _list,
-                  itemCount: results.length,
-                  itemExtent: height,
-                  keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                  itemBuilder: (context, index) {
-                    final ((first, last), target) = results[index];
-                    final current = first <= widget.current && last >= widget.current;
-                    final favorite = nodes
-                        .getRange(first, last + 1)
-                        .any((n) => widget.favorites.contains(n.current.id));
-                    final question = nodes[first].role == Role.user;
-                    final heading = question ? _preview(first) : widget.assistant.name;
-                    final reply = [for (var i = first + (question ? 1 : 0); i <= last; i++) _preview(i)].join(' ');
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: Material(
-                        color: current ? colors.primaryContainer.withValues(alpha: .45) : colors.surfaceContainerLow,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(17),
-                          side: current ? BorderSide(color: colors.primary, width: 1.6) : BorderSide.none,
-                        ),
-                        clipBehavior: Clip.antiAlias,
-                        child: InkWell(
-                          key: ValueKey('map-round-${nodes[first].id}'),
-                          onTap: () => widget.onJump(target),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Row(
+                LayoutBuilder(
+                  builder: (context, box) {
+                    _list ??= _createController(height, box.maxHeight);
+                    return ListView.builder(
+                      key: const ValueKey('map-list'),
+                      // The header and SafeArea have already handled system insets.
+                      padding: EdgeInsets.zero,
+                      controller: _list,
+                      itemCount: results.length,
+                      itemExtent: height,
+                      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                      itemBuilder: (context, index) {
+                        final ((first, last), target) = results[index];
+                        final current = first <= _current && last >= _current;
+                        final favorite = nodes
+                            .getRange(first, last + 1)
+                            .any((n) => widget.favorites.contains(n.current.id));
+                        final question = nodes[first].role == Role.user;
+                        final heading = question ? _preview(first) : widget.assistant.name;
+                        final reply = [for (var i = first + (question ? 1 : 0); i <= last; i++) _preview(i)].join(' ');
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: Material(
+                            color: current
+                                ? colors.primaryContainer.withValues(alpha: .45)
+                                : colors.surfaceContainerLow,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(17),
+                              side: current ? BorderSide(color: colors.primary, width: 1.6) : BorderSide.none,
+                            ),
+                            clipBehavior: Clip.antiAlias,
+                            child: InkWell(
+                              key: ValueKey('map-round-${nodes[first].id}'),
+                              onTap: () => widget.onJump(target),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
-                                    if (favorite)
-                                      Padding(
-                                        padding: const EdgeInsets.only(right: 4),
-                                        child: Icon(Icons.favorite_rounded, size: 14, color: colors.primary),
-                                      ),
-                                    Expanded(
-                                      child: _snippet(
-                                        heading.isEmpty ? t('消息', 'Message') : heading,
-                                        theme.textTheme.titleSmall!.copyWith(fontWeight: FontWeight.w600),
-                                        1,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    ConstrainedBox(
-                                      constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .36),
-                                      child: Text(
-                                        formatDateTime(nodes[first].current.createdAt).replaceAll('-', '/'),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: theme.textTheme.labelSmall?.copyWith(color: colors.onSurfaceVariant),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                if (reply.isNotEmpty) ...[
-                                  const SizedBox(height: 6),
-                                  Row(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      AvatarView(
-                                        value: widget.assistant.avatar,
-                                        fallback: widget.assistant.name,
-                                        size: 18,
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: _snippet(
-                                          reply,
-                                          theme.textTheme.bodyMedium!.copyWith(
-                                            color: colors.onSurfaceVariant,
-                                            height: 1.4,
+                                    Row(
+                                      children: [
+                                        if (favorite)
+                                          Padding(
+                                            padding: const EdgeInsets.only(right: 4),
+                                            child: Icon(Icons.favorite_rounded, size: 14, color: colors.primary),
                                           ),
-                                          2,
+                                        Expanded(
+                                          child: _snippet(
+                                            heading.isEmpty ? t('消息', 'Message') : heading,
+                                            theme.textTheme.titleSmall!.copyWith(fontWeight: FontWeight.w600),
+                                            1,
+                                          ),
                                         ),
+                                        const SizedBox(width: 8),
+                                        ConstrainedBox(
+                                          constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .36),
+                                          child: Text(
+                                            formatDateTime(nodes[first].current.createdAt).replaceAll('-', '/'),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: theme.textTheme.labelSmall?.copyWith(color: colors.onSurfaceVariant),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    if (reply.isNotEmpty) ...[
+                                      const SizedBox(height: 6),
+                                      Row(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          AvatarView(
+                                            value: widget.assistant.avatar,
+                                            fallback: widget.assistant.name,
+                                            size: 18,
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Expanded(
+                                            child: _snippet(
+                                              reply,
+                                              theme.textTheme.bodyMedium!.copyWith(
+                                                color: colors.onSurfaceVariant,
+                                                height: 1.4,
+                                              ),
+                                              2,
+                                            ),
+                                          ),
+                                        ],
                                       ),
                                     ],
-                                  ),
-                                ],
-                              ],
+                                  ],
+                                ),
+                              ),
                             ),
                           ),
-                        ),
-                      ),
+                        );
+                      },
                     );
                   },
                 ),

@@ -29,6 +29,9 @@ final _captureKey = GlobalKey();
 
 class _Database implements AppDatabase {
   @override
+  Future<List<Map<String, Object?>>> usageByDay({int? days = 30}) async => const [];
+
+  @override
   dynamic noSuchMethod(Invocation invocation) {
     if (invocation.memberName == #saveConversation) return Future<void>.value();
     return super.noSuchMethod(invocation);
@@ -262,11 +265,17 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('right swipe opens rounds, searches answers and jumps to the matching message', (tester) async {
+  Future<void> openMap(WidgetTester tester) async {
+    await tester.dragFrom(const Offset(310, 320), const Offset(-240, 0));
+    await _frames(tester);
+    expect(find.byKey(const ValueKey('map-search')), findsOneWidget);
+    expect(find.byType(Composer), findsNothing);
+  }
+
+  testWidgets('left swipe opens rounds, searches answers and jumps to the matching message', (tester) async {
     final position = await open(tester);
     await tester.enterText(find.byType(TextField), 'draft in progress');
-    await tester.dragFrom(const Offset(90, 310), const Offset(235, 0));
-    await _frames(tester);
+    await openMap(tester);
     final search = find.byKey(const ValueKey('map-search'));
     expect(search, findsOneWidget);
     expect(tester.widget<Text>(find.byKey(const ValueKey('map-count'))).data, '20');
@@ -313,13 +322,142 @@ void main() {
 
   testWidgets('map closes by reverse swipe without losing the conversation', (tester) async {
     await open(tester);
+    await openMap(tester);
     await tester.dragFrom(const Offset(80, 320), const Offset(240, 0));
-    await _frames(tester);
-    expect(find.byKey(const ValueKey('map-search')), findsOneWidget);
-    await tester.dragFrom(const Offset(310, 320), const Offset(-240, 0));
     await _frames(tester);
     expect(find.byKey(const ValueKey('map-search')), findsNothing);
     expect(find.byType(MessageBubble), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('left drag translates the whole chat right and a short drag cancels', (tester) async {
+    await open(tester);
+    final title = find.byKey(const ValueKey('chat-title'));
+    final composer = find.byType(Composer);
+    final originalTitle = tester.getTopLeft(title);
+    final originalComposer = tester.getTopLeft(composer);
+    await tester.dragFrom(const Offset(90, 320), const Offset(240, 0));
+    await _frames(tester, 20);
+    expect(find.byKey(const ValueKey('map-search')), findsNothing);
+    final drag = await tester.startGesture(const Offset(310, 320));
+    await drag.moveBy(const Offset(-85, 0));
+    await _frames(tester, 4);
+    expect(tester.getTopLeft(title.first).dx - originalTitle.dx, closeTo(85, .1));
+    expect(tester.getTopLeft(composer).dx - originalComposer.dx, closeTo(85, .1));
+    await drag.up();
+    await _frames(tester, 20);
+    expect(find.byKey(const ValueKey('map-search')), findsNothing);
+    expect(tester.getTopLeft(composer), originalComposer);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('map uses the bottom safe area and has no extra top card gap', (tester) async {
+    tester.view.padding = const FakeViewPadding(top: 36, bottom: 24);
+    tester.view.viewPadding = const FakeViewPadding(top: 36, bottom: 24);
+    app.chat.streaming = false;
+    app.chat.applyExternal((chat) => chat.copyWith(suggestions: ['next suggestion']));
+    await open(tester);
+    await tester.enterText(find.byType(TextField), 'this is a draft');
+    await openMap(tester);
+    expect(find.text('next suggestion'), findsNothing);
+    expect(find.text('this is a draft'), findsNothing);
+    expect(find.byType(TextField), findsOneWidget);
+    final list = find.byKey(const ValueKey('map-list'));
+    final rect = tester.getRect(list);
+    expect(rect.bottom, closeTo(844 - 24, .1));
+    expect(tester.getRect(find.byKey(const ValueKey('map-round-node-38'))).bottom, closeTo(rect.bottom - 10, .1));
+    await tester.drag(list, const Offset(0, 3000));
+    await _frames(tester);
+    final first = find.byKey(const ValueKey('map-round-node-0'));
+    expect(tester.getTopLeft(first).dy, closeTo(rect.top, .1));
+    await capture(tester, 'map-top');
+    await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+    await _frames(tester);
+    expect(find.text('this is a draft'), findsOneWidget);
+    expect(find.text('next suggestion'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('every visit opens on the current reading round, not the last map scroll', (tester) async {
+    final position = await open(tester);
+    final list = find.byKey(const ValueKey('map-list'));
+    for (final fraction in [.22, .51]) {
+      position.jumpTo(position.maxScrollExtent * fraction);
+      await _frames(tester);
+      final item =
+          find.byType(MessageBubble).evaluate().singleWhere((e) {
+                final rect = tester.getRect(find.byWidget(e.widget));
+                return rect.top <= 82 && rect.bottom > 82;
+              }).widget
+              as MessageBubble;
+      final round = item.index - item.index % 2;
+      final card = find.byKey(ValueKey('map-round-node-$round'));
+      final before = position.pixels;
+      await openMap(tester);
+      final top = tester.getTopLeft(list).dy;
+      expect(tester.getTopLeft(card).dy, closeTo(top, .1));
+      await tester.drag(list, const Offset(0, -250));
+      await _frames(tester, 30);
+      await tester.binding.handlePopRoute();
+      await _frames(tester);
+      expect(position.pixels, closeTo(before, .1));
+      await tester.tap(find.byIcon(Icons.more_vert_rounded));
+      await _frames(tester);
+      await tester.tap(find.text('对话地图'));
+      await _frames(tester);
+      expect(tester.getTopLeft(card).dy, closeTo(top, .1));
+      await tester.binding.handlePopRoute();
+      await _frames(tester);
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('swiping on rendered text opens the map, long press still selects', (tester) async {
+    app.chat.streaming = false;
+    app.chat.applyExternal(
+      (c) => c.copyWith(
+        nodes: [
+          MessageNode(messages: [ChatMessage.text(Role.assistant, 'Long press to select this answer')]),
+        ],
+      ),
+    );
+    await open(tester);
+    final answer = find.text('Long press to select this answer', findRichText: true).first;
+    final start = tester.getTopLeft(answer) + const Offset(12, 10);
+    await tester.longPressAt(start);
+    await _frames(tester, 20);
+    expect(find.text('复制全部'), findsOneWidget);
+    expect(find.byKey(const ValueKey('map-search')), findsNothing);
+    await tester.tapAt(const Offset(180, 500));
+    await _frames(tester, 20);
+    await tester.flingFrom(tester.getCenter(answer), const Offset(-100, 0), 1100);
+    await _frames(tester, 20);
+    expect(find.byKey(const ValueKey('map-search')), findsOneWidget);
+    expect(find.byType(Composer), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('horizontal code scrolling and the left drawer edge keep their gestures', (tester) async {
+    app.chat.streaming = false;
+    app.chat.applyExternal(
+      (c) => c.copyWith(
+        nodes: [
+          MessageNode(messages: [ChatMessage.text(Role.assistant, '```dart\n${'long_code_line ' * 20}\n```')]),
+        ],
+      ),
+    );
+    await open(tester);
+    final code = find.byWidgetPredicate((w) => w is SingleChildScrollView && w.scrollDirection == Axis.horizontal);
+    final scroll = find.descendant(of: code.first, matching: find.byType(Scrollable));
+    final position = tester.state<ScrollableState>(scroll.first).position;
+    await tester.drag(code.first, const Offset(-220, 0));
+    await _frames(tester, 20);
+    expect(position.pixels, greaterThan(0));
+    expect(find.byKey(const ValueKey('map-search')), findsNothing);
+    await tester.dragFrom(const Offset(4, 360), const Offset(310, 0));
+    await _frames(tester);
+    expect(tester.state<ScaffoldState>(find.byType(Scaffold).first).isDrawerOpen, isTrue);
+    expect(find.byKey(const ValueKey('map-search')), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
