@@ -1,7 +1,7 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
-/// A left swipe moves the entire chat to the right, revealing the map.
+/// Two adjacent pages: chat on the left, conversation map on the right.
 /// Keep the chat mounted so the draft and the reading position survive.
 /// Nested code/table scrollables and the drawer edge win their own drags.
 class MapSwipe extends StatefulWidget {
@@ -28,7 +28,7 @@ class _MapSwipeState extends State<MapSwipe> with SingleTickerProviderStateMixin
   int _visit = 0;
   late final _slide = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 230),
+    duration: const Duration(milliseconds: 210),
     value: widget.open ? 1 : 0,
   );
 
@@ -61,6 +61,7 @@ class _MapSwipeState extends State<MapSwipe> with SingleTickerProviderStateMixin
     onHorizontalDragStart: widget.map == null
         ? null
         : (_) {
+            _slide.stop();
             if (!widget.open && _slide.value > 0) _visit++;
           },
     onHorizontalDragUpdate: widget.map == null ? null : (d) => _slide.value -= d.delta.dx / context.size!.width,
@@ -94,13 +95,13 @@ class _MapSwipeState extends State<MapSwipe> with SingleTickerProviderStateMixin
                 child: ExcludeFocus(
                   excluding: widget.open,
                   child: FractionalTranslation(
-                    translation: Offset(progress, 0),
+                    translation: Offset(-progress, 0),
                     child: _SwipeScope(state: this, child: widget.chat),
                   ),
                 ),
               ),
               if ((progress > 0 || widget.open) && widget.map != null)
-                FractionalTranslation(key: ValueKey(_visit), translation: Offset(progress - 1, 0), child: widget.map),
+                FractionalTranslation(key: ValueKey(_visit), translation: Offset(1 - progress, 0), child: widget.map),
             ],
           ),
         );

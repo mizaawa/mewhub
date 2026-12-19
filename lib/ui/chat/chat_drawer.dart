@@ -313,12 +313,12 @@ class _ChatDrawerState extends State<ChatDrawer> {
         ),
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 1),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 260),
-            decoration: BoxDecoration(
-              color: selected ? scheme.secondaryContainer : Colors.transparent,
-              borderRadius: BorderRadius.circular(14),
-            ),
+          // Keep the ink on the scrolling row, inside the viewport's clip,
+          // instead of painting splashes on the shared drawer Material.
+          child: Material(
+            color: selected ? scheme.secondaryContainer : Colors.transparent,
+            borderRadius: BorderRadius.circular(14),
+            clipBehavior: Clip.antiAlias,
             child: ListTile(
               dense: true,
               visualDensity: const VisualDensity(vertical: -2),

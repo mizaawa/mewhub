@@ -18,6 +18,7 @@ import 'package:mewhub/state/app_state.dart';
 import 'package:mewhub/state/settings_store.dart';
 import 'package:mewhub/state/tts.dart';
 import 'package:mewhub/ui/chat/chat_page.dart';
+import 'package:mewhub/ui/chat/conversation_map.dart';
 import 'package:mewhub/ui/chat/message_bubble.dart';
 import 'package:mewhub/ui/chat/composer.dart';
 import 'package:mewhub/ui/theme.dart';
@@ -269,7 +270,7 @@ void main() {
     await tester.dragFrom(const Offset(310, 320), const Offset(-240, 0));
     await _frames(tester);
     expect(find.byKey(const ValueKey('map-search')), findsOneWidget);
-    expect(find.byType(Composer), findsNothing);
+    expect(find.byType(Composer), findsOneWidget);
   }
 
   testWidgets('left swipe opens rounds, searches answers and jumps to the matching message', (tester) async {
@@ -296,6 +297,28 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('new chat menu opens below the toolbar and dismisses on an outside tap', (tester) async {
+    app.chat.streaming = false;
+    app.chat.applyExternal((chat) => chat.copyWith(nodes: []));
+    await open(tester);
+    final more = find.byIcon(Icons.more_vert_rounded);
+    await tester.tap(more);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 150));
+    final menu = find.byKey(const ValueKey('chat-menu'));
+    final rect = tester.getRect(menu);
+    expect(rect.right, closeTo(378, .1));
+    expect(rect.top, greaterThan(tester.getBottomRight(more).dy));
+    expect(find.text('本对话系统提示词'), findsOneWidget);
+    expect(find.text('用量统计'), findsOneWidget);
+    expect(find.text('删除对话'), findsNothing);
+    await capture(tester, 'menu');
+    await tester.tapAt(const Offset(20, 210));
+    await _frames(tester, 12);
+    expect(menu, findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('header opens message search and model picker, back preserves reading position', (tester) async {
     final position = await open(tester, dark: true, reduceMotion: true);
     await tester.drag(find.byType(Scrollable).first, const Offset(0, 220));
@@ -305,6 +328,7 @@ void main() {
     await _frames(tester);
     expect(find.text('对话地图'), findsOneWidget);
     expect(find.text('导出对话'), findsOneWidget);
+    await capture(tester, 'menu-dark');
     await tester.tap(find.text('搜索消息'));
     await _frames(tester);
     final field = find.byKey(const ValueKey('map-search'));
@@ -330,7 +354,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('left drag translates the whole chat right and a short drag cancels', (tester) async {
+  testWidgets('chat tracks a left drag with the map on its right and fixed header and dock', (tester) async {
     await open(tester);
     final title = find.byKey(const ValueKey('chat-title'));
     final composer = find.byType(Composer);
@@ -342,8 +366,19 @@ void main() {
     final drag = await tester.startGesture(const Offset(310, 320));
     await drag.moveBy(const Offset(-85, 0));
     await _frames(tester, 4);
-    expect(tester.getTopLeft(title.first).dx - originalTitle.dx, closeTo(85, .1));
-    expect(tester.getTopLeft(composer).dx - originalComposer.dx, closeTo(85, .1));
+    final messages = find.byKey(const ValueKey('chat-top-fade'));
+    final map = find.byType(ConversationMap);
+    expect(tester.getTopLeft(messages).dx, closeTo(-85, .1));
+    expect(tester.getTopLeft(map).dx, closeTo(tester.getTopRight(messages).dx, .1));
+    expect(tester.getTopLeft(title), originalTitle);
+    expect(tester.getTopLeft(composer), originalComposer);
+    await drag.moveBy(const Offset(-70, 0));
+    await _frames(tester, 2);
+    expect(tester.getTopLeft(messages).dx, closeTo(-155, .1));
+    expect(tester.getTopLeft(map).dx, closeTo(390 - 155, .1));
+    await capture(tester, 'swipe');
+    await drag.moveBy(const Offset(70, 0));
+    await _frames(tester, 2);
     await drag.up();
     await _frames(tester, 20);
     expect(find.byKey(const ValueKey('map-search')), findsNothing);
@@ -351,7 +386,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('map uses the bottom safe area and has no extra top card gap', (tester) async {
+  testWidgets('map ends above the measured dock, including suggestions, draft and safe area', (tester) async {
     tester.view.padding = const FakeViewPadding(top: 36, bottom: 24);
     tester.view.viewPadding = const FakeViewPadding(top: 36, bottom: 24);
     app.chat.streaming = false;
@@ -359,12 +394,12 @@ void main() {
     await open(tester);
     await tester.enterText(find.byType(TextField), 'this is a draft');
     await openMap(tester);
-    expect(find.text('next suggestion'), findsNothing);
-    expect(find.text('this is a draft'), findsNothing);
-    expect(find.byType(TextField), findsOneWidget);
+    expect(find.text('next suggestion'), findsOneWidget);
+    expect(find.text('this is a draft'), findsOneWidget);
+    expect(find.byType(TextField), findsNWidgets(2));
     final list = find.byKey(const ValueKey('map-list'));
     final rect = tester.getRect(list);
-    expect(rect.bottom, closeTo(844 - 24, .1));
+    expect(rect.bottom, closeTo(tester.getTopLeft(find.byKey(const ValueKey('chat-suggestions'))).dy, .1));
     expect(tester.getRect(find.byKey(const ValueKey('map-round-node-38'))).bottom, closeTo(rect.bottom - 10, .1));
     await tester.drag(list, const Offset(0, 3000));
     await _frames(tester);
@@ -433,7 +468,7 @@ void main() {
     await tester.flingFrom(tester.getCenter(answer), const Offset(-100, 0), 1100);
     await _frames(tester, 20);
     expect(find.byKey(const ValueKey('map-search')), findsOneWidget);
-    expect(find.byType(Composer), findsNothing);
+    expect(find.byType(Composer), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

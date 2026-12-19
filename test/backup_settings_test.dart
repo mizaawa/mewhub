@@ -43,6 +43,8 @@ void main() {
       ],
     );
     await sourceDb.saveConversation(conversation);
+    // Pin a closed chat without reopening or editing it before the backup.
+    await sourceDb.setPinned(conversation.id, true);
     await sourceDb.addFavorite(
       FavoriteItem(
         id: 'favorite-1',
@@ -70,13 +72,50 @@ void main() {
     expect(restored.currentAssistantId, settings.currentAssistantId);
     expect(restored.chatFolders.single.name, 'Work');
     expect(restored.display.conversationSortByCreation, isTrue);
-    expect((await destinationDb.getConversation('chat-1'))?.folder, 'work');
+    final restoredChat = await destinationDb.getConversation('chat-1');
+    expect(restoredChat?.folder, 'work');
+    expect(restoredChat?.pinned, isTrue);
+    expect((await destinationDb.listConversations()).single.pinned, isTrue);
     expect((await destinationDb.favorites()).single.id, 'favorite-1');
     expect((await destinationDb.allMemories()).single.content, 'Remember this');
     expect((await destinationDb.rawUsage()).single['input_tokens'], 120);
     expect((await destinationDb.rawAppLaunches()).single['launches'], 1);
     expect(await File('${AppPaths.files.path}/attachment.txt').readAsString(), 'saved attachment');
     await destinationDb.close();
+  });
+
+  test('legacy pins override stale JSON and survive background writes in both directions', () async {
+    final root = await Directory.systemTemp.createTemp('mewhub_pins');
+    addTearDown(() => root.delete(recursive: true));
+    AppPaths.support = root;
+    final path = '${root.path}/mewhub.db';
+    final settings = AppSettings.initial();
+    final chat = Conversation(assistantId: settings.currentAssistantId, title: 'Old title');
+    final original = await AppDatabase.open(path);
+    await original.saveConversation(chat);
+    await original.close();
+
+    // Simulate an old install where only the drawer's indexed column changed.
+    final legacy = await openDatabase(path);
+    await legacy.update('conversations', {'data': jsonEncode(chat.toJson()), 'pinned': 1});
+    await legacy.close();
+    final db = await AppDatabase.open(path);
+    addTearDown(db.close);
+    final pinned = (await db.getConversation(chat.id))!;
+    expect(pinned.pinned, isTrue);
+    expect((await db.allConversations().single).pinned, isTrue);
+    await db.saveConversation(chat.copyWith(title: 'Generated title'));
+    expect((await db.listConversations()).single.pinned, isTrue);
+    final backup = await BackupService(db).build(settings, includeFiles: false);
+    await db.setPinned(chat.id, false);
+    await db.saveConversation(pinned.copyWith(folder: 'work'));
+    expect((await db.getConversation(chat.id))?.pinned, isFalse);
+    expect((await db.allConversations().single).pinned, isFalse);
+    expect((await db.listConversations()).single.pinned, isFalse);
+    await BackupService(db).restore(backup, settings);
+    final restored = (await db.getConversation(chat.id))!;
+    expect(restored.pinned, isTrue);
+    expect(restored.title, 'Generated title');
   });
 
   test('sanitized backup excludes every credential and keeps local ones on restore', () {

@@ -152,7 +152,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> togglePin(String id, bool pinned) async {
     await db.setPinned(id, pinned);
-    if (_chat?.conversation.id == id) _chat!.applyExternal((c) => c.copyWith(pinned: pinned));
+    _sessions[id]?.applyExternal((c) => c.copyWith(pinned: pinned), persist: false);
     await refreshList();
   }
 

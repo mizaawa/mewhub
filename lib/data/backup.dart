@@ -113,7 +113,7 @@ class BackupService {
     final conv = text('conversations.jsonl') ?? '';
     for (final line in const LineSplitter().convert(conv)) {
       if (line.trim().isEmpty) continue;
-      await db.saveConversation(Conversation.fromJson(asMap(jsonDecode(line))));
+      await db.restoreConversation(Conversation.fromJson(asMap(jsonDecode(line))));
     }
     for (final m in asList(tryJsonDecode(text('memories.json') ?? '[]'))) {
       final mm = asMap(m);

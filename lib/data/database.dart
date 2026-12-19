@@ -122,28 +122,54 @@ class AppDatabase {
 
   // ---------------- conversations ----------------
 
-  Future<void> saveConversation(Conversation c) async {
+  // Only setPinned and an explicit restore should change an existing pin.
+  // A stream, title generator or editor can still hold a pre-toggle snapshot.
+  Future<void> saveConversation(Conversation c) => _writeConversation(c, restorePin: false);
+
+  Future<void> restoreConversation(Conversation c) => _writeConversation(c, restorePin: true);
+
+  Future<void> _writeConversation(Conversation c, {required bool restorePin}) async {
     final msgs = c.currentMessages;
     final preview = msgs.isEmpty ? '' : msgs.last.text.replaceAll(RegExp(r'\s+'), ' ');
-    final search = msgs.map((m) => m.text).join('\n');
-    await _db.insert('conversations', {
-      'id': c.id,
-      'assistant_id': c.assistantId,
-      'title': c.title,
-      'pinned': c.pinned ? 1 : 0,
-      'folder': c.folder,
-      'created_at': c.createdAt.millisecondsSinceEpoch,
-      'updated_at': c.updatedAt.millisecondsSinceEpoch,
-      'preview': preview.length > 160 ? preview.substring(0, 160) : preview,
-      'search_text': search,
-      'data': jsonEncode(c.toJson()),
-    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    // Keep the read and replace atomic, including on older Android SQLite.
+    final pin = restorePin ? '?' : 'COALESCE((SELECT pinned FROM conversations WHERE id = ?), ?)';
+    await _db.rawInsert(
+      'INSERT OR REPLACE INTO conversations '
+      '(id, assistant_id, title, pinned, folder, created_at, updated_at, preview, search_text, data) '
+      'VALUES (?, ?, ?, $pin, ?, ?, ?, ?, ?, ?)',
+      [
+        c.id,
+        c.assistantId,
+        c.title,
+        if (!restorePin) c.id,
+        c.pinned ? 1 : 0,
+        c.folder,
+        c.createdAt.millisecondsSinceEpoch,
+        c.updatedAt.millisecondsSinceEpoch,
+        preview.length > 160 ? preview.substring(0, 160) : preview,
+        msgs.map((m) => m.text).join('\n'),
+        jsonEncode(c.toJson()..remove('pinned')),
+      ],
+    );
+  }
+
+  // Old rows may also have a stale pin in the JSON. Use the same source of
+  // truth as the drawer for both opening a conversation and exporting it.
+  static Conversation _conversation(Map<String, Object?> row) {
+    final data = jsonDecode(row['data'] as String) as Map<String, dynamic>;
+    data['pinned'] = row['pinned'] == 1;
+    return Conversation.fromJson(data);
   }
 
   Future<Conversation?> getConversation(String id) async {
-    final rows = await _db.query('conversations', columns: ['data'], where: 'id = ?', whereArgs: [id], limit: 1);
-    if (rows.isEmpty) return null;
-    return Conversation.fromJson(jsonDecode(rows.first['data'] as String) as Map<String, dynamic>);
+    final rows = await _db.query(
+      'conversations',
+      columns: ['data', 'pinned'],
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : _conversation(rows.first);
   }
 
   Future<List<ConversationSummary>> listConversations({String? assistantId, int limit = 500, int offset = 0}) async {
@@ -233,10 +259,10 @@ class AppDatabase {
 
   /// Counts every stored message, including alternate branches.
   Future<int> messageCount() async {
-    final rows = await _db.query('conversations', columns: ['data']);
+    final rows = await _db.query('conversations', columns: ['data', 'pinned']);
     var count = 0;
     for (final row in rows) {
-      final conversation = Conversation.fromJson(jsonDecode(row['data'] as String) as Map<String, dynamic>);
+      final conversation = _conversation(row);
       count += conversation.nodes.fold<int>(0, (sum, node) => sum + node.messages.length);
     }
     return count;
@@ -273,14 +299,14 @@ class AppDatabase {
     while (true) {
       final rows = await _db.query(
         'conversations',
-        columns: ['data'],
+        columns: ['data', 'pinned'],
         orderBy: 'created_at',
         limit: page,
         offset: offset,
       );
       if (rows.isEmpty) break;
       for (final r in rows) {
-        yield Conversation.fromJson(jsonDecode(r['data'] as String) as Map<String, dynamic>);
+        yield _conversation(r);
       }
       offset += page;
     }
@@ -434,10 +460,7 @@ class AppDatabase {
       (txn) async => UsageStatistics.fromStorage(
         now: DateTime.now(),
         usageRows: await txn.query('usage_stats'),
-        conversations: (await txn.query(
-          'conversations',
-          columns: ['data'],
-        )).map((row) => Conversation.fromJson(jsonDecode(row['data'] as String) as Map<String, dynamic>)).toList(),
+        conversations: (await txn.query('conversations', columns: ['data', 'pinned'])).map(_conversation).toList(),
         launchRows: await txn.query('app_launches'),
       ),
     );

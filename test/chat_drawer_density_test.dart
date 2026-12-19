@@ -84,6 +84,21 @@ void main() {
     expect(tester.getSize(first).height, lessThanOrEqualTo(48));
     expect(tester.widget<ListTile>(first).dense, isTrue);
     expect(find.byKey(const ValueKey('conv-chat-19')), findsOneWidget);
+    final ink = tester.element(first).findAncestorWidgetOfExactType<Material>()!;
+    expect(ink.clipBehavior, isNot(Clip.none));
+    final rowInk = tester.renderObject<RenderBox>(find.byWidget(ink));
+    expect(rowInk.size, tester.getSize(first));
+    final listTop = tester.getTopLeft(find.ancestor(of: first, matching: find.byType(ListView))).dy;
+    final gesture = await tester.startGesture(tester.getCenter(first));
+    await tester.pump(const Duration(milliseconds: 140));
+    await gesture.moveBy(const Offset(0, -24));
+    await tester.pump();
+    await gesture.moveBy(const Offset(0, -112));
+    await tester.pump();
+    // The row is now offstage, but its pressed ink still belongs to the row.
+    expect(rowInk.localToGlobal(Offset(0, rowInk.size.height)).dy, lessThan(listTop));
+    await gesture.up();
+    await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
 }

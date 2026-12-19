@@ -628,10 +628,10 @@ class ChatController extends ChangeNotifier {
   }
 
   /// Applies an external update (e.g. generated title) to this controller.
-  void applyExternal(Conversation Function(Conversation c) fn) {
+  void applyExternal(Conversation Function(Conversation c) fn, {bool persist = true}) {
     _conv = fn(_conv);
     if (!_disposed) notifyListeners();
-    unawaited(_persist(force: true));
+    if (persist) unawaited(_persist(force: true));
   }
 
   @override

@@ -38,20 +38,6 @@ class ChatHeader extends StatelessWidget implements PreferredSizeWidget {
     final subtitle = '${assistant.isEmpty ? 'MewBot' : assistant} / ${model ?? t('选择模型', 'Pick model')}';
     final vendor = provider?.isNotEmpty == true ? ' ($provider)' : '';
     final hint = t('切换模型', 'Switch model');
-    final menu = <(String, IconData, String)>[
-      if (hasMessages) ...[
-        (
-          'map',
-          inMap ? Icons.forum_outlined : Icons.map_outlined,
-          inMap ? t('返回对话', 'Back to chat') : t('对话地图', 'Conversation map'),
-        ),
-        ('search', Icons.search_rounded, t('搜索消息', 'Search messages')),
-        ('export', Icons.ios_share_rounded, t('导出对话', 'Export chat')),
-      ],
-      ('prompt', Icons.tune_rounded, t('本对话系统提示词', 'Chat system prompt')),
-      ('usage', Icons.data_usage_rounded, t('用量统计', 'Token usage')),
-      if (hasMessages) ('delete', Icons.delete_outline_rounded, t('删除对话', 'Delete chat')),
-    ];
     return Material(
       color: Colors.transparent,
       child: SafeArea(
@@ -141,37 +127,131 @@ class ChatHeader extends StatelessWidget implements PreferredSizeWidget {
                         icon: const Icon(Icons.add_comment_outlined, size: 22),
                         onPressed: onNew,
                       ),
-                      PopupMenuButton<String>(
+                      IconButton(
                         icon: const Icon(Icons.more_vert_rounded),
                         tooltip: t('更多', 'More'),
-                        position: PopupMenuPosition.under,
-                        onSelected: onMenu,
-                        itemBuilder: (_) => [
-                          for (final (action, icon, label) in menu)
-                            PopupMenuItem(
-                              value: action,
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    icon,
-                                    size: 20,
-                                    color: action == 'delete' ? colors.error : colors.onSurfaceVariant,
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Flexible(
-                                    child: Text(
-                                      label,
-                                      style: TextStyle(color: action == 'delete' ? colors.error : null),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                        ],
+                        onPressed: () => _showMenu(context),
                       ),
                     ],
                   ),
                 ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showMenu(BuildContext context) async {
+    final menu = <(String, IconData, String)>[
+      if (hasMessages) ...[
+        (
+          'map',
+          inMap ? Icons.forum_outlined : Icons.map_outlined,
+          inMap ? t('返回对话', 'Back to chat') : t('对话地图', 'Conversation map'),
+        ),
+        ('search', Icons.search_rounded, t('搜索消息', 'Search messages')),
+        ('export', Icons.ios_share_rounded, t('导出对话', 'Export chat')),
+      ],
+      ('prompt', Icons.tune_rounded, t('本对话系统提示词', 'Chat system prompt')),
+      ('usage', Icons.data_usage_rounded, t('用量统计', 'Token usage')),
+      if (hasMessages) ('delete', Icons.delete_outline_rounded, t('删除对话', 'Delete chat')),
+    ];
+    final action = await showGeneralDialog<String>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+      barrierColor: Colors.transparent,
+      transitionDuration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 140),
+      pageBuilder: (context, _, _) => _ChatMenu(items: menu),
+      transitionBuilder: (context, animation, _, child) {
+        final progress = animation.drive(CurveTween(curve: Curves.easeOutCubic));
+        // Match the toolbar's safe area and right inset, even after rotation.
+        return SafeArea(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(12, preferredSize.height + 2, 12, 12),
+            child: Align(
+              alignment: Alignment.topRight,
+              child: FadeTransition(
+                opacity: progress,
+                child: ScaleTransition(
+                  alignment: const Alignment(.8, -1),
+                  scale: progress.drive(Tween(begin: .94, end: 1.0)),
+                  child: child,
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+    if (context.mounted && action != null) onMenu(action);
+  }
+}
+
+class _ChatMenu extends StatelessWidget {
+  const _ChatMenu({required this.items});
+  final List<(String, IconData, String)> items;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final radius = BorderRadius.circular(20);
+    return Semantics(
+      namesRoute: true,
+      label: MaterialLocalizations.of(context).popupMenuLabel,
+      child: Container(
+        key: const ValueKey('chat-menu'),
+        width: 84 + MediaQuery.textScalerOf(context).scale(124),
+        decoration: BoxDecoration(
+          borderRadius: radius,
+          boxShadow: [
+            BoxShadow(color: colors.shadow.withValues(alpha: .12), blurRadius: 22, offset: const Offset(0, 6)),
+          ],
+        ),
+        child: Material(
+          color: Color.alphaBlend(colors.primary.withValues(alpha: .045), colors.surfaceContainerLow),
+          shape: RoundedRectangleBorder(
+            borderRadius: radius,
+            side: BorderSide(color: colors.outlineVariant.withValues(alpha: .7)),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(6),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final (action, icon, label) in items) ...[
+                  if (action == 'delete' || (action == 'prompt' && items.first.$1 != 'prompt'))
+                    Divider(height: 9, indent: 10, endIndent: 10, color: colors.outlineVariant),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () => Navigator.pop(context, action),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 48),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        child: Row(
+                          children: [
+                            Icon(icon, size: 20, color: action == 'delete' ? colors.error : colors.primary),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                label,
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  color: action == 'delete' ? colors.error : colors.onSurface,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),

@@ -488,75 +488,104 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
                 ),
               ),
             Positioned.fill(
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  ShaderMask(
-                    key: const ValueKey('chat-top-fade'),
-                    blendMode: BlendMode.dstIn,
-                    shaderCallback: (bounds) => const LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [Colors.transparent, Color(0x10000000), Colors.black],
-                      stops: [0, 0.72, 1],
-                    ).createShader(Rect.fromLTWH(0, 0, bounds.width, math.min(_readingInset, bounds.height))),
-                    child: _messages(context, c, conv),
-                  ),
-                  // Floating controls keep clear of the dock as it grows.
-                  ValueListenableBuilder<double>(
-                    valueListenable: _dock,
-                    builder: (context, measured, _) {
-                      final dock = _dockInset(measured);
-                      return Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          if (_readingHistory && c.generating)
-                            Positioned(
-                              bottom: dock + 16,
-                              left: 0,
-                              right: 72,
-                              child: Center(
-                                child: StreamingBelow(
-                                  key: const ValueKey('streaming-below'),
-                                  onTap: () => _scrollToBottom(),
+              child: MapSwipe(
+                key: ValueKey('reading-${conv.id}'),
+                open: _mapOpen,
+                onChanged: _setMap,
+                chat: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ShaderMask(
+                      key: const ValueKey('chat-top-fade'),
+                      blendMode: BlendMode.dstIn,
+                      shaderCallback: (bounds) => const LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        // Let the conversation show faintly behind the title,
+                        // then ease back to full contrast below the controls.
+                        colors: [Colors.transparent, Color(0x1C000000), Color(0x46000000), Colors.black],
+                        stops: [0, .6, .78, 1],
+                      ).createShader(Rect.fromLTWH(0, 0, bounds.width, math.min(_readingInset, bounds.height))),
+                      child: _messages(context, c, conv),
+                    ),
+                    // Floating controls keep clear of the dock as it grows.
+                    ValueListenableBuilder<double>(
+                      valueListenable: _dock,
+                      builder: (context, measured, _) {
+                        final dock = _dockInset(measured);
+                        return Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            if (_readingHistory && c.generating)
+                              Positioned(
+                                bottom: dock + 16,
+                                left: 0,
+                                right: 72,
+                                child: Center(
+                                  child: StreamingBelow(
+                                    key: const ValueKey('streaming-below'),
+                                    onTap: () => _scrollToBottom(),
+                                  ),
                                 ),
                               ),
-                            ),
-                          Positioned(
-                            right: 4 + MediaQuery.paddingOf(context).right,
-                            top: _readingInset,
-                            bottom: dock + 12,
-                            child: Center(
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: ListenableBuilder(
-                                  listenable: _scroll,
-                                  builder: (context, _) => ChatNavigation(
-                                    visible: _showJump,
-                                    onTop: () => _jumpToMessage(0),
-                                    onPrevious: _adjacentMessage(next: false) == null
-                                        ? null
-                                        : () {
-                                            final index = _adjacentMessage(next: false);
-                                            if (index != null) _jumpToMessage(index);
-                                          },
-                                    onNext: _adjacentMessage(next: true) == null
-                                        ? null
-                                        : () {
-                                            final index = _adjacentMessage(next: true);
-                                            if (index != null) _jumpToMessage(index);
-                                          },
-                                    onBottom: () => _scrollToBottom(),
+                            Positioned(
+                              right: 4 + MediaQuery.paddingOf(context).right,
+                              top: _readingInset,
+                              bottom: dock + 12,
+                              child: Center(
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: ListenableBuilder(
+                                    listenable: _scroll,
+                                    builder: (context, _) => ChatNavigation(
+                                      visible: _showJump,
+                                      onTop: () => _jumpToMessage(0),
+                                      onPrevious: _adjacentMessage(next: false) == null
+                                          ? null
+                                          : () {
+                                              final index = _adjacentMessage(next: false);
+                                              if (index != null) _jumpToMessage(index);
+                                            },
+                                      onNext: _adjacentMessage(next: true) == null
+                                          ? null
+                                          : () {
+                                              final index = _adjacentMessage(next: true);
+                                              if (index != null) _jumpToMessage(index);
+                                            },
+                                      onBottom: () => _scrollToBottom(),
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
+                          ],
+                        );
+                      },
+                    ),
+                  ],
+                ),
+                map: conv.isEmpty
+                    ? null
+                    : ValueListenableBuilder<double>(
+                        valueListenable: _dock,
+                        builder: (context, measured, child) => SafeArea(
+                          top: false,
+                          bottom: false,
+                          child: Padding(
+                            padding: EdgeInsets.only(top: _readingInset, bottom: _dockInset(measured)),
+                            child: child,
                           ),
-                        ],
-                      );
-                    },
-                  ),
-                ],
+                        ),
+                        child: ConversationMap(
+                          conversation: conv,
+                          assistant: a,
+                          focus: _searchFocus,
+                          readingPosition: () =>
+                              _stickToBottom && _atBottom ? conv.nodes.length - 1 : _currentMessage() ?? 0,
+                          favorites: app.favoriteIds,
+                          onJump: _jumpFromMap,
+                        ),
+                      ),
               ),
             ),
             Positioned(
@@ -570,7 +599,10 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
                   children: [
                     _Suggestions(
                       items: c.generating ? const [] : conv.suggestions,
-                      onTap: (v) => c.send([TextPart(v)]),
+                      onTap: (v) {
+                        if (_mapOpen) _setMap(false);
+                        unawaited(c.send([TextPart(v)]));
+                      },
                     ),
                     Composer(
                       key: _composer,
@@ -636,7 +668,7 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
           drawer: wide ? null : const ChatDrawer(),
           drawerEdgeDragWidth: 28,
           drawerEnableOpenDragGesture: !_mapOpen,
-          appBar: _appBar(context, c, wide),
+          appBar: _appBar(context, c, wide, inMap: _mapOpen),
           body: body,
         );
         final page = PopScope(
@@ -644,33 +676,7 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
           onPopInvokedWithResult: (didPop, _) {
             if (!didPop && _mapOpen) _setMap(false);
           },
-          child: AmbientBackground(
-            child: MapSwipe(
-              key: ValueKey('reading-${conv.id}'),
-              open: _mapOpen,
-              onChanged: _setMap,
-              chat: scaffold,
-              map: conv.isEmpty
-                  ? null
-                  : Scaffold(
-                      backgroundColor: Colors.transparent,
-                      appBar: _appBar(context, c, wide, inMap: true),
-                      body: SafeArea(
-                        top: false,
-                        minimum: const EdgeInsets.only(top: 10),
-                        child: ConversationMap(
-                          conversation: conv,
-                          assistant: a,
-                          focus: _searchFocus,
-                          readingPosition: () =>
-                              _stickToBottom && _atBottom ? conv.nodes.length - 1 : _currentMessage() ?? 0,
-                          favorites: app.favoriteIds,
-                          onJump: _jumpFromMap,
-                        ),
-                      ),
-                    ),
-            ),
-          ),
+          child: AmbientBackground(child: scaffold),
         );
         if (!wide) return page;
         return Row(
