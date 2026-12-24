@@ -12,8 +12,10 @@ import '../../data/chat_folder.dart';
 import '../../data/database.dart';
 import '../../state/app_state.dart';
 import '../../state/settings_store.dart';
+import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/motion.dart';
+import 'bookmarks_page.dart';
 import 'compact_popover.dart';
 import 'profile_header.dart';
 import 'sidebar_widgets.dart';
@@ -43,6 +45,7 @@ class _ChatDrawerState extends State<ChatDrawer> {
   }
 
   void _close() {
+    FocusManager.instance.primaryFocus?.unfocus();
     if (!widget.embedded) Navigator.of(context).maybePop();
   }
 
@@ -54,10 +57,15 @@ class _ChatDrawerState extends State<ChatDrawer> {
 
   void _navigate(String route) {
     _close();
+    if (route == '/favorites') {
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const BookmarksPage()));
+      return;
+    }
     Navigator.of(context).pushNamed(route);
   }
 
   Future<void> _createFolder(AppState app) async {
+    FocusManager.instance.primaryFocus?.unfocus();
     final name = await promptText(context, t('新建文件夹', 'Create folder'));
     if (name == null || !mounted) return;
     final folder = app.createChatFolder(name);
@@ -69,6 +77,7 @@ class _ChatDrawerState extends State<ChatDrawer> {
   }
 
   Future<void> _renameFolder(AppState app, ChatFolder folder) async {
+    FocusManager.instance.primaryFocus?.unfocus();
     final name = await promptText(context, t('重命名文件夹', 'Rename folder'), initial: folder.name);
     if (name == null || !mounted) return;
     if (!app.renameChatFolder(folder, name)) {
@@ -77,6 +86,7 @@ class _ChatDrawerState extends State<ChatDrawer> {
   }
 
   Future<void> _deleteFolder(AppState app, ChatFolder folder) async {
+    FocusManager.instance.primaryFocus?.unfocus();
     if (!await confirm(
       context,
       t('删除文件夹？其中的对话将移回聊天列表。', 'Delete folder? Its chats will move to Chats.'),
@@ -169,6 +179,7 @@ class _ChatDrawerState extends State<ChatDrawer> {
   }
 
   Future<void> _editProfile(SettingsStore store) async {
+    FocusManager.instance.primaryFocus?.unfocus();
     final display = store.value.display;
     final name = TextEditingController(text: display.userName);
     var avatar = display.userAvatar;
@@ -213,6 +224,7 @@ class _ChatDrawerState extends State<ChatDrawer> {
                 const SizedBox(height: 10),
                 TextField(
                   controller: name,
+                  autofocus: false,
                   textCapitalization: TextCapitalization.words,
                   maxLength: 40,
                   decoration: InputDecoration(labelText: t('昵称', 'Name'), prefixIcon: const Icon(Icons.badge_outlined)),
@@ -235,6 +247,7 @@ class _ChatDrawerState extends State<ChatDrawer> {
         ),
       );
     } finally {
+      FocusManager.instance.primaryFocus?.unfocus();
       name.dispose();
     }
   }
@@ -313,16 +326,25 @@ class _ChatDrawerState extends State<ChatDrawer> {
           Expanded(
             child: items.isEmpty
                 ? EmptyState(icon: Icons.forum_outlined, title: t('还没有对话', 'No chats yet'))
-                : ListView(controller: _historyScroll, padding: const EdgeInsets.fromLTRB(8, 0, 8, 8), children: items),
+                : ListView(
+                    controller: _historyScroll,
+                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                    padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                    children: items,
+                  ),
           ),
           Divider(height: 1, color: scheme.outlineVariant.withValues(alpha: 0.7)),
           _AssistantHeader(onChanged: () => setState(() {})),
-          SidebarBottomActions(onNavigate: _navigate),
+          SidebarBottomActions(onNavigate: _navigate, bookmarksCount: app.bookmarkedCount),
         ],
       ),
     );
     if (widget.embedded) return Material(color: scheme.surface, child: content);
-    return Drawer(width: 316, child: content);
+    return Drawer(
+      width: 316,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.horizontal(right: Radius.circular(MewRadius.lg))),
+      child: content,
+    );
   }
 
   Widget _tile(BuildContext context, AppState app, ConversationSummary c, bool selected, int index) {
@@ -348,7 +370,7 @@ class _ChatDrawerState extends State<ChatDrawer> {
           alignment: Alignment.centerRight,
           padding: const EdgeInsets.only(right: 20),
           margin: const EdgeInsets.symmetric(vertical: 2),
-          decoration: BoxDecoration(color: scheme.errorContainer, borderRadius: BorderRadius.circular(14)),
+          decoration: BoxDecoration(color: scheme.errorContainer, borderRadius: MewRadius.rPill),
           child: Icon(Icons.delete_outline_rounded, color: scheme.onErrorContainer),
         ),
         child: Padding(
@@ -359,7 +381,7 @@ class _ChatDrawerState extends State<ChatDrawer> {
             builder: (rowContext) => Material(
               color: tileColor,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: MewRadius.rPill,
                 side: highlighted
                     ? BorderSide(color: scheme.primary.withValues(alpha: 0.55), width: 1.2)
                     : BorderSide.none,
@@ -369,15 +391,15 @@ class _ChatDrawerState extends State<ChatDrawer> {
                 dense: true,
                 visualDensity: const VisualDensity(vertical: -2),
                 minVerticalPadding: 2,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16),
                 title: Row(
                   children: [
                     if (selected) ...[
                       Container(
-                        width: 3,
-                        height: 14,
+                        width: 6,
+                        height: 6,
                         margin: const EdgeInsets.only(right: 8),
-                        decoration: BoxDecoration(color: scheme.primary, borderRadius: BorderRadius.circular(2)),
+                        decoration: BoxDecoration(color: scheme.primary, shape: BoxShape.circle),
                       ),
                     ],
                     Expanded(
@@ -404,6 +426,7 @@ class _ChatDrawerState extends State<ChatDrawer> {
                   ],
                 ),
                 onTap: () {
+                  FocusManager.instance.primaryFocus?.unfocus();
                   app.openConversation(c.id);
                   _close();
                 },
@@ -417,6 +440,7 @@ class _ChatDrawerState extends State<ChatDrawer> {
   }
 
   Future<void> _convMenu(BuildContext rowContext, AppState app, ConversationSummary c) async {
+    FocusManager.instance.primaryFocus?.unfocus();
     unawaited(HapticFeedback.mediumImpact());
     final anchorRect = anchorRectOf(rowContext);
     setState(() => _menuOpenId = c.id);
@@ -528,7 +552,7 @@ class _AssistantHeader extends StatelessWidget {
       child: Material(
         color: Color.alphaBlend(scheme.primary.withValues(alpha: dark ? 0.05 : 0.025), scheme.surfaceContainerLow),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: MewRadius.rMd,
           side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.65), width: 0.8),
         ),
         clipBehavior: Clip.antiAlias,
@@ -536,7 +560,7 @@ class _AssistantHeader extends StatelessWidget {
           key: const ValueKey('sidebar-current-assistant'),
           onTap: () => _pick(context, store, app),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 9, 10, 9),
+            padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
             child: Row(
               children: [
                 AvatarView(value: a.avatar, fallback: a.name, size: 34),
@@ -572,6 +596,7 @@ class _AssistantHeader extends StatelessWidget {
   }
 
   void _pick(BuildContext context, SettingsStore store, AppState app) {
+    FocusManager.instance.primaryFocus?.unfocus();
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,

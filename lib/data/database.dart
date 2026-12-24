@@ -41,6 +41,24 @@ class SearchHit {
   final DateTime updatedAt;
 }
 
+class BookmarkedMessageEntry {
+  const BookmarkedMessageEntry({
+    required this.conversationId,
+    required this.conversationTitle,
+    required this.assistantId,
+    required this.nodeId,
+    required this.message,
+    required this.bookmarkedAt,
+  });
+
+  final String conversationId;
+  final String conversationTitle;
+  final String assistantId;
+  final String nodeId;
+  final ChatMessage message;
+  final DateTime bookmarkedAt;
+}
+
 enum ConversationSearchSort { relevance, newest, oldest }
 
 /// SQLite storage for conversations, memories and favorites.
@@ -255,18 +273,28 @@ class AppDatabase {
   /// brand-new unpinned conversation with fresh conversation/node/message IDs
   /// and isolated copies of any local attachment files stored under
   /// [AppPaths.files].
+  ///
+  /// When [upToNodeId] is provided, clones cleanly only up through that message
+  /// node (inclusive), returning null if the node does not exist.
   Future<Conversation?> duplicateConversation(
     String id, {
     String? title,
+    String? upToNodeId,
     String branchLabel = 'Branch',
     String emptyTitleFallback = '',
     Conversation? sourceOverride,
   }) async {
     final source = sourceOverride ?? await getConversation(id);
     if (source == null) return null;
+    int? cutoffIndex;
+    if (upToNodeId != null) {
+      cutoffIndex = source.nodes.indexWhere((n) => n.id == upToNodeId);
+      if (cutoffIndex < 0) return null;
+    }
     final cloned = await _cloneConversation(
       source,
       title: title,
+      cutoffIndex: cutoffIndex,
       branchLabel: branchLabel,
       emptyTitleFallback: emptyTitleFallback,
     );
@@ -277,12 +305,14 @@ class AppDatabase {
   static Future<Conversation> _cloneConversation(
     Conversation source, {
     String? title,
+    int? cutoffIndex,
     required String branchLabel,
     required String emptyTitleFallback,
   }) async {
     final copiedFiles = <String, String>{};
+    final sourceNodes = cutoffIndex == null ? source.nodes : source.nodes.take(cutoffIndex + 1).toList();
     final clonedNodes = <MessageNode>[];
-    for (final node in source.nodes) {
+    for (final node in sourceNodes) {
       final clonedMessages = <ChatMessage>[];
       for (final message in node.messages) {
         clonedMessages.add(await _cloneMessage(message, copiedFiles));
@@ -295,8 +325,8 @@ class AppDatabase {
         ),
       );
     }
-    final firstPreview = source.currentMessages
-        .map((m) => m.text.trim())
+    final firstPreview = sourceNodes
+        .map((n) => n.current.text.trim())
         .firstWhere((text) => text.isNotEmpty, orElse: () => '');
     final resolvedTitle =
         title ??
@@ -307,12 +337,13 @@ class AppDatabase {
         );
     final now = DateTime.now();
     final timestamp = now.isAfter(source.updatedAt) ? now : source.updatedAt.add(const Duration(milliseconds: 1));
+    final keepSuggestions = cutoffIndex == null || cutoffIndex == source.nodes.length - 1;
     return Conversation(
       id: newId(),
       assistantId: source.assistantId,
       title: resolvedTitle,
       nodes: clonedNodes,
-      suggestions: [...source.suggestions],
+      suggestions: keepSuggestions ? [...source.suggestions] : const [],
       pinned: false,
       createdAt: timestamp,
       updatedAt: timestamp,
@@ -327,6 +358,11 @@ class AppDatabase {
     final clonedParts = <Part>[];
     for (final part in source.parts) {
       final json = jsonDecode(jsonEncode(part.toJson())) as Map<String, dynamic>;
+      final rawMeta = json['meta'];
+      if (rawMeta is Map<String, dynamic> && rawMeta.containsKey('bookmarked')) {
+        rawMeta.remove('bookmarked');
+        if (rawMeta.isEmpty) json.remove('meta');
+      }
       if (part is ImagePart) {
         json['url'] = await _cloneLocalAttachment(part.url, copiedFiles);
       } else if (part is DocumentPart) {
@@ -548,6 +584,193 @@ class AppDatabase {
         )
         .toList();
   }
+
+  /// Returns true when any part of [message] carries `meta['bookmarked'] == true`.
+  static bool isMessageBookmarkedMeta(ChatMessage message) {
+    for (final part in message.parts) {
+      final meta = switch (part) {
+        TextPart(:final meta) => meta,
+        ImagePart(:final meta) => meta,
+        DocumentPart(:final meta) => meta,
+        ReasoningPart(:final meta) => meta,
+        ToolPart(:final meta) => meta,
+        ServerToolPart(:final meta) => meta,
+        CitationsPart() => null,
+      };
+      if (meta?['bookmarked'] == true) return true;
+    }
+    return false;
+  }
+
+  /// Returns a copy of [message] with `meta['bookmarked']` set or cleared cleanly
+  /// inside the existing message JSON without breaking schema compatibility.
+  static ChatMessage withMessageBookmarkedMeta(ChatMessage message, bool bookmarked) {
+    if (message.parts.isEmpty) {
+      if (!bookmarked) return message;
+      return message.copyWith(
+        parts: const [
+          TextPart('', meta: {'bookmarked': true}),
+        ],
+      );
+    }
+    var targetIndex = message.parts.indexWhere((p) => p is TextPart);
+    if (targetIndex < 0) {
+      targetIndex = message.parts.indexWhere((p) => p is! CitationsPart);
+    }
+    if (targetIndex < 0) return message;
+
+    final updatedParts = <Part>[];
+    for (var i = 0; i < message.parts.length; i++) {
+      final part = message.parts[i];
+      if (part is CitationsPart) {
+        updatedParts.add(part);
+        continue;
+      }
+      final json = jsonDecode(jsonEncode(part.toJson())) as Map<String, dynamic>;
+      final rawMeta = json['meta'];
+      final meta = rawMeta is Map ? Map<String, dynamic>.from(rawMeta) : <String, dynamic>{};
+      if (bookmarked && i == targetIndex) {
+        meta['bookmarked'] = true;
+      } else {
+        meta.remove('bookmarked');
+      }
+      if (meta.isEmpty) {
+        json.remove('meta');
+      } else {
+        json['meta'] = meta;
+      }
+      updatedParts.add(Part.fromJson(json) ?? part);
+    }
+    return message.copyWith(parts: updatedParts);
+  }
+
+  /// Toggles bookmark state for [messageId] in [conversationId], storing
+  /// `bookmarked: true` in the message's `meta` JSON and keeping the `favorites`
+  /// index table synchronized so backups and queries stay fast and lossless.
+  Future<bool> toggleMessageBookmark(
+    String conversationId,
+    String messageId, {
+    Conversation? liveConversation,
+    String? nodeId,
+    ChatMessage? messageOverride,
+  }) async {
+    final stored = await getConversation(conversationId);
+    final source = liveConversation ?? stored;
+    MessageNode? foundNode;
+    int foundNodeIndex = -1;
+    ChatMessage? foundMessage;
+    int foundMsgIndex = -1;
+
+    if (source != null) {
+      for (var i = 0; i < source.nodes.length; i++) {
+        final node = source.nodes[i];
+        final msgIdx = node.messages.indexWhere((m) => m.id == messageId);
+        if (msgIdx >= 0) {
+          foundNode = node;
+          foundNodeIndex = i;
+          foundMessage = node.messages[msgIdx];
+          foundMsgIndex = msgIdx;
+          break;
+        }
+      }
+    }
+    final targetMessage = foundMessage ?? messageOverride;
+    final favIds = await favoriteMessageIds();
+    final currentlyBookmarked =
+        favIds.contains(messageId) || (targetMessage != null && isMessageBookmarkedMeta(targetMessage));
+    final nextBookmarked = !currentlyBookmarked;
+
+    ChatMessage? updatedMessage;
+    if (targetMessage != null) {
+      updatedMessage = withMessageBookmarkedMeta(targetMessage, nextBookmarked);
+    }
+
+    if (source != null && foundNode != null && foundNodeIndex >= 0 && foundMsgIndex >= 0 && updatedMessage != null) {
+      final nextMessages = [...foundNode.messages];
+      nextMessages[foundMsgIndex] = updatedMessage;
+      final nextNodes = [...source.nodes];
+      nextNodes[foundNodeIndex] = foundNode.copyWith(messages: nextMessages);
+      final updatedConv = source.copyWith(nodes: nextNodes);
+      if (stored != null || liveConversation != null) {
+        await saveConversation(updatedConv);
+      }
+    }
+
+    if (nextBookmarked && updatedMessage != null) {
+      await addFavorite(
+        FavoriteItem(
+          conversationId: conversationId,
+          messageId: messageId,
+          snapshot: jsonEncode({
+            'title': source?.title ?? '',
+            'assistantId': source?.assistantId ?? '',
+            'nodeId': foundNode?.id ?? nodeId ?? '',
+            'bookmarked': true,
+            'message': updatedMessage.toJson(),
+          }),
+        ),
+      );
+    } else if (!nextBookmarked) {
+      await removeFavorite(messageId);
+    }
+    return nextBookmarked;
+  }
+
+  /// Lists all bookmarked messages (unified across the `favorites` index and any
+  /// message carrying `meta['bookmarked'] == true`), optionally filtered by [query].
+  Future<List<BookmarkedMessageEntry>> listBookmarkedMessages({String? query}) async {
+    final entries = <BookmarkedMessageEntry>[];
+    final seenMessageIds = <String>{};
+
+    final favRows = await favorites();
+    for (final fav in favRows) {
+      final snap = asMap(tryJsonDecode(fav.snapshot));
+      final msgJson = asMap(snap['message']);
+      if (msgJson.isEmpty) continue;
+      final msg = ChatMessage.fromJson(msgJson);
+      seenMessageIds.add(fav.messageId);
+      entries.add(
+        BookmarkedMessageEntry(
+          conversationId: fav.conversationId,
+          conversationTitle: asStr(snap['title']),
+          assistantId: asStr(snap['assistantId']),
+          nodeId: asStr(snap['nodeId']),
+          message: msg,
+          bookmarkedAt: fav.createdAt,
+        ),
+      );
+    }
+
+    // Also include any message carrying meta['bookmarked'] == true not yet indexed.
+    await for (final conv in allConversations()) {
+      for (final node in conv.nodes) {
+        for (final msg in node.messages) {
+          if (seenMessageIds.contains(msg.id)) continue;
+          if (!isMessageBookmarkedMeta(msg)) continue;
+          seenMessageIds.add(msg.id);
+          entries.add(
+            BookmarkedMessageEntry(
+              conversationId: conv.id,
+              conversationTitle: conv.title,
+              assistantId: conv.assistantId,
+              nodeId: node.id,
+              message: msg,
+              bookmarkedAt: msg.createdAt,
+            ),
+          );
+        }
+      }
+    }
+
+    entries.sort((a, b) => b.bookmarkedAt.compareTo(a.bookmarkedAt));
+    final q = query?.trim().toLowerCase() ?? '';
+    if (q.isEmpty) return entries;
+    return entries.where((e) {
+      return e.message.text.toLowerCase().contains(q) || e.conversationTitle.toLowerCase().contains(q);
+    }).toList();
+  }
+
+  Future<int> bookmarkedCount() async => (await listBookmarkedMessages()).length;
 
   // ---------------- usage stats ----------------
 

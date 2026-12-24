@@ -11,6 +11,7 @@ import '../../data/assistant.dart';
 import '../../data/character_card.dart';
 import '../../state/app_state.dart';
 import '../../state/settings_store.dart';
+import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/motion.dart';
 import 'assistant_edit_page.dart';
@@ -56,6 +57,7 @@ class AssistantsPage extends StatelessWidget {
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
+        shape: const StadiumBorder(),
         icon: const Icon(Icons.add_rounded),
         label: Text(t('新建', 'New')),
         onPressed: () {
@@ -70,10 +72,10 @@ class AssistantsPage extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
                 decoration: BoxDecoration(
                   color: scheme.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: MewRadius.rPill,
                   border: Border.all(color: scheme.outlineVariant.withValues(alpha: dark ? 0.8 : 0.9)),
                 ),
                 child: Row(
@@ -139,7 +141,7 @@ class _AssistantCard extends StatelessWidget {
       child: AnimatedContainer(
         duration: reduce ? Duration.zero : const Duration(milliseconds: 240),
         curve: Curves.easeOutCubic,
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(15),
         decoration: BoxDecoration(
           gradient: current
               ? LinearGradient(
@@ -152,7 +154,7 @@ class _AssistantCard extends StatelessWidget {
                 )
               : null,
           color: current ? null : scheme.surfaceContainerLowest,
-          borderRadius: BorderRadius.circular(22),
+          borderRadius: MewRadius.rLg,
           border: Border.all(
             color: current ? scheme.primary.withValues(alpha: dark ? 0.72 : 0.65) : scheme.outlineVariant,
             width: current ? 1.4 : 0.9,
@@ -179,8 +181,8 @@ class _AssistantCard extends StatelessWidget {
                 const Spacer(),
                 if (current)
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(color: scheme.primary, borderRadius: BorderRadius.circular(10)),
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
+                    decoration: BoxDecoration(color: scheme.primary, borderRadius: MewRadius.rPill),
                     child: Text(
                       t('当前', 'Active'),
                       style: Theme.of(context).textTheme.labelSmall

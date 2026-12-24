@@ -18,6 +18,47 @@ import 'ui/settings/settings_page.dart';
 import 'ui/theme.dart';
 import 'ui/widgets/motion.dart';
 
+/// Releases active text focus across route transitions so Flutter's focus
+/// restoration never pops the soft keyboard back up on its own.
+class MewUnfocusNavigatorObserver extends NavigatorObserver {
+  void _unfocusIfRoute(Route<dynamic>? route, {bool schedulePostFrame = false}) {
+    if (route is! PageRoute<dynamic> && route is! ModalRoute<dynamic>) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    if (schedulePostFrame) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final focus = FocusManager.instance.primaryFocus;
+        if (focus != null && focus is! FocusScopeNode) {
+          focus.unfocus();
+        }
+      });
+    }
+  }
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _unfocusIfRoute(route);
+    super.didPush(route, previousRoute);
+  }
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _unfocusIfRoute(route, schedulePostFrame: true);
+    super.didPop(route, previousRoute);
+  }
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    _unfocusIfRoute(newRoute ?? oldRoute, schedulePostFrame: true);
+    super.didReplace(newRoute: newRoute, oldRoute: oldRoute);
+  }
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _unfocusIfRoute(route, schedulePostFrame: true);
+    super.didRemove(route, previousRoute);
+  }
+}
+
 class MewHubApp extends StatefulWidget {
   const MewHubApp({super.key});
 
@@ -26,6 +67,9 @@ class MewHubApp extends StatefulWidget {
 }
 
 class _MewHubAppState extends State<MewHubApp> with WidgetsBindingObserver {
+  bool _observerLang = I18n.isZh;
+  List<NavigatorObserver> _navigatorObservers = [MewUnfocusNavigatorObserver()];
+
   @override
   void initState() {
     super.initState();
@@ -79,6 +123,10 @@ class _MewHubAppState extends State<MewHubApp> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<SettingsStore>().value;
+    if (_observerLang != I18n.isZh) {
+      _observerLang = I18n.isZh;
+      _navigatorObservers = [MewUnfocusNavigatorObserver()];
+    }
     return MaterialApp(
       title: 'MewHub',
       debugShowCheckedModeBanner: false,
@@ -98,6 +146,7 @@ class _MewHubAppState extends State<MewHubApp> with WidgetsBindingObserver {
       },
       supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      navigatorObservers: _navigatorObservers,
       builder: (context, child) {
         final theme = Theme.of(context);
         return AnnotatedRegion<SystemUiOverlayStyle>(

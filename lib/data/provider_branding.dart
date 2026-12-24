@@ -23,12 +23,12 @@ const providerIconAssets = {
   'p-xai': 'assets/providers/xai.png',
 };
 
-/// How a bundled provider icon asset should be framed inside its squircle tile.
+/// How a bundled provider icon asset should be framed inside its circular badge.
 enum ProviderIconSurface {
   /// Transparent brand glyph floating on a soft brand-tinted gradient backdrop.
   tintedGlyph,
 
-  /// Edge-to-edge illustrated artwork filling the squircle cleanly.
+  /// Edge-to-edge illustrated or emblem artwork filling the circular tile cleanly.
   fullBleedArt,
 
   /// Baked dark-background badge framed with a matching obsidian surface and luminous rim.
@@ -41,6 +41,19 @@ enum ProviderIconSurface {
   monogram,
 }
 
+/// Optical luminance profile of full-bleed provider artwork, used to calibrate
+/// the delicate hairline rim across light and dark card surfaces.
+enum ProviderBackdropTone {
+  /// Rich saturated or warm mid-tone artwork that harmonizes with an accent rim.
+  vibrant,
+
+  /// Bright pearl/white artwork needing a crisp hairline rim on light cards.
+  light,
+
+  /// Deep obsidian/midnight artwork benefiting from a subtle luminous rim on dark cards.
+  dark,
+}
+
 /// Visual styling metadata for rendering a provider's icon tile across light and dark themes.
 @immutable
 class ProviderBrandStyle {
@@ -51,7 +64,8 @@ class ProviderBrandStyle {
     required this.darkBgStart,
     required this.darkBgEnd,
     required this.surface,
-    this.paddingFraction = 0.14,
+    this.backdropTone = ProviderBackdropTone.vibrant,
+    this.paddingFraction = 0.0,
     this.assetScale = 1.0,
     this.darkColorMatrix,
   });
@@ -62,6 +76,7 @@ class ProviderBrandStyle {
   final Color darkBgStart;
   final Color darkBgEnd;
   final ProviderIconSurface surface;
+  final ProviderBackdropTone backdropTone;
   final double paddingFraction;
   final double assetScale;
   final List<double>? darkColorMatrix;
@@ -76,25 +91,8 @@ class ProviderBrandStyle {
   }
 }
 
-/// Warm clay inversion for Anthropic's off-white card in dark mode:
-/// #FAFAF7 background -> #2C2118 espresso clay; #191919 glyph -> #E0DAD3 warm ivory.
-const _anthropicDarkMatrix = <double>[
-  -0.80, 0, 0, 0, 244, //
-  0, -0.82, 0, 0, 238, //
-  0, 0, -0.84, 0, 232, //
-  0, 0, 0, 1, 0, //
-];
-
-/// Crisp obsidian inversion for xAI's white card in dark mode:
-/// #FFFFFF background -> #16161D obsidian; #010101 glyph -> #F5F5F7 platinum white.
-const _xaiDarkMatrix = <double>[
-  -0.88, 0, 0, 0, 246, //
-  0, -0.88, 0, 0, 246, //
-  0, 0, -0.86, 0, 248, //
-  0, 0, 0, 1, 0, //
-];
-
-/// Tuned per-provider styling matching each bundled asset's exact geometry and contrast.
+/// Tuned per-provider styling matching each bundled full-bleed 512×512 HD brand emblem
+/// (and untouched Zako AI artwork). All 12 render edge-to-edge with zero dark inversion.
 const Map<String, ProviderBrandStyle> builtInProviderBrandStyles = {
   zakoProviderId: ProviderBrandStyle(
     accent: Color(0xFFB87B5A),
@@ -103,112 +101,106 @@ const Map<String, ProviderBrandStyle> builtInProviderBrandStyles = {
     darkBgStart: Color(0xFF33251D),
     darkBgEnd: Color(0xFF261B15),
     surface: ProviderIconSurface.fullBleedArt,
-    paddingFraction: 0.0,
+    backdropTone: ProviderBackdropTone.vibrant,
   ),
   'p-openai': ProviderBrandStyle(
-    accent: Color(0xFF1A8CFF),
-    lightBgStart: Color(0xFFECF6FF),
-    lightBgEnd: Color(0xFFD8ECFF),
-    darkBgStart: Color(0xFF13273E),
-    darkBgEnd: Color(0xFF0E1D2F),
-    surface: ProviderIconSurface.tintedGlyph,
-    paddingFraction: 0.13,
+    accent: Color(0xFF10A37F),
+    lightBgStart: Color(0xFF16352F),
+    lightBgEnd: Color(0xFF0A1517),
+    darkBgStart: Color(0xFF16352F),
+    darkBgEnd: Color(0xFF0A1517),
+    surface: ProviderIconSurface.fullBleedArt,
+    backdropTone: ProviderBackdropTone.dark,
   ),
   'p-anthropic': ProviderBrandStyle(
     accent: Color(0xFFD97757),
-    lightBgStart: Color(0xFFFAFAF7),
-    lightBgEnd: Color(0xFFF5F1EA),
-    darkBgStart: Color(0xFF2C2118),
-    darkBgEnd: Color(0xFF221912),
-    surface: ProviderIconSurface.lightMonochromeBadge,
-    paddingFraction: 0.0,
-    assetScale: 1.04,
-    darkColorMatrix: _anthropicDarkMatrix,
+    lightBgStart: Color(0xFFE07C5C),
+    lightBgEnd: Color(0xFFC15E3E),
+    darkBgStart: Color(0xFFE07C5C),
+    darkBgEnd: Color(0xFFC15E3E),
+    surface: ProviderIconSurface.fullBleedArt,
+    backdropTone: ProviderBackdropTone.vibrant,
   ),
   'p-gemini': ProviderBrandStyle(
     accent: Color(0xFF4F8DF5),
-    lightBgStart: Color(0xFFEEF5FF),
-    lightBgEnd: Color(0xFFF3ECFF),
-    darkBgStart: Color(0xFF19223B),
-    darkBgEnd: Color(0xFF231B3B),
-    surface: ProviderIconSurface.tintedGlyph,
-    paddingFraction: 0.15,
+    lightBgStart: Color(0xFFFFFFFF),
+    lightBgEnd: Color(0xFFE1EDFD),
+    darkBgStart: Color(0xFFFFFFFF),
+    darkBgEnd: Color(0xFFE1EDFD),
+    surface: ProviderIconSurface.fullBleedArt,
+    backdropTone: ProviderBackdropTone.light,
   ),
   'p-deepseek': ProviderBrandStyle(
     accent: Color(0xFF4D6BFD),
-    lightBgStart: Color(0xFFEEF2FF),
-    lightBgEnd: Color(0xFFDCE5FF),
-    darkBgStart: Color(0xFF172040),
-    darkBgEnd: Color(0xFF111831),
-    surface: ProviderIconSurface.tintedGlyph,
-    paddingFraction: 0.14,
+    lightBgStart: Color(0xFF5471FD),
+    lightBgEnd: Color(0xFF354DE1),
+    darkBgStart: Color(0xFF5471FD),
+    darkBgEnd: Color(0xFF354DE1),
+    surface: ProviderIconSurface.fullBleedArt,
+    backdropTone: ProviderBackdropTone.vibrant,
   ),
   'p-openrouter': ProviderBrandStyle(
     accent: Color(0xFF6B7CFF),
-    lightBgStart: Color(0xFF141820),
-    lightBgEnd: Color(0xFF090C10),
-    darkBgStart: Color(0xFF181D27),
-    darkBgEnd: Color(0xFF0E1117),
-    surface: ProviderIconSurface.darkBadge,
-    paddingFraction: 0.0,
-    assetScale: 1.06,
+    lightBgStart: Color(0xFF23283E),
+    lightBgEnd: Color(0xFF0F111D),
+    darkBgStart: Color(0xFF23283E),
+    darkBgEnd: Color(0xFF0F111D),
+    surface: ProviderIconSurface.fullBleedArt,
+    backdropTone: ProviderBackdropTone.dark,
   ),
   'p-siliconflow': ProviderBrandStyle(
-    accent: Color(0xFF7B3FF2),
-    lightBgStart: Color(0xFFF4EEFF),
-    lightBgEnd: Color(0xFFE6DAFF),
-    darkBgStart: Color(0xFF261942),
-    darkBgEnd: Color(0xFF1B1230),
-    surface: ProviderIconSurface.tintedGlyph,
-    paddingFraction: 0.14,
+    accent: Color(0xFF7C3AED),
+    lightBgStart: Color(0xFF8546F5),
+    lightBgEnd: Color(0xFF5521C1),
+    darkBgStart: Color(0xFF8546F5),
+    darkBgEnd: Color(0xFF5521C1),
+    surface: ProviderIconSurface.fullBleedArt,
+    backdropTone: ProviderBackdropTone.vibrant,
   ),
   'p-moonshot': ProviderBrandStyle(
-    accent: Color(0xFF7B93B2),
-    lightBgStart: Color(0xFF1A1F26),
-    lightBgEnd: Color(0xFF0F1217),
-    darkBgStart: Color(0xFF212730),
-    darkBgEnd: Color(0xFF14181E),
-    surface: ProviderIconSurface.darkBadge,
-    paddingFraction: 0.0,
-    assetScale: 1.06,
+    accent: Color(0xFF64B5F6),
+    lightBgStart: Color(0xFF192744),
+    lightBgEnd: Color(0xFF0C101C),
+    darkBgStart: Color(0xFF192744),
+    darkBgEnd: Color(0xFF0C101C),
+    surface: ProviderIconSurface.fullBleedArt,
+    backdropTone: ProviderBackdropTone.dark,
   ),
   'p-dashscope': ProviderBrandStyle(
-    accent: Color(0xFFFF6A00),
-    lightBgStart: Color(0xFFFFF3E8),
-    lightBgEnd: Color(0xFFFFE3C7),
-    darkBgStart: Color(0xFF362011),
-    darkBgEnd: Color(0xFF26160B),
-    surface: ProviderIconSurface.tintedGlyph,
-    paddingFraction: 0.15,
+    accent: Color(0xFF635BFF),
+    lightBgStart: Color(0xFF5A4EF0),
+    lightBgEnd: Color(0xFF312599),
+    darkBgStart: Color(0xFF5A4EF0),
+    darkBgEnd: Color(0xFF312599),
+    surface: ProviderIconSurface.fullBleedArt,
+    backdropTone: ProviderBackdropTone.vibrant,
   ),
   'p-volc': ProviderBrandStyle(
-    accent: Color(0xFF009AFF),
-    lightBgStart: Color(0xFFEAF7FF),
-    lightBgEnd: Color(0xFFD5EEFF),
-    darkBgStart: Color(0xFF11263B),
-    darkBgEnd: Color(0xFF0C1B2B),
-    surface: ProviderIconSurface.tintedGlyph,
-    paddingFraction: 0.14,
+    accent: Color(0xFF1A6BFF),
+    lightBgStart: Color(0xFFFFFFFF),
+    lightBgEnd: Color(0xFFE0ECFD),
+    darkBgStart: Color(0xFFFFFFFF),
+    darkBgEnd: Color(0xFFE0ECFD),
+    surface: ProviderIconSurface.fullBleedArt,
+    backdropTone: ProviderBackdropTone.light,
   ),
   'p-zhipu': ProviderBrandStyle(
-    accent: Color(0xFF5D76F7),
-    lightBgStart: Color(0xFF2A2D36),
-    lightBgEnd: Color(0xFF1C1F26),
-    darkBgStart: Color(0xFF2E323D),
-    darkBgEnd: Color(0xFF1E2129),
-    surface: ProviderIconSurface.darkBadge,
-    paddingFraction: 0.03,
-    assetScale: 1.02,
+    accent: Color(0xFF345CFF),
+    lightBgStart: Color(0xFF3962FC),
+    lightBgEnd: Color(0xFF1D36C5),
+    darkBgStart: Color(0xFF3962FC),
+    darkBgEnd: Color(0xFF1D36C5),
+    surface: ProviderIconSurface.fullBleedArt,
+    backdropTone: ProviderBackdropTone.vibrant,
   ),
   'p-xai': ProviderBrandStyle(
     accent: Color(0xFF6B7280),
-    lightBgStart: Color(0xFFFFFFFF),
-    lightBgEnd: Color(0xFFF3F4F6),
-    darkBgStart: Color(0xFF1B1B22),
-    darkBgEnd: Color(0xFF131318),
-    surface: ProviderIconSurface.lightMonochromeBadge,
-    paddingFraction: 0.04,
-    darkColorMatrix: _xaiDarkMatrix,
+    lightBgStart: Color(0xFF21252E),
+    lightBgEnd: Color(0xFF0B0C10),
+    darkBgStart: Color(0xFF21252E),
+    darkBgEnd: Color(0xFF0B0C10),
+    surface: ProviderIconSurface.fullBleedArt,
+    backdropTone: ProviderBackdropTone.dark,
   ),
 };
 

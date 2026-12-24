@@ -197,7 +197,7 @@ class _ToolCardState extends State<ToolCard> {
         curve: MewMotion.decelerate,
         decoration: BoxDecoration(
           color: scheme.primary.withValues(alpha: running ? 0.085 : 0.055),
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(22),
         ),
         clipBehavior: Clip.antiAlias,
         // Ink is painted on the nearest Material. Without one inside the
@@ -233,12 +233,15 @@ class _ToolCardState extends State<ToolCard> {
                   ),
                 ),
               if (p.pending) _approvalBar(context),
-              AnimatedSize(
-                duration: MewMotion.duration(context, MewMotion.standard),
-                curve: MewMotion.decelerate,
-                alignment: Alignment.topCenter,
-                child: _open ? details : const SizedBox(width: double.infinity),
-              ),
+              if (MewMotion.reduceMotion(context))
+                _open ? details : const SizedBox(width: double.infinity)
+              else
+                AnimatedSize(
+                  duration: MewMotion.standard,
+                  curve: MewMotion.decelerate,
+                  alignment: Alignment.topCenter,
+                  child: _open ? details : const SizedBox(width: double.infinity),
+                ),
             ],
           ),
         ),
@@ -306,8 +309,8 @@ class _CitationChip extends StatelessWidget {
       onTap: () => launchUrl(Uri.parse(item.url), mode: LaunchMode.externalApplication),
       child: Container(
         constraints: const BoxConstraints(maxWidth: 220),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(color: scheme.surfaceContainerHigh, borderRadius: BorderRadius.circular(10)),
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+        decoration: BoxDecoration(color: scheme.surfaceContainerHigh, borderRadius: BorderRadius.circular(999)),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [

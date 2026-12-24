@@ -495,7 +495,7 @@ class BackupTransferProgressCard extends StatelessWidget {
               alignment: Alignment.center,
               color: accent.withValues(alpha: 0.14),
               borderColor: accent.withValues(alpha: 0.26),
-              borderRadius: BorderRadius.circular(compact ? 11 : 13),
+              borderRadius: MewRadius.rPill,
               child: MewAnimatedSwitcher(
                 duration: MewMotion.fast,
                 slideOffset: 4,

@@ -10,6 +10,7 @@ import '../../core/i18n.dart';
 import '../../data/config_transfer.dart';
 import '../../state/app_state.dart';
 import '../../state/settings_store.dart';
+import '../theme.dart';
 import '../widgets/common.dart';
 import 'qr_pages.dart';
 
@@ -66,10 +67,10 @@ class _ConfigQrSendPageState extends State<ConfigQrSendPage> {
         padding: const EdgeInsets.fromLTRB(20, 6, 20, 32),
         children: [
           Container(
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.all(15),
             decoration: BoxDecoration(
               color: scheme.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(18),
+              borderRadius: MewRadius.rMd,
               border: Border.all(color: scheme.outlineVariant),
             ),
             child: Row(
@@ -93,10 +94,10 @@ class _ConfigQrSendPageState extends State<ConfigQrSendPage> {
           Center(
             child: Container(
               key: const ValueKey('config-qr'),
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
                 color: Colors.white,
-                borderRadius: BorderRadius.circular(26),
+                borderRadius: MewRadius.rXl,
                 border: Border.all(color: scheme.outlineVariant),
                 boxShadow: [
                   BoxShadow(color: scheme.shadow.withValues(alpha: 0.12), blurRadius: 24, offset: const Offset(0, 8)),
@@ -117,8 +118,8 @@ class _ConfigQrSendPageState extends State<ConfigQrSendPage> {
           const SizedBox(height: 8),
           Center(
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-              decoration: BoxDecoration(color: scheme.surfaceContainerHigh, borderRadius: BorderRadius.circular(12)),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+              decoration: BoxDecoration(color: scheme.surfaceContainerHigh, borderRadius: MewRadius.rPill),
               child: Text(
                 _frames.length == 1
                     ? t('只有 1 张，扫一次即可', 'A single code')
@@ -236,7 +237,7 @@ class _FrameDots extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final reduce = MediaQuery.of(context).disableAnimations;
     if (count > 24) {
-      return LinearProgressIndicator(value: (current + 1) / count, borderRadius: BorderRadius.circular(4));
+      return LinearProgressIndicator(value: (current + 1) / count, borderRadius: MewRadius.rPill);
     }
     return Wrap(
       alignment: WrapAlignment.center,
@@ -250,7 +251,7 @@ class _FrameDots extends StatelessWidget {
             height: 7,
             decoration: BoxDecoration(
               color: i == current ? scheme.primary : scheme.outlineVariant,
-              borderRadius: BorderRadius.circular(4),
+              borderRadius: MewRadius.rPill,
             ),
           ),
       ],
@@ -378,7 +379,7 @@ class _ConfigQrReceivePageState extends State<ConfigQrReceivePage> {
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
                 color: Colors.black.withValues(alpha: 0.62),
-                borderRadius: BorderRadius.circular(20),
+                borderRadius: MewRadius.rLg,
                 border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
               ),
               child: Column(
@@ -399,7 +400,7 @@ class _ConfigQrReceivePageState extends State<ConfigQrReceivePage> {
                       builder: (context, v, _) => LinearProgressIndicator(
                         value: v,
                         minHeight: 6,
-                        borderRadius: BorderRadius.circular(4),
+                        borderRadius: MewRadius.rPill,
                         backgroundColor: Colors.white24,
                       ),
                     ),

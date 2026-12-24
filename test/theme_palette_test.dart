@@ -98,6 +98,85 @@ void main() {
     expect(mid.accentSoft, Color.lerp(a.accentSoft, b.accentSoft, 0.5));
   });
 
+  test('all 18 curated accent presets preserve legacy indices 0..5 and wrap safely', () {
+    expect(accentColors, hasLength(18));
+    expect(accentPresets, hasLength(18));
+    expect(accentColorNamesZh, hasLength(18));
+    expect(accentColorNamesEn, hasLength(18));
+    expect(accentColorNames, hasLength(18));
+    expect(MewColors.accents, hasLength(18));
+    expect(MewColors.presets, hasLength(18));
+    expect(MewColors.accentNames, hasLength(18));
+
+    // Legacy indices 0..5 stay identical for saved settings compatibility.
+    expect(accentColors.sublist(0, 6), const <Color>[
+      Color(0xFFB07D52),
+      Color(0xFFC48A9A),
+      Color(0xFF7E9C8B),
+      Color(0xFF8A93B8),
+      Color(0xFF6F98AD),
+      Color(0xFFB8956A),
+    ]);
+
+    expect(accentColors.toSet(), hasLength(18));
+    for (var i = 0; i < accentColors.length; i++) {
+      final preset = accentPresetAt(i);
+      expect(preset.color, accentColors[i]);
+      expect(preset.nameZh, accentColorNamesZh[i]);
+      expect(preset.nameEn, accentColorNamesEn[i]);
+      expect(preset.label(isZh: true), accentColorNamesZh[i]);
+      expect(preset.label(isZh: false), accentColorNamesEn[i]);
+      expect(preset.displayName, accentColorNames[i]);
+      expect(MewColors.presetAt(i).color, accentColors[i]);
+      expect(MewTheme.light(i), MewTheme.light(i));
+      expect(MewTheme.dark(i), MewTheme.dark(i));
+    }
+
+    expect(accentColorAt(18), accentColors[0]);
+    expect(accentPresetAt(19).color, accentColors[1]);
+    expect(accentColorAt(-1), accentColors[17]);
+  });
+
+  test('large-R MewRadius tokens and Material themes enforce rounded pill geometry', () {
+    expect(MewRadius.xs, 14.0);
+    expect(MewRadius.sm, 18.0);
+    expect(MewRadius.md, 24.0);
+    expect(MewRadius.lg, 28.0);
+    expect(MewRadius.xl, 32.0);
+    expect(MewRadius.sheet, 34.0);
+    expect(MewRadius.pill, 999.0);
+    expect(MewRadius.rSheet, const BorderRadius.all(Radius.circular(34.0)));
+
+    for (final theme in [MewTheme.light(0), MewTheme.dark(10)]) {
+      final cardShape = theme.cardTheme.shape! as RoundedRectangleBorder;
+      expect(cardShape.borderRadius, BorderRadius.circular(24));
+
+      final dialogShape = theme.dialogTheme.shape! as RoundedRectangleBorder;
+      expect(dialogShape.borderRadius, BorderRadius.circular(30));
+
+      final sheetShape = theme.bottomSheetTheme.shape! as RoundedRectangleBorder;
+      expect(sheetShape.borderRadius, const BorderRadius.vertical(top: Radius.circular(34)));
+
+      final popupShape = theme.popupMenuTheme.shape! as RoundedRectangleBorder;
+      expect(popupShape.borderRadius, BorderRadius.circular(24));
+
+      final tileShape = theme.listTileTheme.shape! as RoundedRectangleBorder;
+      expect(tileShape.borderRadius, BorderRadius.circular(20));
+
+      expect(theme.filledButtonTheme.style!.shape!.resolve(const {}), isA<StadiumBorder>());
+      expect(theme.outlinedButtonTheme.style!.shape!.resolve(const {}), isA<StadiumBorder>());
+      expect(theme.textButtonTheme.style!.shape!.resolve(const {}), isA<StadiumBorder>());
+      expect(theme.iconButtonTheme.style!.shape!.resolve(const {}), isA<StadiumBorder>());
+      expect(theme.chipTheme.shape, isA<StadiumBorder>());
+
+      final inputBorder = theme.inputDecorationTheme.border! as OutlineInputBorder;
+      expect(inputBorder.borderRadius, BorderRadius.circular(24));
+
+      final tooltipDeco = theme.tooltipTheme.decoration! as BoxDecoration;
+      expect(tooltipDeco.borderRadius, BorderRadius.circular(18));
+    }
+  });
+
   test('MewL10n provides bilingual strings and clean transfer formatters', () {
     final prev = I18n.isZh;
     addTearDown(() => I18n.isZh = prev);
@@ -108,6 +187,42 @@ void main() {
     expect(MewL10n.branchedTitle('   '), '新对话（分支）');
     expect(MewL10n.modelsCount(3), '3 个模型');
     expect(MewL10n.backupPhaseUploading, contains('上传'));
+    expect(MewL10n.expandColors, isNotEmpty);
+    expect(MewL10n.collapseColors, isNotEmpty);
+    expect(MewL10n.accentCountLabel(18), '18 种主题色');
+    expect(MewL10n.moreColors, isNotEmpty);
+    expect(MewL10n.branchFromHere, '从此处分支');
+    expect(MewL10n.branchFromHereSubtitle, isNotEmpty);
+    expect(MewL10n.branchedFromMessage, isNotEmpty);
+    expect(MewL10n.bookmarkAction, isNotEmpty);
+    expect(MewL10n.unbookmarkAction, isNotEmpty);
+    expect(MewL10n.bookmarksTitle, isNotEmpty);
+    expect(MewL10n.bookmarksEmpty, isNotEmpty);
+    expect(MewL10n.bookmarksEmptyHint, isNotEmpty);
+    expect(MewL10n.bookmarkedToast, isNotEmpty);
+    expect(MewL10n.unbookmarkedToast, isNotEmpty);
+    expect(MewL10n.jumpToMessage, isNotEmpty);
+    expect(MewL10n.bookmarksCount(3), '3 条收藏');
+    expect(MewL10n.quickPromptsTitle, '快捷指令');
+    expect(MewL10n.quickPromptsHint, isNotEmpty);
+    expect(MewL10n.addPromptTemplate, isNotEmpty);
+    expect(MewL10n.editPromptTemplate, isNotEmpty);
+    expect(MewL10n.promptTitleLabel, isNotEmpty);
+    expect(MewL10n.promptContentLabel, isNotEmpty);
+    expect(MewL10n.promptSaved, isNotEmpty);
+    expect(MewL10n.promptDeleted, isNotEmpty);
+    expect(MewL10n.noPromptTemplates, isNotEmpty);
+    expect(MewL10n.builtInPrompts, isNotEmpty);
+    expect(MewL10n.customPrompts, isNotEmpty);
+    expect(MewL10n.managePrompts, isNotEmpty);
+    expect(MewL10n.focusReadingMode, isNotEmpty);
+    expect(MewL10n.exitFocusMode, isNotEmpty);
+    expect(MewL10n.responseStyleTitle, isNotEmpty);
+    expect(MewL10n.stylePrecise, isNotEmpty);
+    expect(MewL10n.styleBalanced, isNotEmpty);
+    expect(MewL10n.styleCreative, isNotEmpty);
+    expect(MewL10n.copyPlainText, isNotEmpty);
+    expect(MewL10n.copyMarkdown, isNotEmpty);
 
     I18n.isZh = false;
     expect(MewL10n.branchAction, 'Branch');
@@ -116,6 +231,19 @@ void main() {
     expect(MewL10n.modelsCount(1), '1 model');
     expect(MewL10n.modelsCount(4), '4 models');
     expect(MewL10n.backupPhaseUploading, contains('Uploading'));
+    expect(MewL10n.accentCountLabel(1), '1 color');
+    expect(MewL10n.accentCountLabel(18), '18 colors');
+    expect(MewL10n.branchFromHere, 'Branch from here');
+    expect(MewL10n.bookmarksCount(1), '1 bookmark');
+    expect(MewL10n.bookmarksCount(5), '5 bookmarks');
+    expect(MewL10n.quickPromptsTitle, 'Quick prompts');
+    expect(MewL10n.focusReadingMode, 'Focus reading');
+    expect(MewL10n.exitFocusMode, 'Exit focus');
+    expect(MewL10n.stylePrecise, 'Precise');
+    expect(MewL10n.styleBalanced, 'Balanced');
+    expect(MewL10n.styleCreative, 'Creative');
+    expect(MewL10n.copyPlainText, 'Copy plain text');
+    expect(MewL10n.copyMarkdown, 'Copy Markdown');
 
     expect(MewL10n.formatBytes(0), '0 B');
     expect(MewL10n.formatBytes(512), '512 B');

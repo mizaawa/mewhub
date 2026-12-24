@@ -116,8 +116,8 @@ class _OnboardingPageState extends State<OnboardingPage> {
                           icon: Icons.arrow_back_rounded,
                           onTap: _back,
                           tooltip: t('返回', 'Back'),
-                          size: 36,
-                          iconSize: 19,
+                          size: 40,
+                          iconSize: 20,
                         ),
                       ),
                     ),
@@ -178,10 +178,10 @@ class _OnboardingPageState extends State<OnboardingPage> {
     ];
 
     final heroIcon = Container(
-      padding: const EdgeInsets.all(5),
+      padding: const EdgeInsets.all(6),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(32),
-        color: mew.cardSurface.withValues(alpha: dark ? 0.72 : 0.88),
+        borderRadius: MewRadius.rSheet,
+        color: mew.cardSurface.withValues(alpha: dark ? 0.76 : 0.90),
         border: Border.all(color: mew.cardBorder.withValues(alpha: 0.9), width: 1),
         boxShadow: [
           BoxShadow(
@@ -192,7 +192,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
         ],
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(27),
+        borderRadius: BorderRadius.circular(28),
         child: Image.asset('assets/images/icon.png', width: 92, height: 92),
       ),
     );
@@ -242,16 +242,17 @@ class _OnboardingPageState extends State<OnboardingPage> {
               EntranceFx(
                 index: 3,
                 child: MewCard(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  borderRadius: MewRadius.rXl,
+                  padding: const EdgeInsets.symmetric(vertical: 6),
                   child: Column(
                     children: [
                       for (var i = 0; i < features.length; i++) ...[
                         Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
                           child: Row(
                             children: [
-                              IconBadge(features[i].$1, color: features[i].$2, size: 34, iconSize: 18),
-                              const SizedBox(width: 12),
+                              IconBadge(features[i].$1, color: features[i].$2, size: 38, iconSize: 19),
+                              const SizedBox(width: 14),
                               Expanded(
                                 child: Text(
                                   features[i].$3,
@@ -264,7 +265,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                             ],
                           ),
                         ),
-                        if (i < features.length - 1) const Divider(indent: 60, endIndent: 14, height: 1),
+                        if (i < features.length - 1) const Divider(indent: 68, endIndent: 16, height: 1),
                       ],
                     ],
                   ),
@@ -323,7 +324,8 @@ class _OnboardingPageState extends State<OnboardingPage> {
         EntranceFx(
           index: 2,
           child: MewCard(
-            padding: const EdgeInsets.all(14),
+            borderRadius: MewRadius.rLg,
+            padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -355,11 +357,13 @@ class _OnboardingPageState extends State<OnboardingPage> {
         EntranceFx(
           index: 3,
           child: MewCard(
-            padding: const EdgeInsets.all(16),
+            borderRadius: MewRadius.rLg,
+            padding: const EdgeInsets.all(18),
             child: Column(
               children: [
                 TextField(
                   controller: _url,
+                  autofocus: false,
                   autocorrect: false,
                   keyboardType: TextInputType.url,
                   decoration: InputDecoration(labelText: 'Base URL', hintText: tpl.baseUrl),
@@ -368,6 +372,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                   const SizedBox(height: 12),
                   TextField(
                     controller: _key,
+                    autofocus: false,
                     obscureText: _obscureKey,
                     autocorrect: false,
                     enableSuggestions: false,

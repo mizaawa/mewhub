@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../../core/i18n.dart';
+import '../theme.dart';
 
 /// Full-screen QR scanner; pops with the decoded text.
 class QrScanPage extends StatefulWidget {
@@ -80,10 +81,10 @@ class _QrScanPageState extends State<QrScanPage> {
             top: window.bottom + 24,
             child: Center(
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
                 decoration: BoxDecoration(
                   color: Colors.black.withValues(alpha: 0.56),
-                  borderRadius: BorderRadius.circular(18),
+                  borderRadius: MewRadius.rPill,
                   border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
                 ),
                 child: Text(
@@ -108,7 +109,7 @@ class MewScanOverlay extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    const rVal = 24.0;
+    const rVal = 30.0;
     final r = RRect.fromRectAndRadius(window, const Radius.circular(rVal));
     final path = Path()
       ..addRect(Offset.zero & size)
@@ -227,7 +228,7 @@ class _ScanLineState extends State<ScanLine> with SingleTickerProviderStateMixin
               height: 2.5,
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(2),
+                  borderRadius: MewRadius.rPill,
                   gradient: LinearGradient(
                     colors: [Colors.transparent, primary, Colors.white, primary, Colors.transparent],
                   ),

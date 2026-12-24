@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:markdown/markdown.dart' as md;
 
 import '../../ai/message.dart';
 import '../../core/i18n.dart';
@@ -20,7 +21,36 @@ import 'message_selection.dart';
 import 'reasoning_card.dart';
 import 'tool_card.dart';
 
-enum MessageAction { copy, edit, regenerate, branchPrev, branchNext, delete, fork, translate, speak, favorite, share }
+enum MessageAction {
+  copy,
+  copyPlainText,
+  edit,
+  regenerate,
+  branchPrev,
+  branchNext,
+  branchFromHere,
+  delete,
+  fork,
+  translate,
+  speak,
+  favorite,
+  share,
+}
+
+/// Converts Markdown text into clean, readable plain text while preserving
+/// paragraph breaks and list structure.
+String markdownToPlainText(String source) {
+  final trimmed = source.trim();
+  if (trimmed.isEmpty) return '';
+  final doc = md.Document(extensionSet: md.ExtensionSet.gitHubFlavored, encodeHtml: false);
+  final nodes = doc.parseLines(trimmed.split('\n'));
+  final blocks = <String>[];
+  for (final node in nodes) {
+    final text = node.textContent.trim();
+    if (text.isNotEmpty) blocks.add(text);
+  }
+  return blocks.isEmpty ? trimmed : blocks.join('\n\n');
+}
 
 String? fontFamilyFor(ChatFont f) => switch (f) {
   ChatFont.system => null,
@@ -88,7 +118,7 @@ class MessageBubble extends StatelessWidget {
     final docs = m.parts.whereType<DocumentPart>().toList();
     final bubble = Container(
       constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.82),
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+      padding: const EdgeInsets.fromLTRB(16, 11, 16, 11),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           colors: [
@@ -99,10 +129,10 @@ class MessageBubble extends StatelessWidget {
           end: Alignment.bottomRight,
         ),
         borderRadius: const BorderRadius.only(
-          topLeft: Radius.circular(20),
-          topRight: Radius.circular(20),
-          bottomLeft: Radius.circular(20),
-          bottomRight: Radius.circular(6),
+          topLeft: Radius.circular(MewRadius.md),
+          topRight: Radius.circular(MewRadius.md),
+          bottomLeft: Radius.circular(MewRadius.md),
+          bottomRight: Radius.circular(8),
         ),
         boxShadow: [
           BoxShadow(color: scheme.primary.withValues(alpha: 0.18), blurRadius: 14, offset: const Offset(0, 5)),
@@ -226,10 +256,10 @@ class MessageBubble extends StatelessWidget {
       children.add(
         Container(
           margin: const EdgeInsets.only(top: 8),
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
           decoration: BoxDecoration(
             color: scheme.surfaceContainerHigh.withValues(alpha: 0.6),
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(20),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -271,14 +301,14 @@ class MessageBubble extends StatelessWidget {
     );
     final body = display.bubbleAssistant
         ? Container(
-            padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
             decoration: BoxDecoration(
               color: scheme.surfaceContainerLow,
               borderRadius: const BorderRadius.only(
-                topLeft: Radius.circular(6),
-                topRight: Radius.circular(20),
-                bottomLeft: Radius.circular(20),
-                bottomRight: Radius.circular(20),
+                topLeft: Radius.circular(8),
+                topRight: Radius.circular(MewRadius.md),
+                bottomLeft: Radius.circular(MewRadius.md),
+                bottomRight: Radius.circular(MewRadius.md),
               ),
             ),
             child: content,
@@ -367,18 +397,34 @@ class MessageBubble extends StatelessWidget {
         ),
         const SizedBox(width: 4),
       ],
-      _MiniButton(icon: Icons.copy_rounded, onTap: () => onAction(MessageAction.copy)),
+      _MiniButton(icon: Icons.copy_rounded, tooltip: MewL10n.copyMarkdown, onTap: () => onAction(MessageAction.copy)),
       if (m.role == Role.assistant) ...[
-        _MiniButton(icon: Icons.refresh_rounded, onTap: () => onAction(MessageAction.regenerate)),
-        _MiniButton(icon: Icons.volume_up_outlined, onTap: () => onAction(MessageAction.speak)),
         _MiniButton(
-          icon: favorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-          color: favorite ? const Color(0xFFE07A8B) : null,
-          onTap: () => onAction(MessageAction.favorite),
+          icon: Icons.refresh_rounded,
+          tooltip: t('重新生成', 'Regenerate'),
+          onTap: () => onAction(MessageAction.regenerate),
+        ),
+        _MiniButton(
+          icon: Icons.volume_up_outlined,
+          tooltip: t('朗读', 'Read aloud'),
+          onTap: () => onAction(MessageAction.speak),
         ),
       ] else
-        _MiniButton(icon: Icons.edit_outlined, onTap: () => onAction(MessageAction.edit)),
-      _MiniButton(icon: Icons.more_horiz_rounded, onTap: () => _menu(context)),
+        _MiniButton(icon: Icons.edit_outlined, tooltip: t('编辑', 'Edit'), onTap: () => onAction(MessageAction.edit)),
+      _MiniButton(
+        key: ValueKey('message-bookmark-${m.id}'),
+        icon: favorite ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+        color: favorite ? scheme.primary : null,
+        tooltip: favorite ? MewL10n.unbookmarkAction : MewL10n.bookmarkAction,
+        onTap: () => onAction(MessageAction.favorite),
+      ),
+      _MiniButton(
+        key: ValueKey('message-branch-${node.id}'),
+        icon: Icons.call_split_rounded,
+        tooltip: MewL10n.branchFromHere,
+        onTap: () => onAction(MessageAction.branchFromHere),
+      ),
+      _MiniButton(icon: Icons.more_horiz_rounded, tooltip: MewL10n.moreActions, onTap: () => _menu(context)),
       if (display.showTokenUsage && usage != null && !usage.isEmpty) ...[
         const SizedBox(width: 6),
         Flexible(
@@ -393,40 +439,76 @@ class MessageBubble extends StatelessWidget {
     ];
     return _FooterReveal(
       child: Padding(
-        padding: const EdgeInsets.only(top: 4),
+        padding: const EdgeInsets.only(top: 5),
         child: Row(mainAxisAlignment: alignEnd ? MainAxisAlignment.end : MainAxisAlignment.start, children: items),
       ),
     );
   }
 
   void _menu(BuildContext context) {
+    FocusManager.instance.primaryFocus?.unfocus();
     final isAssistant = m.role == Role.assistant;
     showModalBottomSheet<void>(
       context: context,
       builder: (ctx) {
-        Widget tile(IconData i, String label, MessageAction a, {bool danger = false}) {
-          final color = danger ? Theme.of(ctx).colorScheme.error : null;
-          return ListTile(
-            leading: Icon(i, color: color),
-            title: Text(label, style: TextStyle(color: color)),
-            onTap: () {
-              Navigator.pop(ctx);
-              onAction(a);
-            },
+        final scheme = Theme.of(ctx).colorScheme;
+        Widget tile(IconData i, String label, MessageAction a, {String? subtitle, bool danger = false, Key? key}) {
+          final color = danger ? scheme.error : scheme.primary;
+          final textColor = danger ? scheme.error : null;
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+            child: ListTile(
+              key: key,
+              shape: RoundedRectangleBorder(borderRadius: MewRadius.rSm),
+              leading: Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(color: color.withValues(alpha: 0.12), shape: BoxShape.circle),
+                child: Icon(i, size: 18, color: color),
+              ),
+              title: Text(
+                label,
+                style: TextStyle(color: textColor, fontWeight: FontWeight.w600),
+              ),
+              subtitle: subtitle == null ? null : Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+              onTap: () {
+                Navigator.pop(ctx);
+                onAction(a);
+              },
+            ),
           );
         }
 
         return SafeArea(
           child: SingleChildScrollView(
+            padding: const EdgeInsets.only(bottom: 12),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                tile(Icons.copy_rounded, t('复制全部', 'Copy all'), MessageAction.copy),
+                tile(Icons.copy_rounded, MewL10n.copyMarkdown, MessageAction.copy),
+                tile(
+                  Icons.notes_rounded,
+                  MewL10n.copyPlainText,
+                  MessageAction.copyPlainText,
+                  key: const ValueKey('message-menu-copy-plain'),
+                ),
+                tile(
+                  favorite ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+                  favorite ? MewL10n.unbookmarkAction : MewL10n.bookmarkAction,
+                  MessageAction.favorite,
+                  key: const ValueKey('message-menu-bookmark'),
+                ),
                 tile(Icons.edit_outlined, t('编辑', 'Edit'), MessageAction.edit),
                 if (isAssistant) tile(Icons.refresh_rounded, t('重新生成', 'Regenerate'), MessageAction.regenerate),
                 tile(Icons.translate_rounded, t('翻译', 'Translate'), MessageAction.translate),
                 if (isAssistant) tile(Icons.volume_up_outlined, t('朗读', 'Read aloud'), MessageAction.speak),
-                tile(Icons.call_split_rounded, t('从这里分叉新对话', 'Fork from here'), MessageAction.fork),
+                tile(
+                  Icons.call_split_rounded,
+                  MewL10n.branchFromHere,
+                  MessageAction.branchFromHere,
+                  subtitle: MewL10n.branchFromHereSubtitle,
+                  key: const ValueKey('message-menu-branch-here'),
+                ),
                 tile(Icons.ios_share_rounded, t('分享', 'Share'), MessageAction.share),
                 tile(Icons.delete_outline_rounded, t('删除', 'Delete'), MessageAction.delete, danger: true),
               ],
@@ -497,16 +579,17 @@ class _FooterRevealState extends State<_FooterReveal> with SingleTickerProviderS
 }
 
 class _MiniButton extends StatelessWidget {
-  const _MiniButton({required this.icon, this.onTap, this.color});
+  const _MiniButton({super.key, required this.icon, this.onTap, this.color, this.tooltip});
   final IconData icon;
   final VoidCallback? onTap;
   final Color? color;
+  final String? tooltip;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final c = color ?? scheme.onSurfaceVariant.withValues(alpha: onTap == null ? 0.3 : 0.75);
-    return Pressable(
+    final c = color ?? scheme.onSurfaceVariant.withValues(alpha: onTap == null ? 0.3 : 0.78);
+    final btn = Pressable(
       onTap: onTap,
       scale: 0.85,
       child: Padding(
@@ -518,6 +601,7 @@ class _MiniButton extends StatelessWidget {
         ),
       ),
     );
+    return tooltip == null ? btn : Tooltip(message: tooltip!, child: btn);
   }
 }
 
@@ -529,7 +613,7 @@ class _Thumb extends StatelessWidget {
   Widget build(BuildContext context) => GestureDetector(
     onTap: () => openImageViewer(context, url),
     child: ClipRRect(
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: MewRadius.rSm,
       child: Image(image: imageProviderFor(url), width: 110, height: 110, fit: BoxFit.cover),
     ),
   );
@@ -545,13 +629,13 @@ class _DocChip extends StatelessWidget {
     final size = doc.extractedText == null ? '' : ' · ${formatTokens(doc.extractedText!.length)} chars';
     return Container(
       constraints: const BoxConstraints(maxWidth: 240),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(color: scheme.surfaceContainerLow, borderRadius: BorderRadius.circular(12)),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(color: scheme.surfaceContainerLow, borderRadius: MewRadius.rPill),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.description_outlined, size: 18, color: scheme.primary),
-          const SizedBox(width: 8),
+          Icon(Icons.description_outlined, size: 17, color: scheme.primary),
+          const SizedBox(width: 7),
           Flexible(
             child: Text(
               '${doc.fileName}$size',
@@ -691,10 +775,10 @@ class _ErrorCard extends StatelessWidget {
     return EntranceFx(
       child: Container(
         margin: const EdgeInsets.only(top: 6),
-        padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
+        padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
         decoration: BoxDecoration(
           color: scheme.errorContainer.withValues(alpha: 0.55),
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(20),
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,

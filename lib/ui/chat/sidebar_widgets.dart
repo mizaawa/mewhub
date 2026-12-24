@@ -9,6 +9,7 @@ import '../../core/release_update.dart';
 import '../../data/chat_folder.dart';
 import '../../data/usage_statistics.dart';
 import '../../state/app_state.dart';
+import '../theme.dart';
 import 'compact_popover.dart';
 
 /// A compact update card in the gap between the profile and today's usage.
@@ -52,13 +53,13 @@ class _SidebarReleaseNoticeState extends State<SidebarReleaseNotice> {
         child: Material(
           color: scheme.secondaryContainer,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: MewRadius.rMd,
             side: BorderSide(color: scheme.primary.withValues(alpha: 0.22), width: 0.8),
           ),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             key: const ValueKey('release-update-notice'),
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: MewRadius.rMd,
             onTap: () async {
               try {
                 await launchUrl(update.url, mode: LaunchMode.externalApplication);
@@ -166,7 +167,7 @@ class SidebarQuickLinks extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           key: key,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: MewRadius.rPill,
           onTap: onTap,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(14, 6, 8, 6),
@@ -210,16 +211,19 @@ class _SidebarTodayUsageState extends State<SidebarTodayUsage> {
       child: Material(
         color: scheme.primaryContainer.withValues(alpha: dark ? 0.34 : 0.44),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: MewRadius.rMd,
           side: BorderSide(color: scheme.primary.withValues(alpha: dark ? 0.2 : 0.16), width: 0.8),
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           key: const ValueKey('sidebar-today-token'),
-          borderRadius: BorderRadius.circular(18),
-          onTap: () => Navigator.of(context).pushNamed('/settings/stats'),
+          borderRadius: MewRadius.rMd,
+          onTap: () {
+            FocusManager.instance.primaryFocus?.unfocus();
+            Navigator.of(context).pushNamed('/settings/stats');
+          },
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+            padding: const EdgeInsets.fromLTRB(16, 13, 16, 13),
             child: FutureBuilder<List<Map<String, Object?>>>(
               future: _future,
               builder: (context, snapshot) {
@@ -245,10 +249,10 @@ class _SidebarTodayUsageState extends State<SidebarTodayUsage> {
                           ),
                         ),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
                           decoration: BoxDecoration(
                             color: scheme.primary.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(999),
+                            borderRadius: MewRadius.rPill,
                           ),
                           child: Text(
                             t(
@@ -269,7 +273,7 @@ class _SidebarTodayUsageState extends State<SidebarTodayUsage> {
                     ),
                     const SizedBox(height: 8),
                     ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: MewRadius.rPill,
                       child: Row(
                         children: [
                           Expanded(
@@ -308,7 +312,7 @@ class _SidebarTodayUsageState extends State<SidebarTodayUsage> {
       Container(
         width: 7,
         height: 7,
-        decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(2.5)),
+        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
       ),
       const SizedBox(width: 5),
       Text('$label  ${statisticsNumber(value)}', style: Theme.of(context).textTheme.labelSmall),
@@ -356,6 +360,7 @@ class SidebarChatToolbar extends StatelessWidget {
                   TextButton.icon(
                     key: const ValueKey('sidebar-new-folder'),
                     style: TextButton.styleFrom(
+                      shape: const StadiumBorder(),
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                       visualDensity: VisualDensity.compact,
                     ),
@@ -407,7 +412,7 @@ class SidebarChatToolbar extends StatelessWidget {
       child: Builder(
         builder: (chipContext) => InkWell(
           key: folder == null ? const ValueKey('sidebar-chat-tab') : ValueKey('sidebar-folder-${folder.id}'),
-          borderRadius: BorderRadius.circular(30),
+          borderRadius: MewRadius.rPill,
           onTap: () => onSelectFolder(folder?.id),
           onLongPress: folder == null ? null : () => unawaited(_folderMenu(chipContext, folder)),
           child: AnimatedContainer(
@@ -416,7 +421,7 @@ class SidebarChatToolbar extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
             decoration: BoxDecoration(
               color: selected ? scheme.secondaryContainer : Colors.transparent,
-              borderRadius: BorderRadius.circular(30),
+              borderRadius: MewRadius.rPill,
               border: Border.all(
                 color: selected ? scheme.primary.withValues(alpha: 0.25) : Colors.transparent,
                 width: 0.8,
@@ -465,9 +470,10 @@ class SidebarChatToolbar extends StatelessWidget {
 }
 
 class SidebarBottomActions extends StatelessWidget {
-  const SidebarBottomActions({super.key, required this.onNavigate});
+  const SidebarBottomActions({super.key, required this.onNavigate, this.bookmarksCount = 0});
 
   final ValueChanged<String> onNavigate;
+  final int bookmarksCount;
 
   @override
   Widget build(BuildContext context) {
@@ -476,7 +482,7 @@ class SidebarBottomActions extends StatelessWidget {
     final entries = [
       (Icons.translate_rounded, t('翻译', 'Translate'), '/translator', 'translator'),
       (Icons.auto_awesome_rounded, t('绘图', 'Images'), '/imagegen', 'images'),
-      (Icons.favorite_border_rounded, t('收藏', 'Favorites'), '/favorites', 'favorites'),
+      (Icons.bookmarks_outlined, MewL10n.bookmarksTitle, '/favorites', 'favorites'),
       (Icons.history_rounded, t('历史', 'History'), '/history', 'history'),
       (Icons.settings_outlined, t('设置', 'Settings'), '/settings', 'settings'),
     ];
@@ -489,21 +495,53 @@ class SidebarBottomActions extends StatelessWidget {
             for (final entry in entries)
               Expanded(
                 child: Center(
-                  child: IconButton.filledTonal(
-                    key: ValueKey('sidebar-nav-${entry.$4}'),
-                    tooltip: entry.$2,
-                    style: IconButton.styleFrom(
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        side: BorderSide(
-                          color: scheme.outlineVariant.withValues(alpha: dark ? 0.55 : 0.45),
-                          width: 0.7,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      IconButton.filledTonal(
+                        key: ValueKey('sidebar-nav-${entry.$4}'),
+                        tooltip: entry.$2,
+                        style: IconButton.styleFrom(
+                          shape: RoundedRectangleBorder(
+                            borderRadius: MewRadius.rPill,
+                            side: BorderSide(
+                              color: scheme.outlineVariant.withValues(alpha: dark ? 0.55 : 0.45),
+                              width: 0.7,
+                            ),
+                          ),
+                          backgroundColor: scheme.secondaryContainer.withValues(alpha: dark ? 0.85 : 0.92),
                         ),
+                        onPressed: () => onNavigate(entry.$3),
+                        icon: Icon(entry.$1, size: 20.5),
                       ),
-                      backgroundColor: scheme.secondaryContainer.withValues(alpha: dark ? 0.85 : 0.92),
-                    ),
-                    onPressed: () => onNavigate(entry.$3),
-                    icon: Icon(entry.$1, size: 20.5),
+                      if (entry.$4 == 'favorites' && bookmarksCount > 0)
+                        Positioned(
+                          right: 2,
+                          top: 2,
+                          child: IgnorePointer(
+                            child: Container(
+                              constraints: const BoxConstraints(minWidth: 16),
+                              height: 16,
+                              padding: const EdgeInsets.symmetric(horizontal: 4),
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: scheme.primary,
+                                borderRadius: MewRadius.rPill,
+                                border: Border.all(color: scheme.surface, width: 1.4),
+                              ),
+                              child: Text(
+                                bookmarksCount > 99 ? '99+' : '$bookmarksCount',
+                                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                                  color: scheme.onPrimary,
+                                  fontSize: 9.5,
+                                  height: 1,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               ),

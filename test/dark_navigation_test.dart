@@ -86,4 +86,19 @@ void main() {
       await checkTransition('pop', next.reverseTransitionDuration);
     }, variant: TargetPlatformVariant({TargetPlatform.android, TargetPlatform.iOS}));
   }
+
+  testWidgets('MewHubApp registers MewUnfocusNavigatorObserver on MaterialApp', (tester) async {
+    final store = _Settings(ThemeModePref.light);
+    addTearDown(store.dispose);
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(disableAnimations: true),
+        child: ChangeNotifierProvider<SettingsStore>.value(value: store, child: const MewHubApp()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
+    expect(app.navigatorObservers, contains(isA<MewUnfocusNavigatorObserver>()));
+  });
 }

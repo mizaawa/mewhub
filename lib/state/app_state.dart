@@ -73,7 +73,35 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
   }
 
+  String? _pendingJumpConversationId;
+  String? _pendingJumpNodeId;
+  String? _pendingJumpMessageId;
+
+  int get bookmarkedCount => favoriteIds.length;
+  bool isMessageBookmarked(String messageId) => favoriteIds.contains(messageId);
+
+  Future<void> openConversationAtMessage(String conversationId, {String? nodeId, String? messageId}) async {
+    _pendingJumpConversationId = conversationId;
+    _pendingJumpNodeId = nodeId;
+    _pendingJumpMessageId = messageId;
+    if (_chat?.conversation.id == conversationId) {
+      notifyListeners();
+      return;
+    }
+    await openConversation(conversationId);
+  }
+
+  ({String? nodeId, String? messageId})? consumePendingMessageJump(String conversationId) {
+    if (_pendingJumpConversationId != conversationId) return null;
+    final target = (nodeId: _pendingJumpNodeId, messageId: _pendingJumpMessageId);
+    _pendingJumpConversationId = null;
+    _pendingJumpNodeId = null;
+    _pendingJumpMessageId = null;
+    return target;
+  }
+
   void newChat({String? assistantId}) {
+    _clearPendingJump();
     final id = assistantId ?? store.value.currentAssistantId;
     if (assistantId != null && assistantId != store.value.currentAssistantId) {
       store.update((s) => s.copyWith(currentAssistantId: assistantId));
@@ -93,6 +121,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> openConversation(String id) async {
+    if (_pendingJumpConversationId != id) _clearPendingJump();
     if (_chat?.conversation.id == id) return;
     var session = _sessions[id];
     if (session == null) {
@@ -107,7 +136,14 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     _swap(session);
   }
 
+  void _clearPendingJump() {
+    _pendingJumpConversationId = null;
+    _pendingJumpNodeId = null;
+    _pendingJumpMessageId = null;
+  }
+
   void openForked(Conversation c) {
+    _clearPendingJump();
     _swap(_createSession(c));
     db.saveConversation(c).then((_) => refreshList());
   }
@@ -125,6 +161,35 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     if (branched == null) return null;
     await refreshList();
     if (open) {
+      _clearPendingJump();
+      if (branched.assistantId != store.value.currentAssistantId &&
+          store.value.assistantById(branched.assistantId) != null) {
+        store.update((s) => s.copyWith(currentAssistantId: branched.assistantId));
+      }
+      _swap(_createSession(branched));
+    }
+    return branched;
+  }
+
+  /// Deep-copies conversation [conversationId] cleanly up through [messageNodeId]
+  /// (preserving metadata and isolating attachments) and switches to the new branch.
+  Future<Conversation?> branchConversationFromMessage(
+    String conversationId,
+    String messageNodeId, {
+    bool open = true,
+  }) async {
+    final live = _sessions[conversationId]?.conversation;
+    final branched = await db.duplicateConversation(
+      conversationId,
+      upToNodeId: messageNodeId,
+      branchLabel: MewL10n.branchCopySuffix,
+      emptyTitleFallback: t('新对话', 'New chat'),
+      sourceOverride: live,
+    );
+    if (branched == null) return null;
+    await refreshList();
+    if (open) {
+      _clearPendingJump();
       if (branched.assistantId != store.value.currentAssistantId &&
           store.value.assistantById(branched.assistantId) != null) {
         store.update((s) => s.copyWith(currentAssistantId: branched.assistantId));
@@ -240,15 +305,75 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     if (refresh) await refreshList();
   }
 
-  Future<void> toggleFavorite(Conversation c, ChatMessage m) async {
-    if (favoriteIds.contains(m.id)) {
-      await db.removeFavorite(m.id);
-      favoriteIds.remove(m.id);
-    } else {
-      await db.addFavoriteMessage(c, m);
+  Future<bool> toggleMessageBookmark(Conversation c, ChatMessage m, {String? nodeId}) async {
+    final session = _sessions[c.id];
+    final bookmarked = await db.toggleMessageBookmark(
+      c.id,
+      m.id,
+      liveConversation: session?.conversation ?? c,
+      nodeId: nodeId,
+      messageOverride: m,
+    );
+    if (bookmarked) {
       favoriteIds.add(m.id);
+    } else {
+      favoriteIds.remove(m.id);
+    }
+    if (session != null) {
+      session.applyExternal((conv) {
+        final idx = conv.indexOfMessage(m.id);
+        if (idx < 0) return conv;
+        final node = conv.nodes[idx];
+        final nextMessages = [
+          for (final msg in node.messages)
+            msg.id == m.id ? AppDatabase.withMessageBookmarkedMeta(msg, bookmarked) : msg,
+        ];
+        final nextNodes = [...conv.nodes];
+        nextNodes[idx] = node.copyWith(messages: nextMessages);
+        return conv.copyWith(nodes: nextNodes);
+      }, persist: false);
     }
     notifyListeners();
+    return bookmarked;
+  }
+
+  Future<List<BookmarkedMessageEntry>> listBookmarkedMessages({String? query}) =>
+      db.listBookmarkedMessages(query: query);
+
+  Future<void> removeBookmarkByMessageId(String conversationId, String messageId) async {
+    final session = _sessions[conversationId];
+    final stored = session?.conversation ?? await db.getConversation(conversationId);
+    await db.removeFavorite(messageId);
+    favoriteIds.remove(messageId);
+    if (stored != null) {
+      final idx = stored.indexOfMessage(messageId);
+      if (idx >= 0) {
+        final node = stored.nodes[idx];
+        var changed = false;
+        final nextMessages = [
+          for (final msg in node.messages)
+            if (msg.id == messageId && AppDatabase.isMessageBookmarkedMeta(msg)) ...[
+              (() {
+                changed = true;
+                return AppDatabase.withMessageBookmarkedMeta(msg, false);
+              })(),
+            ] else
+              msg,
+        ];
+        if (changed) {
+          final nextNodes = [...stored.nodes];
+          nextNodes[idx] = node.copyWith(messages: nextMessages);
+          final updated = stored.copyWith(nodes: nextNodes);
+          await db.saveConversation(updated);
+          session?.applyExternal((_) => updated, persist: false);
+        }
+      }
+    }
+    notifyListeners();
+  }
+
+  Future<void> toggleFavorite(Conversation c, ChatMessage m) async {
+    await toggleMessageBookmark(c, m);
   }
 
   Future<void> _afterGeneration(Conversation c, ChatMessage last) async {

@@ -20,6 +20,7 @@ class ChatHeader extends StatelessWidget implements PreferredSizeWidget {
     required this.inMap,
     required this.hasMessages,
     required this.onCloseMap,
+    this.focusReading = false,
   });
 
   final String title, assistant;
@@ -28,9 +29,15 @@ class ChatHeader extends StatelessWidget implements PreferredSizeWidget {
   final VoidCallback onRename, onModel, onNew, onCloseMap;
   final ValueChanged<String> onMenu;
   final bool inMap, hasMessages;
+  final bool focusReading;
 
   @override
   Size get preferredSize => const Size.fromHeight(kToolbarHeight + 4);
+
+  void _unfocusAnd(VoidCallback? callback) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    callback?.call();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -58,7 +65,7 @@ class ChatHeader extends StatelessWidget implements PreferredSizeWidget {
                   _HeaderActionButton(
                     key: ValueKey(inMap ? 'chat-header-back' : 'chat-header-drawer'),
                     tooltip: inMap ? t('返回对话', 'Back to chat') : t('对话列表', 'Chats'),
-                    onTap: inMap ? onCloseMap : onDrawer,
+                    onTap: () => _unfocusAnd(inMap ? onCloseMap : onDrawer),
                     child: AnimatedSwitcher(
                       duration: disableAnim ? Duration.zero : MewMotion.fast,
                       switchInCurve: MewMotion.decelerate,
@@ -90,10 +97,10 @@ class ChatHeader extends StatelessWidget implements PreferredSizeWidget {
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         InkWell(
-                          onTap: hasMessages ? onRename : null,
+                          onTap: hasMessages ? () => _unfocusAnd(onRename) : null,
                           borderRadius: MewRadius.rXs,
                           child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
+                            padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 1),
                             child: Text(
                               title.isEmpty ? t('新对话', 'New chat') : title,
                               key: const ValueKey('chat-title'),
@@ -113,16 +120,16 @@ class ChatHeader extends StatelessWidget implements PreferredSizeWidget {
                           message: '$hint · $subtitle$vendor',
                           child: LayoutBuilder(
                             builder: (context, box) => Material(
-                              color: mew.glassSurface.withValues(alpha: dark ? 0.78 : 0.86),
+                              color: mew.glassSurface.withValues(alpha: dark ? 0.82 : 0.90),
                               shape: StadiumBorder(
-                                side: BorderSide(color: mew.cardBorder.withValues(alpha: 0.8), width: 0.75),
+                                side: BorderSide(color: mew.cardBorder.withValues(alpha: 0.82), width: 0.75),
                               ),
                               clipBehavior: Clip.antiAlias,
                               child: InkWell(
                                 key: const ValueKey('chat-header-model'),
-                                onTap: onModel,
+                                onTap: () => _unfocusAnd(onModel),
                                 child: Padding(
-                                  padding: const EdgeInsets.fromLTRB(7, 2.5, 5, 2.5),
+                                  padding: const EdgeInsets.fromLTRB(9, 3, 6, 3),
                                   child: DefaultTextStyle(
                                     style: theme.textTheme.labelSmall!.copyWith(
                                       fontSize: 10.5,
@@ -137,8 +144,8 @@ class ChatHeader extends StatelessWidget implements PreferredSizeWidget {
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
                                         Container(
-                                          width: 5.5,
-                                          height: 5.5,
+                                          width: 6,
+                                          height: 6,
                                           decoration: BoxDecoration(
                                             color: model == null ? colors.outline : colors.primary,
                                             shape: BoxShape.circle,
@@ -173,7 +180,7 @@ class ChatHeader extends StatelessWidget implements PreferredSizeWidget {
                 _HeaderActionButton(
                   key: const ValueKey('chat-header-new'),
                   tooltip: t('新对话', 'New chat'),
-                  onTap: onNew,
+                  onTap: () => _unfocusAnd(onNew),
                   child: CustomPaint(
                     size: const Size.square(19),
                     painter: _NewChatGlyphPainter(color: colors.onSurface, accent: colors.primary),
@@ -183,7 +190,10 @@ class ChatHeader extends StatelessWidget implements PreferredSizeWidget {
                 _HeaderActionButton(
                   key: const ValueKey('chat-header-more'),
                   tooltip: t('更多', 'More'),
-                  onTap: () => _showMenu(context),
+                  onTap: () {
+                    FocusManager.instance.primaryFocus?.unfocus();
+                    _showMenu(context);
+                  },
                   child: CustomPaint(
                     size: const Size.square(19),
                     painter: _MoreDotsGlyphPainter(color: colors.onSurface),
@@ -207,8 +217,14 @@ class ChatHeader extends StatelessWidget implements PreferredSizeWidget {
         ),
         ('search', Icons.search_rounded, t('搜索消息', 'Search messages')),
         ('branch', Icons.call_split_rounded, MewL10n.branchConversation),
+        (
+          'focus',
+          focusReading ? Icons.fullscreen_exit_rounded : Icons.chrome_reader_mode_outlined,
+          focusReading ? MewL10n.exitFocusMode : MewL10n.focusReadingMode,
+        ),
         ('export', Icons.ios_share_rounded, t('导出对话', 'Export chat')),
       ],
+      ('style', Icons.auto_fix_high_rounded, MewL10n.responseStyleTitle),
       ('prompt', Icons.tune_rounded, t('本对话系统提示词', 'Chat system prompt')),
       ('usage', Icons.data_usage_rounded, t('用量统计', 'Token usage')),
       if (hasMessages) ('delete', Icons.delete_outline_rounded, t('删除对话', 'Delete chat')),
@@ -245,7 +261,7 @@ class ChatHeader extends StatelessWidget implements PreferredSizeWidget {
   }
 }
 
-/// Tactile soft-tonal squircle icon button with subtle rim & shadow.
+/// Tactile soft-tonal circular icon button with subtle rim & shadow.
 class _HeaderActionButton extends StatelessWidget {
   const _HeaderActionButton({super.key, required this.tooltip, required this.onTap, required this.child});
 
@@ -258,7 +274,6 @@ class _HeaderActionButton extends StatelessWidget {
     final theme = Theme.of(context);
     final mew = MewThemeColors.of(context);
     final dark = theme.brightness == Brightness.dark;
-    final radius = BorderRadius.circular(13);
 
     return Semantics(
       button: true,
@@ -270,11 +285,11 @@ class _HeaderActionButton extends StatelessWidget {
           onTap: onTap,
           scale: 0.90,
           child: Container(
-            width: 38,
-            height: 38,
+            width: 39,
+            height: 39,
             decoration: BoxDecoration(
-              color: mew.glassSurface.withValues(alpha: dark ? 0.9 : 0.94),
-              borderRadius: radius,
+              color: mew.glassSurface.withValues(alpha: dark ? 0.9 : 0.95),
+              shape: BoxShape.circle,
               border: Border.all(color: mew.cardBorder.withValues(alpha: dark ? 0.88 : 0.92), width: 0.85),
               boxShadow: MewShadows.soft(context),
             ),
@@ -296,7 +311,7 @@ class _ChatMenu extends StatelessWidget {
     final colors = theme.colorScheme;
     final mew = MewThemeColors.of(context);
     final dark = theme.brightness == Brightness.dark;
-    final radius = BorderRadius.circular(18);
+    const radius = BorderRadius.all(Radius.circular(26));
     return Semantics(
       namesRoute: true,
       label: MaterialLocalizations.of(context).popupMenuLabel,
@@ -312,12 +327,12 @@ class _ChatMenu extends StatelessWidget {
           ),
           clipBehavior: Clip.antiAlias,
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(6),
+            padding: const EdgeInsets.all(7),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 for (final (action, icon, label) in items) ...[
-                  if (action == 'delete' || (action == 'prompt' && items.first.$1 != 'prompt'))
+                  if (action == 'delete' || (action == 'style' && items.first.$1 != 'style'))
                     Divider(height: 9, indent: 10, endIndent: 10, color: mew.cardBorder.withValues(alpha: 0.8)),
                   InkWell(
                     borderRadius: MewRadius.rSm,
@@ -329,11 +344,11 @@ class _ChatMenu extends StatelessWidget {
                         child: Row(
                           children: [
                             Container(
-                              width: 28,
-                              height: 28,
+                              width: 30,
+                              height: 30,
                               decoration: BoxDecoration(
                                 color: (action == 'delete' ? colors.error : colors.primary).withValues(alpha: 0.11),
-                                borderRadius: BorderRadius.circular(8.5),
+                                shape: BoxShape.circle,
                               ),
                               child: Icon(icon, size: 16.5, color: action == 'delete' ? colors.error : colors.primary),
                             ),

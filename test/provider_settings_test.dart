@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mewhub/ai/provider_config.dart';
+import 'package:mewhub/core/accent_colors.dart';
 import 'package:mewhub/core/i18n.dart';
 import 'package:mewhub/core/net.dart';
 import 'package:mewhub/core/paths.dart';
@@ -72,7 +73,7 @@ void main() {
       );
       expect(logoClip.clipper, isA<ShapeBorderClipper>());
       final clipper = logoClip.clipper! as ShapeBorderClipper;
-      expect(clipper.shape, isA<ContinuousRectangleBorder>());
+      expect(clipper.shape, isA<CircleBorder>());
       final list = tester.widget<ReorderableListView>(find.byType(ReorderableListView));
       list.onReorderItem!(0, 1);
       await tester.runAsync(store.flush);
@@ -85,46 +86,53 @@ void main() {
       await tester.pumpAndSettle();
     });
 
-    testWidgets('ProviderLogo adapts monochrome badges in dark mode and renders custom monograms; dark=$dark', (
-      tester,
-    ) async {
-      final anthropic = store.value.providers.firstWhere((p) => p.id == 'p-anthropic');
-      final xai = store.value.providers.firstWhere((p) => p.id == 'p-xai');
-      final custom = store.value.providers.first.copyWith(id: 'custom-gw', name: 'My Gateway');
-      // Custom provider without builtIn flag triggers the deterministic monogram badge.
-      final customNonBuiltIn = ProviderConfig.fromJson({...custom.toJson(), 'builtIn': false});
+    testWidgets(
+      'ProviderLogo renders circular HD emblems edge-to-edge without dark inversion and custom monograms; dark=$dark',
+      (tester) async {
+        final anthropic = store.value.providers.firstWhere((p) => p.id == 'p-anthropic');
+        final xai = store.value.providers.firstWhere((p) => p.id == 'p-xai');
+        final gemini = store.value.providers.firstWhere((p) => p.id == 'p-gemini');
+        final custom = store.value.providers.first.copyWith(id: 'custom-gw', name: 'My Gateway');
+        // Custom provider without builtIn flag triggers the deterministic circular monogram badge.
+        final customNonBuiltIn = ProviderConfig.fromJson({...custom.toJson(), 'builtIn': false});
 
-      await tester.pumpWidget(
-        app(
-          Scaffold(
-            body: Row(
-              children: [
-                ProviderLogo(key: const ValueKey('logo-anthropic'), provider: anthropic, size: 46, showStatusDot: true),
-                ProviderLogo(key: const ValueKey('logo-xai'), provider: xai, size: 46),
-                ProviderLogo(key: const ValueKey('logo-custom'), provider: customNonBuiltIn, size: 46),
-              ],
+        await tester.pumpWidget(
+          app(
+            Scaffold(
+              body: Row(
+                children: [
+                  ProviderLogo(
+                    key: const ValueKey('logo-anthropic'),
+                    provider: anthropic,
+                    size: 46,
+                    showStatusDot: true,
+                  ),
+                  ProviderLogo(key: const ValueKey('logo-xai'), provider: xai, size: 46),
+                  ProviderLogo(key: const ValueKey('logo-gemini'), provider: gemini, size: 46),
+                  ProviderLogo(key: const ValueKey('logo-custom'), provider: customNonBuiltIn, size: 46),
+                ],
+              ),
             ),
+            dark: dark,
           ),
-          dark: dark,
-        ),
-      );
-      await tester.pumpAndSettle();
+        );
+        await tester.pumpAndSettle();
 
-      final anthropicFilter = find.descendant(
-        of: find.byKey(const ValueKey('logo-anthropic')),
-        matching: find.byType(ColorFiltered),
-      );
-      final xaiFilter = find.descendant(
-        of: find.byKey(const ValueKey('logo-xai')),
-        matching: find.byType(ColorFiltered),
-      );
-      expect(anthropicFilter, dark ? findsOneWidget : findsNothing);
-      expect(xaiFilter, dark ? findsOneWidget : findsNothing);
-      expect(find.descendant(of: find.byKey(const ValueKey('logo-custom')), matching: find.text('MG')), findsOneWidget);
-      expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pumpAndSettle();
-    });
+        for (final key in const [ValueKey('logo-anthropic'), ValueKey('logo-xai'), ValueKey('logo-gemini')]) {
+          expect(find.descendant(of: find.byKey(key), matching: find.byType(ColorFiltered)), findsNothing);
+          final img = tester.widget<Image>(find.descendant(of: find.byKey(key), matching: find.byType(Image)));
+          expect(img.fit, BoxFit.cover);
+          expect(img.filterQuality, FilterQuality.high);
+        }
+        expect(
+          find.descendant(of: find.byKey(const ValueKey('logo-custom')), matching: find.text('MG')),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      },
+    );
 
     testWidgets('Zako top button uses the theme and opens the official website; dark=$dark', (tester) async {
       tester.view.physicalSize = const Size(390, 844);
@@ -262,6 +270,65 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  for (final (label, page, targetIndex) in <(String, Widget, int)>[
+    ('SettingsPage', const SettingsPage(), 12),
+    ('DisplaySettingsPage', const DisplaySettingsPage(), 7),
+  ]) {
+    testWidgets('collapsible 18-color accent picker starts collapsed, expands, selects and collapses on $label', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(390, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      expect(accentPresets, hasLength(18));
+      expect(store.value.accentIndex, 0);
+
+      await tester.pumpWidget(app(page));
+      await tester.pumpAndSettle();
+
+      // Starts collapsed: toggle header visible, palette grid & swatches hidden.
+      final toggle = find.byKey(const ValueKey('accent-picker-toggle'));
+      await tester.ensureVisible(toggle);
+      await tester.pumpAndSettle();
+      expect(toggle, findsOneWidget);
+      expect(find.byKey(const ValueKey('accent-picker-grid')), findsNothing);
+      expect(find.byKey(const ValueKey('accent-swatch-0')), findsNothing);
+
+      // Tapping header smoothly expands to reveal all 18 swatches.
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('accent-picker-grid')), findsOneWidget);
+      for (var i = 0; i < accentPresets.length; i++) {
+        expect(find.byKey(ValueKey('accent-swatch-$i')), findsOneWidget, reason: 'swatch $i must appear when expanded');
+      }
+
+      // Selecting a new accent swatch updates SettingsStore.accentIndex cleanly.
+      final swatch = find.byKey(ValueKey('accent-swatch-$targetIndex'));
+      await tester.ensureVisible(swatch);
+      await tester.pumpAndSettle();
+      await tester.tap(swatch);
+      await tester.runAsync(store.flush);
+      await tester.pumpAndSettle();
+      expect(store.value.accentIndex, targetIndex);
+
+      // Scroll back to the top so the toggle header is unobstructed beneath any SliverAppBar, then collapse.
+      final scrollable = tester.state<ScrollableState>(find.byType(Scrollable).first);
+      scrollable.position.jumpTo(0);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(toggle);
+      await tester.pumpAndSettle();
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('accent-picker-grid')), findsNothing);
+      expect(find.byKey(const ValueKey('accent-swatch-0')), findsNothing);
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    });
+  }
+
   testWidgets('redesigned settings pages fit narrow phones and settle under reduced motion', (tester) async {
     tester.view.physicalSize = const Size(320, 700);
     tester.view.devicePixelRatio = 1;
@@ -281,6 +348,13 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      final toggle = find.byKey(const ValueKey('accent-picker-toggle'));
+      if (toggle.evaluate().isNotEmpty) {
+        await tester.ensureVisible(toggle);
+        await tester.pumpAndSettle();
+        await tester.tap(toggle);
+        await tester.pumpAndSettle();
+      }
       expect(tester.takeException(), isNull, reason: 'No overflow or ticker leak on ${page.runtimeType}');
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();

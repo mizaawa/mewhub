@@ -19,6 +19,7 @@ import '../../core/util.dart';
 import '../../data/provider_branding.dart';
 import '../../data/proxy_config.dart';
 import '../../state/settings_store.dart';
+import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/motion.dart';
 import '../widgets/provider_logo.dart';
@@ -447,8 +448,9 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
                 padding: const EdgeInsets.only(right: 8),
                 child: FilledButton.tonal(
                   style: FilledButton.styleFrom(
+                    shape: const StadiumBorder(),
                     visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                   ),
                   onPressed: () {
                     _saveFields();
@@ -484,7 +486,7 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
                   scale: 0.985,
                   onTap: _openZako,
                   child: Container(
-                    padding: const EdgeInsets.all(14),
+                    padding: const EdgeInsets.all(15),
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
                         begin: Alignment.topLeft,
@@ -494,7 +496,7 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
                           scheme.secondaryContainer.withValues(alpha: dark ? 0.35 : 0.55),
                         ],
                       ),
-                      borderRadius: BorderRadius.circular(20),
+                      borderRadius: MewRadius.rLg,
                       border: Border.all(color: scheme.primary.withValues(alpha: dark ? 0.32 : 0.24)),
                     ),
                     child: Row(
@@ -597,7 +599,7 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
                   trailing: DropdownButton<String>(
                     value: _p.kind == ProviderKind.openai ? (_p.useResponsesApi ? 'responses' : 'chat') : _p.kind.name,
                     underline: const SizedBox.shrink(),
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: MewRadius.rMd,
                     items: const [
                       DropdownMenuItem(value: 'chat', child: Text('OpenAI Chat')),
                       DropdownMenuItem(value: 'responses', child: Text('OpenAI Responses')),
@@ -715,6 +717,7 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
                   Padding(
                     padding: const EdgeInsets.only(right: 8),
                     child: ChoiceChip(
+                      shape: const StadiumBorder(),
                       label: Text(preset.label),
                       selected: _activePreset == preset.label,
                       visualDensity: VisualDensity.compact,
@@ -750,10 +753,10 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
                   ),
                   const SizedBox(width: 6),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                     decoration: BoxDecoration(
                       color: scheme.primary.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: MewRadius.rPill,
                     ),
                     child: Text(
                       '${models.length}',
@@ -782,6 +785,10 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
             ),
             Card(
               clipBehavior: Clip.antiAlias,
+              shape: RoundedRectangleBorder(
+                borderRadius: MewRadius.rLg,
+                side: BorderSide(color: MewThemeColors.of(context).cardBorder, width: 0.85),
+              ),
               child: models.isEmpty
                   ? Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
@@ -850,12 +857,9 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
               Padding(
                 padding: const EdgeInsets.only(left: 4),
                 child: Container(
-                  width: 24,
-                  height: 24,
-                  decoration: BoxDecoration(
-                    color: scheme.primary.withValues(alpha: 0.10),
-                    borderRadius: BorderRadius.circular(7),
-                  ),
+                  width: 26,
+                  height: 26,
+                  decoration: BoxDecoration(color: scheme.primary.withValues(alpha: 0.10), shape: BoxShape.circle),
                   child: Icon(c, size: 13.5, color: scheme.primary),
                 ),
               ),
@@ -945,8 +949,8 @@ class _RemoteModelSheetState extends State<_RemoteModelSheet> {
                 ),
                 const SizedBox(width: 8),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(color: scheme.secondaryContainer, borderRadius: BorderRadius.circular(10)),
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2.5),
+                  decoration: BoxDecoration(color: scheme.secondaryContainer, borderRadius: MewRadius.rPill),
                   child: Text(
                     '${list.length}',
                     style: Theme.of(context).textTheme.labelSmall?.copyWith(color: scheme.onSecondaryContainer),
@@ -1073,10 +1077,10 @@ class _ShareSheetState extends State<_ShareSheet> {
                     )
                   : Container(
                       key: ValueKey(_withKey),
-                      padding: const EdgeInsets.all(14),
+                      padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
                         color: Colors.white,
-                        borderRadius: BorderRadius.circular(22),
+                        borderRadius: MewRadius.rLg,
                         border: Border.all(color: scheme.outlineVariant),
                       ),
                       child: QrImageView(data: code, size: 224, backgroundColor: Colors.white),

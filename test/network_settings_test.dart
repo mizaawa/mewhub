@@ -110,6 +110,7 @@ void main() {
       expect(find.text('7 次'), findsOneWidget);
       await tester.tap(find.text('最大重试次数'));
       await tester.pump(const Duration(milliseconds: 300));
+      expect(FocusManager.instance.primaryFocus?.context?.widget, isNot(isA<EditableText>()));
       await tester.enterText(find.byType(TextFormField), '21');
       await tester.tap(find.text('保存'));
       await tester.pump(const Duration(milliseconds: 300));

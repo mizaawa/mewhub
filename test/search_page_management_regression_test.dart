@@ -64,6 +64,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const ValueKey('message-search-query')), findsOneWidget);
+    final queryField = tester.widget<TextField>(find.byKey(const ValueKey('message-search-query')));
+    expect(queryField.autofocus, isFalse);
+    expect(FocusManager.instance.primaryFocus?.context?.widget, isNot(isA<EditableText>()));
     expect(find.byKey(const ValueKey('message-search-scope')), findsOneWidget);
     expect(find.byKey(const ValueKey('message-search-sort')), findsOneWidget);
     expect(find.byKey(const ValueKey('message-search-refresh')), findsOneWidget);

@@ -184,21 +184,23 @@ void setLorebookActive(SettingsStore store, String assistantId, String bookId, b
 );
 
 /// Opens a half-height drawer that can be pulled up to full height.
-Future<T?> showQuickSheet<T>(BuildContext context, Widget Function(ScrollController scroll) builder) =>
-    showModalBottomSheet<T>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (ctx) => DraggableScrollableSheet(
-        expand: false,
-        initialChildSize: 0.58,
-        minChildSize: 0.32,
-        maxChildSize: 0.94,
-        snap: true,
-        snapSizes: const [0.58],
-        builder: (ctx, scroll) => builder(scroll),
-      ),
-    );
+Future<T?> showQuickSheet<T>(BuildContext context, Widget Function(ScrollController scroll) builder) {
+  FocusManager.instance.primaryFocus?.unfocus();
+  return showModalBottomSheet<T>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (ctx) => DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: 0.58,
+      minChildSize: 0.32,
+      maxChildSize: 0.94,
+      snap: true,
+      snapSizes: const [0.58],
+      builder: (ctx, scroll) => builder(scroll),
+    ),
+  );
+}
 
 Future<void> showMcpQuickSheet(BuildContext context, ChatController chat) =>
     showQuickSheet<void>(context, (scroll) => McpQuickSheet(chat: chat, scroll: scroll));
@@ -211,6 +213,177 @@ Future<void> showExtensionsQuickSheet(
   context,
   (scroll) => ExtensionsQuickSheet(chat: chat, scroll: scroll, onQuickMessage: onQuickMessage),
 );
+
+/// Preset response temperature style for quick one-tap switching in chat.
+enum ResponseStylePreset {
+  precise(0.2),
+  balanced(0.7),
+  creative(1.1);
+
+  const ResponseStylePreset(this.temperature);
+  final double temperature;
+
+  String get label => switch (this) {
+    ResponseStylePreset.precise => MewL10n.stylePrecise,
+    ResponseStylePreset.balanced => MewL10n.styleBalanced,
+    ResponseStylePreset.creative => MewL10n.styleCreative,
+  };
+
+  IconData get icon => switch (this) {
+    ResponseStylePreset.precise => Icons.gps_fixed_rounded,
+    ResponseStylePreset.balanced => Icons.balance_rounded,
+    ResponseStylePreset.creative => Icons.auto_awesome_rounded,
+  };
+
+  static ResponseStylePreset fromTemperature(double? temperature) {
+    if (temperature == null) return ResponseStylePreset.balanced;
+    if (temperature <= 0.4) return ResponseStylePreset.precise;
+    if (temperature >= 0.95) return ResponseStylePreset.creative;
+    return ResponseStylePreset.balanced;
+  }
+}
+
+/// Opens a compact large-R sheet to switch the active assistant's response style.
+Future<void> showResponseStyleSheet(BuildContext context, ChatController chat) {
+  FocusManager.instance.primaryFocus?.unfocus();
+  return showModalBottomSheet<void>(
+    context: context,
+    useSafeArea: true,
+    builder: (ctx) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: Theme.of(ctx).colorScheme.primary.withValues(alpha: 0.14),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(Icons.auto_fix_high_rounded, size: 19, color: Theme.of(ctx).colorScheme.primary),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        MewL10n.responseStyleTitle,
+                        style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      Text(
+                        t('快速调节采样温度，随时在严谨与创意之间切换', 'Quickly adjust sampling temperature for this assistant'),
+                        style: Theme.of(ctx).textTheme.labelSmall
+                            ?.copyWith(color: Theme.of(ctx).colorScheme.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            ResponseStyleControl(chat: chat),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// Lush large-R segmented pill switching assistant temperature between
+/// Precise (0.2), Balanced (0.7), and Creative (1.1).
+class ResponseStyleControl extends StatelessWidget {
+  const ResponseStyleControl({super.key, required this.chat, this.compact = false});
+
+  final ChatController chat;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final store = context.watch<SettingsStore>();
+    final a = store.value.assistantById(chat.conversation.assistantId) ?? store.value.currentAssistant;
+    final active = ResponseStylePreset.fromTemperature(a.temperature);
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final mew = MewThemeColors.of(context);
+    final disableAnim = MewMotion.reduceMotion(context);
+
+    return Container(
+      key: const ValueKey('response-style-control'),
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHigh.withValues(alpha: 0.85),
+        borderRadius: MewRadius.rPill,
+        border: Border.all(color: mew.cardBorder.withValues(alpha: 0.85), width: 0.8),
+      ),
+      child: Row(
+        children: [
+          for (final preset in ResponseStylePreset.values)
+            Expanded(
+              child: Pressable(
+                onTap: () {
+                  FocusManager.instance.primaryFocus?.unfocus();
+                  store.upsertAssistant(a.copyWith(temperature: preset.temperature));
+                },
+                scale: 0.96,
+                child: AnimatedContainer(
+                  key: ValueKey('response-style-${preset.name}'),
+                  duration: disableAnim ? Duration.zero : MewMotion.fast,
+                  curve: MewMotion.decelerate,
+                  padding: EdgeInsets.symmetric(horizontal: 8, vertical: compact ? 7 : 9),
+                  decoration: BoxDecoration(
+                    color: active == preset ? scheme.primary : Colors.transparent,
+                    borderRadius: MewRadius.rPill,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            preset.icon,
+                            size: 14,
+                            color: active == preset ? scheme.onPrimary : scheme.onSurfaceVariant,
+                          ),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              preset.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                fontWeight: active == preset ? FontWeight.w700 : FontWeight.w600,
+                                color: active == preset ? scheme.onPrimary : scheme.onSurface,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 1),
+                      Text(
+                        preset.temperature.toStringAsFixed(1),
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          fontSize: 10.5,
+                          color: active == preset ? scheme.onPrimary.withValues(alpha: 0.85) : scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
 
 class _SheetHeader extends StatelessWidget {
   const _SheetHeader({required this.icon, required this.title, required this.subtitle, this.action});
@@ -228,12 +401,9 @@ class _SheetHeader extends StatelessWidget {
       child: Row(
         children: [
           Container(
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(
-              color: scheme.primary.withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(12),
-            ),
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(color: scheme.primary.withValues(alpha: 0.14), shape: BoxShape.circle),
             child: Icon(icon, size: 20, color: scheme.primary),
           ),
           const SizedBox(width: 12),
@@ -318,7 +488,7 @@ class _ToggleCard extends StatelessWidget {
       child: Material(
         color: on ? mew.accentSoft : mew.cardSurface,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: MewRadius.rMd,
           side: BorderSide(
             color: on ? scheme.primary.withValues(alpha: 0.34) : mew.cardBorder.withValues(alpha: 0.85),
             width: 0.85,
@@ -328,7 +498,7 @@ class _ToggleCard extends StatelessWidget {
         child: InkWell(
           onTap: onTap ?? (onChanged == null || value == null ? null : () => onChanged!(!on)),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+            padding: const EdgeInsets.fromLTRB(14, 11, 10, 11),
             child: Row(
               children: [
                 leading,
@@ -350,10 +520,10 @@ class _ToggleCard extends StatelessWidget {
                           if (badge != null) ...[
                             const SizedBox(width: 6),
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                               decoration: BoxDecoration(
                                 color: scheme.primary.withValues(alpha: 0.12),
-                                borderRadius: BorderRadius.circular(8),
+                                borderRadius: MewRadius.rPill,
                               ),
                               child: Text(
                                 badge!,
@@ -512,10 +682,10 @@ class _Notice extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return Container(
       margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      padding: const EdgeInsets.fromLTRB(14, 11, 14, 11),
       decoration: BoxDecoration(
         color: const Color(0xFFD9A441).withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(22),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -696,6 +866,10 @@ class _ExtensionsQuickSheetState extends State<ExtensionsQuickSheet> {
               icon: Icons.auto_awesome_mosaic_outlined,
               title: t('扩展', 'Extensions'),
               subtitle: '${_assistantName(a)} · ${overview.summary}',
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: ResponseStyleControl(chat: widget.chat, compact: true),
             ),
             SizedBox(
               height: 40,

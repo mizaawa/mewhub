@@ -16,6 +16,7 @@ Future<String?> pickModel(
   ModelType type = ModelType.chat,
   bool allowNone = false,
 }) {
+  FocusManager.instance.primaryFocus?.unfocus();
   return showModalBottomSheet<String>(
     context: context,
     isScrollControlled: true,
@@ -48,6 +49,8 @@ class _ModelPickerState extends State<_ModelPicker> {
   Widget build(BuildContext context) {
     final store = context.watch<SettingsStore>();
     final s = store.value;
+    final scheme = Theme.of(context).colorScheme;
+    final mew = MewThemeColors.of(context);
     final words = _q.toLowerCase().split(' ').where((e) => e.isNotEmpty).toList();
     bool match(ModelConfig m) =>
         words.every((w) => m.modelId.toLowerCase().contains(w) || m.displayName.toLowerCase().contains(w));
@@ -76,7 +79,10 @@ class _ModelPickerState extends State<_ModelPicker> {
             leading: const Icon(Icons.block_rounded),
             title: Text(t('跟随默认', 'Use default')),
             selected: widget.selected == null,
-            onTap: () => Navigator.pop(context, ''),
+            onTap: () {
+              FocusManager.instance.primaryFocus?.unfocus();
+              Navigator.pop(context, '');
+            },
           ),
         ),
       );
@@ -104,6 +110,18 @@ class _ModelPickerState extends State<_ModelPicker> {
             decoration: InputDecoration(
               prefixIcon: const Icon(Icons.search_rounded),
               hintText: t('搜索模型', 'Search models'),
+              border: OutlineInputBorder(
+                borderRadius: MewRadius.rPill,
+                borderSide: BorderSide(color: mew.cardBorder),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: MewRadius.rPill,
+                borderSide: BorderSide(color: mew.cardBorder),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: MewRadius.rPill,
+                borderSide: BorderSide(color: scheme.primary, width: 1.4),
+              ),
             ),
             onChanged: (v) => setState(() => _q = v),
           ),
@@ -115,7 +133,12 @@ class _ModelPickerState extends State<_ModelPicker> {
                   title: t('还没有可用的模型', 'No models yet'),
                   subtitle: t('在设置 → 供应商中启用供应商并添加模型', 'Enable a provider and add models in Settings → Providers'),
                 )
-              : ListView(controller: widget.scroll, padding: const EdgeInsets.only(bottom: 24), children: items),
+              : ListView(
+                  controller: widget.scroll,
+                  keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: const EdgeInsets.only(bottom: 24),
+                  children: items,
+                ),
         ),
       ],
     );
@@ -128,9 +151,9 @@ class _ModelPickerState extends State<_ModelPicker> {
       child: Row(
         children: [
           Container(
-            width: 22,
-            height: 22,
-            decoration: BoxDecoration(color: scheme.primary.withValues(alpha: 0.12), borderRadius: MewRadius.rXs),
+            width: 24,
+            height: 24,
+            decoration: BoxDecoration(color: scheme.primary.withValues(alpha: 0.12), shape: BoxShape.circle),
             child: Icon(icon, size: 13.5, color: scheme.primary),
           ),
           const SizedBox(width: 8),
@@ -154,7 +177,7 @@ class _ModelPickerState extends State<_ModelPicker> {
       child: Material(
         color: selected ? mew.accentSoft : Colors.transparent,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(22),
           side: selected ? BorderSide(color: scheme.primary.withValues(alpha: 0.32), width: 0.9) : BorderSide.none,
         ),
         clipBehavior: Clip.antiAlias,
@@ -196,7 +219,10 @@ class _ModelPickerState extends State<_ModelPicker> {
               return s.copyWith(favoriteModelIds: list);
             }),
           ),
-          onTap: () => Navigator.pop(context, m.id),
+          onTap: () {
+            FocusManager.instance.primaryFocus?.unfocus();
+            Navigator.pop(context, m.id);
+          },
         ),
       ),
     );
@@ -213,10 +239,10 @@ class _Cap extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final mew = MewThemeColors.of(context);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6.5, vertical: 1.5),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
         color: scheme.surfaceContainerHigh.withValues(alpha: 0.78),
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: MewRadius.rPill,
         border: Border.all(color: mew.subtleBorder, width: 0.6),
       ),
       child: Row(

@@ -46,6 +46,7 @@ Future<T?> showAnchoredPopoverMenu<T>(
   bool alignRight = false,
 }) async {
   if (actions.isEmpty) return null;
+  FocusManager.instance.primaryFocus?.unfocus();
   final theme = Theme.of(context);
   final dark = theme.brightness == Brightness.dark;
   final disableAnim = MewMotion.reduceMotion(context);
@@ -180,7 +181,7 @@ class _CompactPopoverCard<T> extends StatelessWidget {
     final theme = Theme.of(context);
     final mew = MewThemeColors.of(context);
     final dark = theme.brightness == Brightness.dark;
-    final radius = BorderRadius.circular(18);
+    const radius = MewRadius.rMd;
 
     return Semantics(
       namesRoute: true,
@@ -196,7 +197,7 @@ class _CompactPopoverCard<T> extends StatelessWidget {
           ),
           clipBehavior: Clip.antiAlias,
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(5),
+            padding: const EdgeInsets.all(6),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -239,9 +240,9 @@ class _PopoverRow<T> extends StatelessWidget {
           child: Row(
             children: [
               Container(
-                width: 26,
-                height: 26,
-                decoration: BoxDecoration(color: accent.withValues(alpha: 0.11), borderRadius: MewRadius.rXs),
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(color: accent.withValues(alpha: 0.11), shape: BoxShape.circle),
                 child: Icon(action.icon, size: 16, color: accent),
               ),
               const SizedBox(width: 10),

@@ -13,18 +13,21 @@ import '../../core/util.dart';
 import '../../data/assistant.dart';
 import '../../data/conversation.dart';
 import '../export.dart';
+import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/image_viewer.dart';
 import '../widgets/markdown_view.dart';
 import 'conversation_map.dart';
 
-Future<void> showChatExportSheet(BuildContext context, Conversation chat, Assistant assistant) =>
-    showModalBottomSheet<void>(
-      context: context,
-      useSafeArea: true,
-      isScrollControlled: true,
-      builder: (_) => _ExportSheet(chat: chat, assistant: assistant),
-    );
+Future<void> showChatExportSheet(BuildContext context, Conversation chat, Assistant assistant) {
+  FocusManager.instance.primaryFocus?.unfocus();
+  return showModalBottomSheet<void>(
+    context: context,
+    useSafeArea: true,
+    isScrollControlled: true,
+    builder: (_) => _ExportSheet(chat: chat, assistant: assistant),
+  );
+}
 
 class _ExportSheet extends StatefulWidget {
   const _ExportSheet({required this.chat, required this.assistant});
@@ -135,8 +138,9 @@ class _ExportSheetState extends State<_ExportSheet> {
               final preview = messagePreview(m, widget.assistant);
               return CheckboxListTile(
                 key: ValueKey('export-${node.id}'),
+                shape: RoundedRectangleBorder(borderRadius: MewRadius.rSm),
                 value: _selected.contains(node.id),
-                contentPadding: EdgeInsets.zero,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 6),
                 title: Text(
                   m.role == Role.user ? t('我', 'You') : m.modelName ?? widget.assistant.name,
                   maxLines: 1,
@@ -326,8 +330,8 @@ class ExportTranscript extends StatelessWidget {
                   TextPart(:final text) => m.role == Role.user ? Text(text) : MarkdownView(data: text, forExport: true),
                   ReasoningPart(:final text) when thinking && text.isNotEmpty => Container(
                     margin: const EdgeInsets.only(bottom: 8),
-                    padding: const EdgeInsets.all(10),
-                    color: colors.surfaceContainerHigh,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(color: colors.surfaceContainerHigh, borderRadius: MewRadius.rSm),
                     child: Text(
                       expanded ? text : t('思考过程已折叠', 'Reasoning collapsed'),
                       style: theme.textTheme.bodySmall,

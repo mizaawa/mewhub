@@ -52,6 +52,7 @@ class ProvidersPage extends StatelessWidget {
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
+        shape: const StadiumBorder(),
         onPressed: () => _add(context),
         icon: const Icon(Icons.add_rounded),
         label: Text(t('添加', 'Add')),
@@ -135,7 +136,7 @@ class _ProvidersOverviewStrip extends StatelessWidget {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final tt = Theme.of(context).textTheme;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+      padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
@@ -145,17 +146,17 @@ class _ProvidersOverviewStrip extends StatelessWidget {
             scheme.surfaceContainerLow,
           ],
         ),
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: MewRadius.rMd,
         border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.85)),
       ),
       child: Row(
         children: [
           Container(
-            width: 34,
-            height: 34,
+            width: 36,
+            height: 36,
             decoration: BoxDecoration(
               color: scheme.primary.withValues(alpha: dark ? 0.22 : 0.14),
-              borderRadius: BorderRadius.circular(11),
+              shape: BoxShape.circle,
             ),
             child: Icon(Icons.hub_outlined, size: 18, color: scheme.primary),
           ),
@@ -210,7 +211,7 @@ class _ProviderCard extends StatelessWidget {
       child: AnimatedContainer(
         duration: reduce ? Duration.zero : const Duration(milliseconds: 240),
         curve: Curves.easeOutCubic,
-        padding: const EdgeInsets.fromLTRB(13, 12, 10, 12),
+        padding: const EdgeInsets.fromLTRB(14, 13, 12, 13),
         decoration: BoxDecoration(
           gradient: p.enabled
               ? LinearGradient(
@@ -224,7 +225,7 @@ class _ProviderCard extends StatelessWidget {
                 )
               : null,
           color: p.enabled ? null : scheme.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: MewRadius.rMd,
           border: Border.all(
             color: configured
                 ? activeBorder.withValues(alpha: dark ? 0.45 : 0.38)
@@ -315,8 +316,8 @@ class _Tag extends StatelessWidget {
       _TagTone.neutral => (scheme.onSurfaceVariant, scheme.onSurfaceVariant.withValues(alpha: dark ? 0.14 : 0.085)),
     };
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(7)),
+      padding: const EdgeInsets.symmetric(horizontal: 8.5, vertical: 3),
+      decoration: BoxDecoration(color: bg, borderRadius: MewRadius.rPill),
       child: Text(
         label,
         style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: fg),

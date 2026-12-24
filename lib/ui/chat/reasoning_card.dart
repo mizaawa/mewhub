@@ -49,7 +49,7 @@ class _ReasoningCardState extends State<ReasoningCard> {
         curve: MewMotion.decelerate,
         decoration: BoxDecoration(
           color: scheme.primary.withValues(alpha: thinking ? 0.08 : 0.05),
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(22),
         ),
         clipBehavior: Clip.antiAlias,
         // Keeps the header's ink inside the rounded card (see ToolCard).
@@ -90,11 +90,8 @@ class _ReasoningCardState extends State<ReasoningCard> {
                   ),
                 ),
               ),
-              AnimatedSize(
-                duration: MewMotion.duration(context, MewMotion.standard),
-                curve: MewMotion.decelerate,
-                alignment: Alignment.topCenter,
-                child: !_expanded || text.isEmpty
+              () {
+                final body = !_expanded || text.isEmpty
                     ? const SizedBox(width: double.infinity)
                     : Padding(
                         padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
@@ -108,8 +105,15 @@ class _ReasoningCardState extends State<ReasoningCard> {
                             ),
                           ),
                         ),
-                      ),
-              ),
+                      );
+                if (MewMotion.reduceMotion(context)) return body;
+                return AnimatedSize(
+                  duration: MewMotion.standard,
+                  curve: MewMotion.decelerate,
+                  alignment: Alignment.topCenter,
+                  child: body,
+                );
+              }(),
             ],
           ),
         ),

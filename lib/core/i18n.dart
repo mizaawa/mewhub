@@ -91,6 +91,54 @@ class MewL10n {
   static String get transferTransferredLabel => t('已传输', 'Transferred');
   static String transferElapsed(String formatted) => t('已用时 $formatted', 'Elapsed $formatted');
 
+  // Collapsible accent color picker
+  static String get expandColors => t('展开全部颜色', 'Show all colors');
+  static String get collapseColors => t('收起颜色', 'Collapse colors');
+  static String accentCountLabel(int count) => t('$count 种主题色', '$count ${count == 1 ? 'color' : 'colors'}');
+  static String get moreColors => t('更多颜色', 'More colors');
+
+  // Message-level branching
+  static String get branchFromHere => t('从此处分支', 'Branch from here');
+  static String get branchFromHereSubtitle => t('复制截至此消息的对话并继续', 'Fork conversation up to this message');
+  static String get branchedFromMessage => t('已从此处创建分支', 'Branched from this message');
+
+  // Message bookmarks / starred messages
+  static String get bookmarkAction => t('收藏消息', 'Bookmark');
+  static String get unbookmarkAction => t('取消收藏', 'Remove bookmark');
+  static String get bookmarksTitle => t('收藏消息', 'Bookmarked messages');
+  static String get bookmarksEmpty => t('还没有收藏的消息', 'No bookmarked messages yet');
+  static String get bookmarksEmptyHint =>
+      t('在任意消息下点击收藏，精彩回答随时回看。', 'Bookmark any message to quickly revisit key answers.');
+  static String get bookmarkedToast => t('已收藏消息', 'Message bookmarked');
+  static String get unbookmarkedToast => t('已取消收藏', 'Bookmark removed');
+  static String get jumpToMessage => t('定位到原对话', 'Jump to conversation');
+  static String bookmarksCount(int n) => t('$n 条收藏', '$n ${n == 1 ? 'bookmark' : 'bookmarks'}');
+
+  // Slash quick prompts / prompt templates
+  static String get quickPromptsTitle => t('快捷指令', 'Quick prompts');
+  static String get quickPromptsHint =>
+      t('输入 / 呼出快捷指令，一键填入常用提示词', 'Type / for quick prompts to insert reusable templates');
+  static String get addPromptTemplate => t('新建指令', 'New prompt');
+  static String get editPromptTemplate => t('编辑指令', 'Edit prompt');
+  static String get promptTitleLabel => t('指令名称', 'Prompt name');
+  static String get promptContentLabel => t('提示词内容', 'Prompt content');
+  static String get promptSaved => t('已保存快捷指令', 'Prompt saved');
+  static String get promptDeleted => t('已删除快捷指令', 'Prompt deleted');
+  static String get noPromptTemplates => t('还没有自定义指令', 'No custom prompts yet');
+  static String get builtInPrompts => t('内置指令', 'Built-in');
+  static String get customPrompts => t('自定义指令', 'Custom');
+  static String get managePrompts => t('管理快捷指令', 'Manage prompts');
+
+  // Quick session controls & reading focus mode
+  static String get focusReadingMode => t('专注阅读', 'Focus reading');
+  static String get exitFocusMode => t('退出专注', 'Exit focus');
+  static String get responseStyleTitle => t('回复风格', 'Response style');
+  static String get stylePrecise => t('严谨精确', 'Precise');
+  static String get styleBalanced => t('均衡自然', 'Balanced');
+  static String get styleCreative => t('灵感创意', 'Creative');
+  static String get copyPlainText => t('复制纯文本', 'Copy plain text');
+  static String get copyMarkdown => t('复制 Markdown', 'Copy Markdown');
+
   /// Formats a byte count cleanly for transfer progress readouts (e.g. `12.4 MB`).
   static String formatBytes(int bytes) {
     if (bytes < 0) return '0 B';

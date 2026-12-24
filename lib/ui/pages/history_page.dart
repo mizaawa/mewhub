@@ -10,7 +10,9 @@ import '../../data/conversation.dart';
 import '../../data/database.dart';
 import '../../state/app_state.dart';
 import '../../state/settings_store.dart';
+import '../chat/bookmarks_page.dart';
 import '../chat/compact_popover.dart';
+import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/motion.dart';
 
@@ -37,6 +39,7 @@ class _HistoryPageState extends State<HistoryPage> {
   }
 
   Future<void> _deleteAll(AppState app, List<ConversationSummary> conversations) async {
+    FocusManager.instance.primaryFocus?.unfocus();
     if (!await confirm(
       context,
       t('清理当前助手的聊天记录？', 'Delete this assistant’s chats?'),
@@ -85,6 +88,7 @@ class _HistoryPageState extends State<HistoryPage> {
   }
 
   Future<void> _branch(AppState app, ConversationSummary item) async {
+    FocusManager.instance.primaryFocus?.unfocus();
     final branched = await app.branchConversation(item.id);
     if (branched != null && mounted) {
       toast(context, MewL10n.branchCreated);
@@ -93,6 +97,7 @@ class _HistoryPageState extends State<HistoryPage> {
   }
 
   Future<void> _openRowMenu(BuildContext rowContext, AppState app, ConversationSummary item) async {
+    FocusManager.instance.primaryFocus?.unfocus();
     unawaited(HapticFeedback.mediumImpact());
     final anchorRect = anchorRectOf(rowContext);
     setState(() => _menuOpenId = item.id);
@@ -160,9 +165,21 @@ class _HistoryPageState extends State<HistoryPage> {
         title: Text(t('聊天历史', 'Chat history')),
         actions: [
           IconButton(
+            key: const ValueKey('history-bookmarks'),
+            tooltip: MewL10n.bookmarksTitle,
+            onPressed: () {
+              FocusManager.instance.primaryFocus?.unfocus();
+              Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const BookmarksPage()));
+            },
+            icon: const Icon(Icons.bookmarks_outlined),
+          ),
+          IconButton(
             key: const ValueKey('history-search-messages'),
             tooltip: t('搜索消息', 'Search messages'),
-            onPressed: () => Navigator.of(context).pushNamed('/search'),
+            onPressed: () {
+              FocusManager.instance.primaryFocus?.unfocus();
+              Navigator.of(context).pushNamed('/search');
+            },
             icon: const Icon(Icons.travel_explore_rounded),
           ),
           IconButton(
@@ -177,9 +194,10 @@ class _HistoryPageState extends State<HistoryPage> {
           ? EmptyState(icon: Icons.forum_outlined, title: t('还没有聊天记录', 'No chat history'))
           : ListView.separated(
               key: const ValueKey('history-conversation-list'),
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
               itemCount: conversations.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 7),
+              separatorBuilder: (_, _) => const SizedBox(height: 8),
               itemBuilder: (context, index) => _tile(context, app, conversations[index], scheme, index),
             ),
     );
@@ -201,7 +219,7 @@ class _HistoryPageState extends State<HistoryPage> {
         background: Container(
           alignment: Alignment.centerRight,
           padding: const EdgeInsets.only(right: 20),
-          decoration: BoxDecoration(color: scheme.errorContainer, borderRadius: BorderRadius.circular(18)),
+          decoration: BoxDecoration(color: scheme.errorContainer, borderRadius: MewRadius.rMd),
           child: Icon(Icons.delete_outline_rounded, color: scheme.onErrorContainer),
         ),
         child: Builder(
@@ -210,7 +228,7 @@ class _HistoryPageState extends State<HistoryPage> {
             margin: EdgeInsets.zero,
             color: highlighted ? scheme.primaryContainer.withValues(alpha: 0.6) : scheme.surfaceContainerLow,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(18),
+              borderRadius: MewRadius.rMd,
               side: BorderSide(
                 color: highlighted
                     ? scheme.primary.withValues(alpha: 0.55)
@@ -221,12 +239,13 @@ class _HistoryPageState extends State<HistoryPage> {
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               onTap: () async {
+                FocusManager.instance.primaryFocus?.unfocus();
                 await app.openConversation(item.id);
                 if (context.mounted) Navigator.of(context).pop();
               },
               onLongPress: () => unawaited(_openRowMenu(rowContext, app, item)),
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 8, 6, 8),
+                padding: const EdgeInsets.fromLTRB(16, 8, 6, 8),
                 child: Row(
                   children: [
                     Expanded(

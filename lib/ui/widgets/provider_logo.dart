@@ -9,8 +9,8 @@ import '../../core/site_icon.dart';
 import '../../data/provider_branding.dart';
 import '../theme.dart';
 
-/// Squircle provider icon tile with harmonized brand gradient, optical padding,
-/// dark/light contrast adaptation, delicate inner hairline rim, and elevated
+/// Circular provider emblem badge with edge-to-edge HD artwork rendering,
+/// light/dark hairline rim calibration, soft specular sheen, and jewel-gradient
 /// typographic monogram fallback for custom providers.
 class ProviderLogo extends StatefulWidget {
   const ProviderLogo({super.key, required this.provider, this.size = 42, this.showStatusDot = false});
@@ -63,7 +63,7 @@ class _ProviderLogoState extends State<ProviderLogo> {
     final mew = MewThemeColors.of(context);
     final style = p.brandStyle;
     final asset = p.iconAsset;
-    final shape = ContinuousRectangleBorder(borderRadius: BorderRadius.circular(size * 0.62));
+    const shape = CircleBorder();
     final rimColor = _rimColor(style, dark, scheme);
 
     Widget content;
@@ -82,43 +82,42 @@ class _ProviderLogoState extends State<ProviderLogo> {
         shadows: [
           BoxShadow(
             color: dark
-                ? Colors.black.withValues(alpha: 0.34)
-                : style.accent.withValues(alpha: style.surface == ProviderIconSurface.monogram ? 0.24 : 0.14),
-            blurRadius: size * 0.22,
+                ? Colors.black.withValues(alpha: 0.36)
+                : style.accent.withValues(alpha: style.surface == ProviderIconSurface.monogram ? 0.26 : 0.16),
+            blurRadius: size * 0.24,
             offset: Offset(0, size * 0.06),
           ),
         ],
       ),
       child: ClipPath(
-        clipper: ShapeBorderClipper(shape: shape),
+        clipper: const ShapeBorderClipper(shape: shape),
         child: Stack(
           fit: StackFit.expand,
           children: [
             content,
-            // Delicate top-edge specular sheen for tactile glass depth.
+            // Delicate top-edge specular sheen for tactile spherical glass depth.
             IgnorePointer(
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    stops: const [0.0, 0.42, 1.0],
+                    stops: const [0.0, 0.38, 1.0],
                     colors: [
-                      Colors.white.withValues(alpha: dark ? 0.11 : 0.28),
+                      Colors.white.withValues(alpha: dark ? 0.10 : 0.18),
                       Colors.white.withValues(alpha: 0.0),
-                      Colors.black.withValues(alpha: dark ? 0.12 : 0.03),
+                      Colors.black.withValues(alpha: dark ? 0.10 : 0.03),
                     ],
                   ),
                 ),
               ),
             ),
-            // Crisp inner hairline rim so dark badges shine in dark mode and light badges stay crisp.
+            // Crisp inner hairline rim calibrated for light pearl and dark obsidian artwork.
             IgnorePointer(
               child: DecoratedBox(
                 decoration: ShapeDecoration(
-                  shape: ContinuousRectangleBorder(
-                    borderRadius: BorderRadius.circular(size * 0.62),
-                    side: BorderSide(color: rimColor, width: dark ? 1.0 : 0.9),
+                  shape: CircleBorder(
+                    side: BorderSide(color: rimColor, width: dark ? 1.0 : 0.95),
                   ),
                 ),
               ),
@@ -138,14 +137,14 @@ class _ProviderLogoState extends State<ProviderLogo> {
           : p.enabled
           ? mew.warning
           : scheme.outline;
-      final dotSize = (size * 0.24).clamp(9.0, 12.0);
+      final dotSize = (size * 0.25).clamp(9.5, 12.5);
       result = Stack(
         clipBehavior: Clip.none,
         children: [
           result,
           Positioned(
-            right: -1.5,
-            bottom: -1.5,
+            right: -0.5,
+            bottom: -0.5,
             child: Container(
               width: dotSize,
               height: dotSize,
@@ -164,19 +163,23 @@ class _ProviderLogoState extends State<ProviderLogo> {
   }
 
   Color _rimColor(ProviderBrandStyle style, bool dark, ColorScheme scheme) => switch (style.surface) {
-    ProviderIconSurface.darkBadge => dark ? Colors.white.withValues(alpha: 0.18) : Colors.black.withValues(alpha: 0.10),
+    ProviderIconSurface.darkBadge => dark ? Colors.white.withValues(alpha: 0.20) : Colors.black.withValues(alpha: 0.10),
     ProviderIconSurface.lightMonochromeBadge =>
       dark ? Colors.white.withValues(alpha: 0.16) : style.accent.withValues(alpha: 0.24),
-    ProviderIconSurface.fullBleedArt =>
-      dark ? style.accent.withValues(alpha: 0.45) : style.accent.withValues(alpha: 0.35),
-    ProviderIconSurface.monogram => dark ? Colors.white.withValues(alpha: 0.20) : Colors.white.withValues(alpha: 0.36),
+    ProviderIconSurface.fullBleedArt => switch (style.backdropTone) {
+      ProviderBackdropTone.light => dark ? Colors.white.withValues(alpha: 0.18) : style.accent.withValues(alpha: 0.26),
+      ProviderBackdropTone.dark => dark ? Colors.white.withValues(alpha: 0.22) : Colors.black.withValues(alpha: 0.12),
+      ProviderBackdropTone.vibrant =>
+        dark ? Colors.white.withValues(alpha: 0.18) : style.accent.withValues(alpha: 0.30),
+    },
+    ProviderIconSurface.monogram => dark ? Colors.white.withValues(alpha: 0.22) : Colors.white.withValues(alpha: 0.38),
     ProviderIconSurface.tintedGlyph =>
       dark ? style.accent.withValues(alpha: 0.34) : style.accent.withValues(alpha: 0.22),
   };
 
   Widget _buildAssetContent(String asset, ProviderBrandStyle style, double size, bool dark) {
     final fit = style.surface == ProviderIconSurface.fullBleedArt ? BoxFit.cover : BoxFit.contain;
-    Widget buildFallback() => Image.asset(asset, fit: fit, filterQuality: FilterQuality.medium);
+    Widget buildFallback() => Image.asset(asset, fit: fit, filterQuality: FilterQuality.high);
 
     Widget image = _liveIcon == null
         ? buildFallback()
@@ -187,7 +190,7 @@ class _ProviderLogoState extends State<ProviderLogo> {
                 : Image.memory(
                     snapshot.data!,
                     fit: fit,
-                    filterQuality: FilterQuality.medium,
+                    filterQuality: FilterQuality.high,
                     errorBuilder: (_, _, _) => buildFallback(),
                   ),
           );
@@ -221,28 +224,28 @@ class _MonogramContent extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        // Subtle geometric luminous orb for craft & depth.
+        // Soft orbital highlight & depth orbs tailored to the circular silhouette.
         Positioned(
-          top: -size * 0.24,
+          top: -size * 0.26,
           right: -size * 0.22,
           child: Container(
-            width: size * 0.72,
-            height: size * 0.72,
+            width: size * 0.76,
+            height: size * 0.76,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: Colors.white.withValues(alpha: dark ? 0.10 : 0.16),
+              color: Colors.white.withValues(alpha: dark ? 0.12 : 0.18),
             ),
           ),
         ),
         Positioned(
-          bottom: -size * 0.3,
+          bottom: -size * 0.32,
           left: -size * 0.24,
           child: Container(
-            width: size * 0.64,
-            height: size * 0.64,
+            width: size * 0.68,
+            height: size * 0.68,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: Colors.black.withValues(alpha: dark ? 0.16 : 0.08),
+              color: Colors.black.withValues(alpha: dark ? 0.18 : 0.08),
             ),
           ),
         ),
@@ -251,7 +254,7 @@ class _MonogramContent extends StatelessWidget {
             monogram,
             maxLines: 1,
             style: TextStyle(
-              fontSize: size * (isTwo ? 0.35 : 0.44),
+              fontSize: size * (isTwo ? 0.34 : 0.43),
               fontWeight: FontWeight.w800,
               letterSpacing: isTwo ? -0.4 : 0,
               height: 1.0,
@@ -272,10 +275,10 @@ class OfficialProviderTag extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
       decoration: BoxDecoration(
         color: scheme.primaryContainer,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: MewRadius.rPill,
         border: Border.all(color: scheme.primary.withValues(alpha: 0.24), width: 0.8),
       ),
       child: Row(

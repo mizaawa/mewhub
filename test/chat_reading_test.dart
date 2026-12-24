@@ -332,7 +332,8 @@ void main() {
     await tester.tap(find.text('搜索消息'));
     await _frames(tester);
     final field = find.byKey(const ValueKey('map-search'));
-    expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
+    expect(field, findsOneWidget);
+    expect(tester.widget<TextField>(field).focusNode!.hasFocus, isFalse);
     await capture(tester, 'map-dark');
     await tester.binding.handlePopRoute();
     await _frames(tester);

@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../core/i18n.dart';
 import '../../data/network_settings.dart';
 import '../../state/settings_store.dart';
+import '../theme.dart';
 import '../widgets/common.dart';
 
 /// Timeout and retry controls shared by the existing Network settings page.
@@ -22,10 +23,10 @@ class NetworkOptions extends StatelessWidget {
         store.update((s) => s.copyWith(network: change(s.network)));
 
     Widget valuePill(String label, {required bool enabled}) => Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 4),
       decoration: BoxDecoration(
         color: (enabled ? scheme.primary : scheme.onSurfaceVariant).withValues(alpha: dark ? 0.18 : 0.10),
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: MewRadius.rPill,
       ),
       child: Text(
         label,
@@ -244,7 +245,7 @@ class _NumberDialogState extends State<_NumberDialog> {
       key: _form,
       child: TextFormField(
         controller: _controller,
-        autofocus: true,
+        autofocus: false,
         keyboardType: TextInputType.number,
         inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(4)],
         decoration: InputDecoration(

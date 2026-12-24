@@ -8,6 +8,7 @@ import '../../core/i18n.dart';
 import '../../data/usage_statistics.dart';
 import '../../state/app_state.dart';
 import '../export.dart';
+import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/motion.dart';
 
@@ -171,6 +172,7 @@ class _StatsPageState extends State<StatsPage> {
                               (null, t('全部', 'All')),
                             ])
                               ChoiceChip(
+                                shape: const StadiumBorder(),
                                 label: Text(item.$2),
                                 selected: _range == null && _days == item.$1,
                                 onSelected: (_) => setState(() {
@@ -179,6 +181,7 @@ class _StatsPageState extends State<StatsPage> {
                                 }),
                               ),
                             ActionChip(
+                              shape: const StadiumBorder(),
                               avatar: const Icon(Icons.date_range_outlined, size: 18),
                               label: Text(
                                 _range == null
@@ -256,7 +259,7 @@ class _Panel extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
     return Container(
-      padding: const EdgeInsets.all(15),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         gradient: tint == null
             ? null
@@ -269,7 +272,7 @@ class _Panel extends StatelessWidget {
                 ],
               ),
         color: tint == null ? scheme.surfaceContainerLow : null,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: MewRadius.rMd,
         border: Border.all(
           color: tint == null ? scheme.outlineVariant : tint!.withValues(alpha: dark ? 0.24 : 0.18),
           width: 0.9,
@@ -307,11 +310,11 @@ Widget _metricGrid(List<_Metric> metrics) => LayoutBuilder(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Container(
-                      width: 30,
-                      height: 30,
+                      width: 32,
+                      height: 32,
                       decoration: BoxDecoration(
                         color: metrics[index].tint.withValues(alpha: 0.16),
-                        borderRadius: BorderRadius.circular(9),
+                        shape: BoxShape.circle,
                       ),
                       child: Icon(metrics[index].icon, size: 17, color: metrics[index].tint),
                     ),
@@ -357,8 +360,8 @@ class _Heatmap extends StatelessWidget {
             children: [
               Expanded(child: Text(t('聊天热力图', 'Chat activity'), style: Theme.of(context).textTheme.titleMedium)),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
-                decoration: BoxDecoration(color: scheme.surfaceContainerHigh, borderRadius: BorderRadius.circular(8)),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                decoration: BoxDecoration(color: scheme.surfaceContainerHigh, borderRadius: MewRadius.rPill),
                 child: Text(
                   t('近 26 周', '26 weeks'),
                   style: Theme.of(context).textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
@@ -445,7 +448,7 @@ class _Heatmap extends StatelessWidget {
                     color: level == 0
                         ? scheme.surfaceContainerHighest
                         : scheme.primary.withValues(alpha: 0.2 + 0.2 * level),
-                    borderRadius: BorderRadius.circular(3),
+                    borderRadius: BorderRadius.circular(4),
                   ),
                 ),
               Text(t('多', 'More'), style: Theme.of(context).textTheme.labelSmall),
@@ -460,10 +463,10 @@ class _Heatmap extends StatelessWidget {
           if (selected != null) ...[
             const SizedBox(height: 8),
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
               decoration: BoxDecoration(
                 color: scheme.primaryContainer.withValues(alpha: 0.55),
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: MewRadius.rPill,
               ),
               child: Text(
                 '${statisticsDate(selected!)} · ${data.activity[selected] ?? 0} ${t('条消息', 'messages')}',
@@ -473,11 +476,8 @@ class _Heatmap extends StatelessWidget {
           ] else if (data.currentStreak > 0) ...[
             const SizedBox(height: 8),
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: scheme.primary.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(10),
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+              decoration: BoxDecoration(color: scheme.primary.withValues(alpha: 0.12), borderRadius: MewRadius.rPill),
               child: Text(
                 '${data.currentStreak} ${t('天连续活跃', 'day streak')}',
                 style: Theme.of(context).textTheme.bodySmall
@@ -513,7 +513,7 @@ class _Heatmap extends StatelessWidget {
               height: size,
               decoration: BoxDecoration(
                 color: color,
-                borderRadius: BorderRadius.circular(3),
+                borderRadius: BorderRadius.circular(size * 0.36),
                 border: day == selected ? Border.all(color: scheme.onSurface) : null,
               ),
             ),
@@ -629,7 +629,7 @@ class _UsageChart extends StatelessWidget {
                                     : days.length > 30
                                     ? 5
                                     : 9,
-                                borderRadius: BorderRadius.circular(3),
+                                borderRadius: BorderRadius.circular(5),
                                 color: scheme.primary,
                                 rodStackItems: [
                                   BarChartRodStackItem(
@@ -675,10 +675,10 @@ class _SmallFact extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
         color: scheme.surfaceContainerHigh.withValues(alpha: 0.75),
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: MewRadius.rPill,
       ),
       child: Text(
         '$label  $value',
@@ -749,7 +749,7 @@ class _Ranking extends StatelessWidget {
               duration: reduce ? Duration.zero : const Duration(milliseconds: 420),
               curve: Curves.easeOutCubic,
               builder: (context, v, _) => ClipRRect(
-                borderRadius: BorderRadius.circular(6),
+                borderRadius: MewRadius.rPill,
                 child: LinearProgressIndicator(
                   value: v,
                   minHeight: 7,

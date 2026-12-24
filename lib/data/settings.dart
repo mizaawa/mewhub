@@ -190,6 +190,111 @@ class TtsSettings {
   Map<String, dynamic> toJson() => {'rate': rate, 'pitch': pitch, 'language': language, 'onlyQuoted': onlyQuoted};
 }
 
+/// Reusable prompt snippet shown in the composer quick-prompt library and `/` bar.
+class PromptTemplate {
+  PromptTemplate({
+    String? id,
+    required this.title,
+    required this.content,
+    this.icon = 'auto_awesome',
+    this.isBuiltIn = false,
+  }) : id = id ?? newId();
+
+  final String id;
+  final String title;
+  final String content;
+  final String icon;
+  final bool isBuiltIn;
+
+  PromptTemplate copyWith({String? title, String? content, String? icon, bool? isBuiltIn}) => PromptTemplate(
+    id: id,
+    title: title ?? this.title,
+    content: content ?? this.content,
+    icon: icon ?? this.icon,
+    isBuiltIn: isBuiltIn ?? this.isBuiltIn,
+  );
+
+  factory PromptTemplate.fromJson(Map<String, dynamic> j) => PromptTemplate(
+    id: asStrOrNull(j['id']),
+    title: asStr(j['title']),
+    content: asStr(j['content']),
+    icon: asStr(j['icon'], 'auto_awesome'),
+    isBuiltIn: asBool(j['isBuiltIn']),
+  );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'title': title,
+    'content': content,
+    'icon': icon,
+    if (isBuiltIn) 'isBuiltIn': true,
+  };
+}
+
+/// Six curated bilingual starter prompts available out of the box.
+List<PromptTemplate> builtInPromptTemplates() => [
+  PromptTemplate(
+    id: 'builtin-polish',
+    title: t('润色表达', 'Polish writing'),
+    content: t(
+      '请帮我润色下面这段文字，保持原意不变，让表达更自然、清晰、有条理：\n\n',
+      'Please polish the following text so it reads more clearly, naturally, and smoothly while preserving the original meaning:\n\n',
+    ),
+    icon: 'edit_note',
+    isBuiltIn: true,
+  ),
+  PromptTemplate(
+    id: 'builtin-translate',
+    title: t('双语翻译', 'Translate'),
+    content: t(
+      '请将以下内容自然准确地翻译成中文（如果本身是中文则翻译成地道英文）：\n\n',
+      'Please translate the following naturally and accurately into English (or Simplified Chinese if already English):\n\n',
+    ),
+    icon: 'translate',
+    isBuiltIn: true,
+  ),
+  PromptTemplate(
+    id: 'builtin-code-review',
+    title: t('代码审查', 'Code review'),
+    content: t(
+      '请审查下面这段代码，指出潜在 Bug、边界情况和性能或可读性改进建议：\n\n',
+      'Please review the following code and highlight potential bugs, edge cases, and readability or performance improvements:\n\n',
+    ),
+    icon: 'code',
+    isBuiltIn: true,
+  ),
+  PromptTemplate(
+    id: 'builtin-summarize',
+    title: t('提炼总结', 'Summarize'),
+    content: t(
+      '请用简洁的要点总结以下内容的核心结论与关键信息：\n\n',
+      'Please summarize the key takeaways and core points of the following in concise bullet points:\n\n',
+    ),
+    icon: 'summarize',
+    isBuiltIn: true,
+  ),
+  PromptTemplate(
+    id: 'builtin-explain',
+    title: t('深度讲解', 'Deep explain'),
+    content: t(
+      '请由浅入深地解释下面的概念，先给一个直观比喻，再讲核心原理和常见误区：\n\n',
+      'Please explain the following from first principles: start with an intuitive analogy, then cover core mechanics and common pitfalls:\n\n',
+    ),
+    icon: 'school',
+    isBuiltIn: true,
+  ),
+  PromptTemplate(
+    id: 'builtin-outline',
+    title: t('结构化大纲', 'Structured outline'),
+    content: t(
+      '请围绕下面这个主题，生成一份逻辑清晰、可直接落地的结构化大纲：\n\n',
+      'Please create a clear, well-structured, actionable outline for the following topic:\n\n',
+    ),
+    icon: 'format_list_bulleted',
+    isBuiltIn: true,
+  ),
+];
+
 class AppSettings {
   AppSettings({
     this.themeMode = ThemeModePref.system,
@@ -223,6 +328,7 @@ class AppSettings {
     this.lorebooks = const [],
     this.modes = const [],
     this.quickMessages = const [],
+    this.customPromptTemplates = const [],
     this.chatFolders = const [],
     this.display = const DisplaySettings(),
     this.tts = const TtsSettings(),
@@ -271,6 +377,7 @@ class AppSettings {
   final List<Lorebook> lorebooks;
   final List<ModeInjection> modes;
   final List<QuickMessage> quickMessages;
+  final List<PromptTemplate> customPromptTemplates;
   final List<ChatFolder> chatFolders;
   final DisplaySettings display;
   final TtsSettings tts;
@@ -289,6 +396,9 @@ class AppSettings {
   /// them; picking a default in settings or on an assistant clears them.
   final String? lastChatModelId;
   final ReasoningLevel? lastReasoning;
+
+  /// User custom templates followed by the curated built-in starter prompts.
+  List<PromptTemplate> get allPromptTemplates => [...customPromptTemplates, ...builtInPromptTemplates()];
 
   Assistant get currentAssistant =>
       assistants.firstWhere((a) => a.id == currentAssistantId, orElse: () => assistants.first);
@@ -355,6 +465,7 @@ class AppSettings {
     List<Lorebook>? lorebooks,
     List<ModeInjection>? modes,
     List<QuickMessage>? quickMessages,
+    List<PromptTemplate>? customPromptTemplates,
     List<ChatFolder>? chatFolders,
     DisplaySettings? display,
     TtsSettings? tts,
@@ -404,6 +515,7 @@ class AppSettings {
     lorebooks: lorebooks ?? this.lorebooks,
     modes: modes ?? this.modes,
     quickMessages: quickMessages ?? this.quickMessages,
+    customPromptTemplates: customPromptTemplates ?? this.customPromptTemplates,
     chatFolders: chatFolders ?? this.chatFolders,
     display: display ?? this.display,
     tts: tts ?? this.tts,
@@ -474,6 +586,7 @@ class AppSettings {
       lorebooks: mapList(j['lorebooks'], Lorebook.fromJson),
       modes: j['modes'] == null ? defaultModes() : mapList(j['modes'], ModeInjection.fromJson),
       quickMessages: mapList(j['quickMessages'], QuickMessage.fromJson),
+      customPromptTemplates: mapList(j['customPromptTemplates'], PromptTemplate.fromJson),
       chatFolders: mapList(j['chatFolders'], ChatFolder.fromJson),
       display: DisplaySettings.fromJson(asMap(j['display'])),
       tts: TtsSettings.fromJson(asMap(j['tts'])),
@@ -528,6 +641,7 @@ class AppSettings {
     'lorebooks': lorebooks.map((e) => e.toJson()).toList(),
     'modes': modes.map((e) => e.toJson()).toList(),
     'quickMessages': quickMessages.map((e) => e.toJson()).toList(),
+    'customPromptTemplates': customPromptTemplates.map((e) => e.toJson()).toList(),
     'chatFolders': chatFolders.map((e) => e.toJson()).toList(),
     'display': display.toJson(),
     'tts': tts.toJson(),

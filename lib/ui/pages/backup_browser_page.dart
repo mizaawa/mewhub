@@ -287,15 +287,15 @@ class _BackupBrowserPageState extends State<BackupBrowserPage> {
                 filled: true,
                 fillColor: mew.cardSurface,
                 border: OutlineInputBorder(
-                  borderRadius: MewRadius.rMd,
+                  borderRadius: MewRadius.rPill,
                   borderSide: BorderSide(color: mew.cardBorder),
                 ),
                 enabledBorder: OutlineInputBorder(
-                  borderRadius: MewRadius.rMd,
+                  borderRadius: MewRadius.rPill,
                   borderSide: BorderSide(color: mew.cardBorder),
                 ),
                 focusedBorder: OutlineInputBorder(
-                  borderRadius: MewRadius.rMd,
+                  borderRadius: MewRadius.rPill,
                   borderSide: BorderSide(color: scheme.primary, width: 1.4),
                 ),
                 contentPadding: const EdgeInsets.symmetric(vertical: 10),
@@ -586,7 +586,7 @@ class BackupTile extends StatelessWidget {
                         : mew.accentPartner,
                     size: 38,
                     iconSize: 19,
-                    radius: 12,
+                    radius: MewRadius.pill,
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -651,8 +651,9 @@ class BackupTile extends StatelessWidget {
                         FilledButton.tonal(
                           key: ValueKey('backup-${entry.name}-primary'),
                           style: FilledButton.styleFrom(
+                            shape: const StadiumBorder(),
                             visualDensity: VisualDensity.compact,
-                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                            padding: const EdgeInsets.symmetric(horizontal: 15),
                           ),
                           onPressed: busy ? null : primary,
                           child: Text(primaryLabel),
@@ -760,7 +761,7 @@ class _Pager extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
         color: mew.cardSurface,
-        borderRadius: MewRadius.rMd,
+        borderRadius: MewRadius.rPill,
         border: Border.all(color: mew.cardBorder),
       ),
       child: Row(
@@ -781,7 +782,7 @@ class _Pager extends StatelessWidget {
                 child: DropdownButton<int>(
                   value: page,
                   isDense: true,
-                  borderRadius: MewRadius.rSm,
+                  borderRadius: MewRadius.rMd,
                   style: text.labelLarge?.copyWith(
                     color: scheme.onSurface,
                     fontFeatures: const [FontFeature.tabularFigures()],

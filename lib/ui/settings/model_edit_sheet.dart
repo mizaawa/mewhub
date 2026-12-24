@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../ai/model_registry.dart';
 import '../../ai/provider_config.dart';
 import '../../core/i18n.dart';
+import '../theme.dart';
 import '../widgets/common.dart';
 
 /// Opens the model editor; returns the edited model or null.
@@ -100,7 +101,7 @@ class _ModelEditSheetState extends State<_ModelEditSheet> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+            padding: const EdgeInsets.fromLTRB(6, 0, 6, 8),
             child: Text(
               title,
               style: tt.labelLarge?.copyWith(color: scheme.primary, fontWeight: FontWeight.w700),
@@ -108,10 +109,10 @@ class _ModelEditSheetState extends State<_ModelEditSheet> {
           ),
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.all(15),
             decoration: BoxDecoration(
               color: scheme.surfaceContainerLowest,
-              borderRadius: BorderRadius.circular(18),
+              borderRadius: MewRadius.rMd,
               border: Border.all(color: scheme.outlineVariant),
             ),
             child: child,
@@ -121,6 +122,7 @@ class _ModelEditSheetState extends State<_ModelEditSheet> {
     );
 
     Widget chip(IconData icon, String label, bool on, ValueChanged<bool> f) => FilterChip(
+      shape: const StadiumBorder(),
       avatar: Icon(icon, size: 16, color: on ? scheme.onSecondaryContainer : scheme.onSurfaceVariant),
       label: Text(label),
       selected: on,

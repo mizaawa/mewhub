@@ -27,8 +27,9 @@ class MewColors {
   static const nightLine = Color(0xFF3A332B);
 
   static const accents = accentColors;
-
-  static const accentNames = ['焦糖 Caramel', '樱花 Sakura', '抹茶 Matcha', '薰衣草 Lavender', '海盐 Sea salt', '蜂蜜 Honey'];
+  static const presets = accentPresets;
+  static const accentNames = accentColorNames;
+  static AccentPreset presetAt(int index) => accentPresetAt(index);
 }
 
 /// Moves a colour designed around Caramel to the same place around [accent]:
@@ -252,19 +253,20 @@ class MewThemeColors extends ThemeExtension<MewThemeColors> {
 class MewRadius {
   const MewRadius._();
 
-  static const double xs = 8;
-  static const double sm = 12;
-  static const double md = 16;
-  static const double lg = 20;
-  static const double xl = 24;
-  static const double sheet = 28;
-  static const double pill = 999;
+  static const double xs = 14.0;
+  static const double sm = 18.0;
+  static const double md = 24.0;
+  static const double lg = 28.0;
+  static const double xl = 32.0;
+  static const double sheet = 34.0;
+  static const double pill = 999.0;
 
   static const BorderRadius rXs = BorderRadius.all(Radius.circular(xs));
   static const BorderRadius rSm = BorderRadius.all(Radius.circular(sm));
   static const BorderRadius rMd = BorderRadius.all(Radius.circular(md));
   static const BorderRadius rLg = BorderRadius.all(Radius.circular(lg));
   static const BorderRadius rXl = BorderRadius.all(Radius.circular(xl));
+  static const BorderRadius rSheet = BorderRadius.all(Radius.circular(sheet));
   static const BorderRadius rPill = BorderRadius.all(Radius.circular(pill));
 }
 
@@ -453,6 +455,270 @@ const _plotSeriesByAccent = <int, (List<Color>, List<Color>)>{
       Color(0xFF008300),
     ],
   ),
+  0xFFD97762: (
+    [
+      Color(0xFFCC543A),
+      Color(0xFF1BAF7A),
+      Color(0xFF2A78D6),
+      Color(0xFFEDA100),
+      Color(0xFF6250D6),
+      Color(0xFFE87BA4),
+      Color(0xFF008300),
+      Color(0xFFE34948),
+    ],
+    [
+      Color(0xFFE0694F),
+      Color(0xFF199E70),
+      Color(0xFF3987E5),
+      Color(0xFFC98500),
+      Color(0xFF9085E9),
+      Color(0xFFD55181),
+      Color(0xFF008300),
+      Color(0xFFE66767),
+    ],
+  ),
+  0xFFC85A5A: (
+    [
+      Color(0xFFB83E3E),
+      Color(0xFF1BAF7A),
+      Color(0xFF2A78D6),
+      Color(0xFFEDA100),
+      Color(0xFF6250D6),
+      Color(0xFFE87BA4),
+      Color(0xFF008300),
+      Color(0xFFEB6834),
+    ],
+    [
+      Color(0xFFD95959),
+      Color(0xFF199E70),
+      Color(0xFF3987E5),
+      Color(0xFFC98500),
+      Color(0xFF9085E9),
+      Color(0xFFD55181),
+      Color(0xFF008300),
+      Color(0xFFD95926),
+    ],
+  ),
+  0xFFA8648B: (
+    [
+      Color(0xFF9C4476),
+      Color(0xFF1BAF7A),
+      Color(0xFF2A78D6),
+      Color(0xFFEDA100),
+      Color(0xFFEB6834),
+      Color(0xFF6250D6),
+      Color(0xFF008300),
+      Color(0xFFE87BA4),
+    ],
+    [
+      Color(0xFFBF5C94),
+      Color(0xFF199E70),
+      Color(0xFF3987E5),
+      Color(0xFFC98500),
+      Color(0xFFD95926),
+      Color(0xFF9085E9),
+      Color(0xFF008300),
+      Color(0xFFD55181),
+    ],
+  ),
+  0xFF9B7EC8: (
+    [
+      Color(0xFF7952B8),
+      Color(0xFF1BAF7A),
+      Color(0xFFEB6834),
+      Color(0xFF2A78D6),
+      Color(0xFFEDA100),
+      Color(0xFFE87BA4),
+      Color(0xFF008300),
+      Color(0xFFE34948),
+    ],
+    [
+      Color(0xFF9470CF),
+      Color(0xFF199E70),
+      Color(0xFFD95926),
+      Color(0xFF3987E5),
+      Color(0xFFC98500),
+      Color(0xFFD55181),
+      Color(0xFF008300),
+      Color(0xFFE66767),
+    ],
+  ),
+  0xFF5678C2: (
+    [
+      Color(0xFF3961B8),
+      Color(0xFFEB6834),
+      Color(0xFF1BAF7A),
+      Color(0xFFEDA100),
+      Color(0xFFE87BA4),
+      Color(0xFF008300),
+      Color(0xFF6250D6),
+      Color(0xFFE34948),
+    ],
+    [
+      Color(0xFF547DD6),
+      Color(0xFFD95926),
+      Color(0xFF199E70),
+      Color(0xFFC98500),
+      Color(0xFFD55181),
+      Color(0xFF008300),
+      Color(0xFF9085E9),
+      Color(0xFFE66767),
+    ],
+  ),
+  0xFF4F93C9: (
+    [
+      Color(0xFF2878B8),
+      Color(0xFFEB6834),
+      Color(0xFF1BAF7A),
+      Color(0xFF6250D6),
+      Color(0xFFEDA100),
+      Color(0xFFE87BA4),
+      Color(0xFF008300),
+      Color(0xFFE34948),
+    ],
+    [
+      Color(0xFF4494D4),
+      Color(0xFFD95926),
+      Color(0xFF199E70),
+      Color(0xFF9085E9),
+      Color(0xFFC98500),
+      Color(0xFFD55181),
+      Color(0xFF008300),
+      Color(0xFFE66767),
+    ],
+  ),
+  0xFF4E9E9A: (
+    [
+      Color(0xFF1F8A85),
+      Color(0xFFEB6834),
+      Color(0xFF6250D6),
+      Color(0xFFEDA100),
+      Color(0xFF2A78D6),
+      Color(0xFFE87BA4),
+      Color(0xFF008300),
+      Color(0xFFE34948),
+    ],
+    [
+      Color(0xFF3BA6A0),
+      Color(0xFFD95926),
+      Color(0xFF9085E9),
+      Color(0xFFC98500),
+      Color(0xFF3987E5),
+      Color(0xFFD55181),
+      Color(0xFF008300),
+      Color(0xFFE66767),
+    ],
+  ),
+  0xFF6B9E6E: (
+    [
+      Color(0xFF3E8C43),
+      Color(0xFF2A78D6),
+      Color(0xFFEB6834),
+      Color(0xFF6250D6),
+      Color(0xFFEDA100),
+      Color(0xFFE87BA4),
+      Color(0xFF1BAF7A),
+      Color(0xFFE34948),
+    ],
+    [
+      Color(0xFF57A85C),
+      Color(0xFF3987E5),
+      Color(0xFFD95926),
+      Color(0xFF9085E9),
+      Color(0xFFC98500),
+      Color(0xFFD55181),
+      Color(0xFF199E70),
+      Color(0xFFE66767),
+    ],
+  ),
+  0xFF4F8468: (
+    [
+      Color(0xFF2D7D53),
+      Color(0xFFEDA100),
+      Color(0xFF2A78D6),
+      Color(0xFFEB6834),
+      Color(0xFF6250D6),
+      Color(0xFFE87BA4),
+      Color(0xFF1BAF7A),
+      Color(0xFFE34948),
+    ],
+    [
+      Color(0xFF469E70),
+      Color(0xFFC98500),
+      Color(0xFF3987E5),
+      Color(0xFFD95926),
+      Color(0xFF9085E9),
+      Color(0xFFD55181),
+      Color(0xFF199E70),
+      Color(0xFFE66767),
+    ],
+  ),
+  0xFFD4884A: (
+    [
+      Color(0xFFBD6720),
+      Color(0xFF1BAF7A),
+      Color(0xFF2A78D6),
+      Color(0xFF6250D6),
+      Color(0xFFE87BA4),
+      Color(0xFF008300),
+      Color(0xFFE34948),
+      Color(0xFFEDA100),
+    ],
+    [
+      Color(0xFFD98036),
+      Color(0xFF199E70),
+      Color(0xFF3987E5),
+      Color(0xFF9085E9),
+      Color(0xFFD55181),
+      Color(0xFF008300),
+      Color(0xFFE66767),
+      Color(0xFFC98500),
+    ],
+  ),
+  0xFFC59B43: (
+    [
+      Color(0xFFA6791C),
+      Color(0xFF2A78D6),
+      Color(0xFF1BAF7A),
+      Color(0xFFE34948),
+      Color(0xFF6250D6),
+      Color(0xFFE87BA4),
+      Color(0xFF008300),
+      Color(0xFFEB6834),
+    ],
+    [
+      Color(0xFFC99832),
+      Color(0xFF3987E5),
+      Color(0xFF199E70),
+      Color(0xFFE66767),
+      Color(0xFF9085E9),
+      Color(0xFFD55181),
+      Color(0xFF008300),
+      Color(0xFFD95926),
+    ],
+  ),
+  0xFF7A808A: (
+    [
+      Color(0xFF566070),
+      Color(0xFFEB6834),
+      Color(0xFF1BAF7A),
+      Color(0xFF2A78D6),
+      Color(0xFFEDA100),
+      Color(0xFF6250D6),
+      Color(0xFFE87BA4),
+      Color(0xFF008300),
+    ],
+    [
+      Color(0xFF7C889C),
+      Color(0xFFD95926),
+      Color(0xFF199E70),
+      Color(0xFF3987E5),
+      Color(0xFFC98500),
+      Color(0xFF9085E9),
+      Color(0xFFD55181),
+      Color(0xFF008300),
+    ],
+  ),
 };
 
 // The same validated hues in their reference order, for any other accent.
@@ -587,7 +853,6 @@ class MewTheme {
       focusColor: scheme.primary.withValues(alpha: 0.10),
     );
     final text = base.textTheme.apply(bodyColor: scheme.onSurface, displayColor: scheme.onSurface);
-    final r14 = BorderRadius.circular(14);
     final popupBg = mewRetint(dark ? MewColors.nightRaised : MewColors.cocoa, accent);
     final hairline = BorderSide(color: mew.cardBorder.withValues(alpha: dark ? 0.88 : 0.92), width: 0.85);
     return base.copyWith(
@@ -634,7 +899,7 @@ class MewTheme {
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         margin: EdgeInsets.zero,
-        shape: RoundedRectangleBorder(borderRadius: MewRadius.rLg, side: hairline),
+        shape: RoundedRectangleBorder(borderRadius: MewRadius.rMd, side: hairline),
       ),
       dividerTheme: DividerThemeData(
         color: scheme.outlineVariant.withValues(alpha: dark ? 0.76 : 0.80),
@@ -642,7 +907,7 @@ class MewTheme {
         space: 1,
       ),
       listTileTheme: ListTileThemeData(
-        shape: RoundedRectangleBorder(borderRadius: r14),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         iconColor: scheme.onSurfaceVariant,
         titleTextStyle: text.bodyLarge?.copyWith(fontWeight: FontWeight.w500, height: 1.32),
         subtitleTextStyle: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant, height: 1.35),
@@ -653,28 +918,28 @@ class MewTheme {
         filled: true,
         fillColor: scheme.surfaceContainerLow,
         isDense: true,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
         hintStyle: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant.withValues(alpha: 0.72)),
         labelStyle: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
         floatingLabelStyle: text.labelLarge?.copyWith(color: scheme.primary),
         border: OutlineInputBorder(
-          borderRadius: r14,
+          borderRadius: MewRadius.rMd,
           borderSide: BorderSide(color: mew.cardBorder, width: 0.9),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: r14,
+          borderRadius: MewRadius.rMd,
           borderSide: BorderSide(color: mew.cardBorder, width: 0.9),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: r14,
+          borderRadius: MewRadius.rMd,
           borderSide: BorderSide(color: scheme.primary, width: 1.5),
         ),
         errorBorder: OutlineInputBorder(
-          borderRadius: r14,
+          borderRadius: MewRadius.rMd,
           borderSide: BorderSide(color: scheme.error, width: 1.1),
         ),
         focusedErrorBorder: OutlineInputBorder(
-          borderRadius: r14,
+          borderRadius: MewRadius.rMd,
           borderSide: BorderSide(color: scheme.error, width: 1.5),
         ),
       ),
@@ -682,30 +947,28 @@ class MewTheme {
         style: FilledButton.styleFrom(
           elevation: 0,
           minimumSize: const Size(0, 48),
-          shape: RoundedRectangleBorder(borderRadius: r14),
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
+          shape: const StadiumBorder(),
+          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 13),
           textStyle: text.labelLarge?.copyWith(fontWeight: FontWeight.w600, letterSpacing: -0.05),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           minimumSize: const Size(0, 46),
-          shape: RoundedRectangleBorder(borderRadius: r14),
+          shape: const StadiumBorder(),
           side: BorderSide(color: mew.cardBorder, width: 1.0),
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
           textStyle: text.labelLarge?.copyWith(fontWeight: FontWeight.w600),
         ),
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
-          shape: RoundedRectangleBorder(borderRadius: MewRadius.rSm),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          shape: const StadiumBorder(),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           textStyle: text.labelLarge?.copyWith(fontWeight: FontWeight.w600),
         ),
       ),
-      iconButtonTheme: IconButtonThemeData(
-        style: IconButton.styleFrom(shape: const RoundedRectangleBorder(borderRadius: MewRadius.rSm)),
-      ),
+      iconButtonTheme: IconButtonThemeData(style: IconButton.styleFrom(shape: const StadiumBorder())),
       switchTheme: SwitchThemeData(
         thumbColor: const _SelectedColorProperty(selected: Colors.white, unselected: Colors.white),
         trackColor: _SelectedColorProperty(
@@ -736,7 +999,7 @@ class MewTheme {
         elevation: dark ? 10 : 6,
         shadowColor: mew.shadowColor.withValues(alpha: dark ? 0.48 : 0.16),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(26),
+          borderRadius: BorderRadius.circular(30),
           side: BorderSide(color: mew.cardBorder.withValues(alpha: dark ? 0.85 : 0.65), width: 0.85),
         ),
         titleTextStyle: text.titleLarge?.copyWith(fontWeight: FontWeight.w700, fontSize: 19),
@@ -753,26 +1016,26 @@ class MewTheme {
         behavior: SnackBarBehavior.floating,
         backgroundColor: popupBg,
         contentTextStyle: const TextStyle(color: Colors.white),
-        shape: RoundedRectangleBorder(borderRadius: r14),
+        shape: const RoundedRectangleBorder(borderRadius: MewRadius.rMd),
       ),
       chipTheme: ChipThemeData(
         backgroundColor: mew.cardSurface,
         selectedColor: scheme.secondaryContainer,
         checkmarkColor: scheme.primary,
         side: BorderSide(color: mew.cardBorder, width: 0.85),
-        shape: const RoundedRectangleBorder(borderRadius: MewRadius.rSm),
+        shape: const StadiumBorder(),
         labelStyle: text.labelMedium?.copyWith(color: scheme.onSurface),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       ),
       drawerTheme: DrawerThemeData(backgroundColor: scheme.surface, surfaceTintColor: Colors.transparent, elevation: 0),
       tooltipTheme: TooltipThemeData(
         decoration: BoxDecoration(
           color: popupBg,
-          borderRadius: BorderRadius.circular(9),
+          borderRadius: MewRadius.rSm,
           border: Border.all(color: Colors.white.withValues(alpha: 0.08), width: 0.7),
         ),
         textStyle: text.labelSmall?.copyWith(color: Colors.white, fontWeight: FontWeight.w500),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
       ),
     );
   }

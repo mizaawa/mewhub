@@ -50,13 +50,15 @@ class ChatUsageSummary {
   }
 }
 
-Future<void> showChatUsageSheet(BuildContext context, Conversation conversation, {int? contextLength}) =>
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (ctx) => ChatUsageSheet(summary: ChatUsageSummary.of(conversation), contextLength: contextLength),
-    );
+Future<void> showChatUsageSheet(BuildContext context, Conversation conversation, {int? contextLength}) {
+  FocusManager.instance.primaryFocus?.unfocus();
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (ctx) => ChatUsageSheet(summary: ChatUsageSummary.of(conversation), contextLength: contextLength),
+  );
+}
 
 class ChatUsageSheet extends StatelessWidget {
   const ChatUsageSheet({super.key, required this.summary, this.contextLength});
@@ -79,12 +81,9 @@ class ChatUsageSheet extends StatelessWidget {
             Row(
               children: [
                 Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: scheme.primary.withValues(alpha: 0.14),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(color: scheme.primary.withValues(alpha: 0.14), shape: BoxShape.circle),
                   child: Icon(Icons.data_usage_rounded, size: 20, color: scheme.primary),
                 ),
                 const SizedBox(width: 12),
@@ -168,7 +167,7 @@ class ChatUsageSheet extends StatelessWidget {
 }
 
 class _Surface extends StatelessWidget {
-  const _Surface({required this.child, this.padding = const EdgeInsets.all(14)});
+  const _Surface({required this.child, this.padding = const EdgeInsets.all(15)});
   final Widget child;
   final EdgeInsets padding;
 
@@ -179,7 +178,7 @@ class _Surface extends StatelessWidget {
       padding: padding,
       decoration: BoxDecoration(
         color: scheme.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: MewRadius.rMd,
         border: Border.all(color: scheme.outlineVariant),
       ),
       child: child,
@@ -196,9 +195,9 @@ class _Hero extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     return Container(
-      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+      padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: MewRadius.rLg,
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
@@ -291,7 +290,7 @@ class _Split extends StatelessWidget {
             duration: const Duration(milliseconds: 650),
             curve: Curves.easeOutCubic,
             builder: (context, share, _) => ClipRRect(
-              borderRadius: BorderRadius.circular(6),
+              borderRadius: MewRadius.rPill,
               child: SizedBox(
                 height: 10,
                 child: Row(
@@ -403,7 +402,7 @@ class _ContextBar extends StatelessWidget {
             builder: (context, v, _) => LinearProgressIndicator(
               value: v,
               minHeight: 8,
-              borderRadius: BorderRadius.circular(6),
+              borderRadius: MewRadius.rPill,
               color: color,
               backgroundColor: scheme.surfaceContainerHigh,
             ),
@@ -447,8 +446,8 @@ class _ModelRow extends StatelessWidget {
           const SizedBox(height: 4),
           LinearProgressIndicator(
             value: share.clamp(0.0, 1.0),
-            minHeight: 5,
-            borderRadius: BorderRadius.circular(4),
+            minHeight: 6,
+            borderRadius: MewRadius.rPill,
             backgroundColor: scheme.surfaceContainerHigh,
           ),
         ],

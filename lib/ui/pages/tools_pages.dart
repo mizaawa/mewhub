@@ -321,7 +321,7 @@ class _TransferTile extends StatelessWidget {
                 )
               : null,
           color: filled ? null : scheme.secondaryContainer.withValues(alpha: 0.55),
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: MewRadius.rMd,
           border: filled ? null : Border.all(color: mew.cardBorder),
         ),
         child: Column(
@@ -463,42 +463,44 @@ class _TranslatorPageState extends State<TranslatorPage> {
             ),
           ),
           const SizedBox(height: 16),
-          AnimatedSize(
-            duration: MewMotion.duration(context, MewMotion.standard),
-            curve: MewMotion.decelerate,
-            child: _out.isEmpty && !_busy
-                ? const SizedBox(width: double.infinity)
-                : Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: scheme.surfaceContainerLowest,
-                      borderRadius: MewRadius.rLg,
-                      border: Border.all(color: mew.cardBorder),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (_out.isEmpty)
-                          const Center(child: TypingDots())
-                        else
-                          MarkdownView(data: _out, selectable: true),
-                        if (_out.isNotEmpty && !_busy)
-                          Align(
-                            alignment: Alignment.centerRight,
-                            child: IconButton(
-                              tooltip: t('复制', 'Copy'),
-                              icon: const Icon(Icons.copy_rounded),
-                              onPressed: () => copyText(context, _out),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-          ),
+          if (MewMotion.reduceMotion(context))
+            _out.isEmpty && !_busy ? const SizedBox(width: double.infinity) : _resultCard(context, scheme, mew)
+          else
+            AnimatedSize(
+              duration: MewMotion.standard,
+              curve: MewMotion.decelerate,
+              child: _out.isEmpty && !_busy
+                  ? const SizedBox(width: double.infinity)
+                  : _resultCard(context, scheme, mew),
+            ),
         ],
       ),
     );
   }
+
+  Widget _resultCard(BuildContext context, ColorScheme scheme, MewThemeColors mew) => Container(
+    padding: const EdgeInsets.all(16),
+    decoration: BoxDecoration(
+      color: scheme.surfaceContainerLowest,
+      borderRadius: MewRadius.rLg,
+      border: Border.all(color: mew.cardBorder),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_out.isEmpty) const Center(child: TypingDots()) else MarkdownView(data: _out, selectable: true),
+        if (_out.isNotEmpty && !_busy)
+          Align(
+            alignment: Alignment.centerRight,
+            child: IconButton(
+              tooltip: t('复制', 'Copy'),
+              icon: const Icon(Icons.copy_rounded),
+              onPressed: () => copyText(context, _out),
+            ),
+          ),
+      ],
+    ),
+  );
 }
 
 class ImageGenPage extends StatefulWidget {
@@ -604,7 +606,7 @@ class _ImageGenPageState extends State<ImageGenPage> {
                       DropdownButton<String>(
                         value: size,
                         underline: const SizedBox.shrink(),
-                        borderRadius: BorderRadius.circular(14),
+                        borderRadius: MewRadius.rMd,
                         items: const [
                           DropdownMenuItem(value: '1024x1024', child: Text('1:1')),
                           DropdownMenuItem(value: '1024x1536', child: Text('2:3')),
@@ -788,7 +790,7 @@ class _SearchPageState extends State<SearchPage> {
               child: TextField(
                 key: const ValueKey('message-search-query'),
                 controller: _query,
-                autofocus: true,
+                autofocus: false,
                 textInputAction: TextInputAction.search,
                 onChanged: _onChanged,
                 onSubmitted: (_) => _search(),
@@ -806,15 +808,15 @@ class _SearchPageState extends State<SearchPage> {
                           icon: const Icon(Icons.close_rounded),
                         ),
                   border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(40),
+                    borderRadius: MewRadius.rPill,
                     borderSide: BorderSide(color: scheme.primary, width: 1.5),
                   ),
                   enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(40),
+                    borderRadius: MewRadius.rPill,
                     borderSide: BorderSide(color: scheme.outlineVariant),
                   ),
                   focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(40),
+                    borderRadius: MewRadius.rPill,
                     borderSide: BorderSide(color: scheme.primary, width: 2),
                   ),
                 ),
@@ -944,9 +946,9 @@ class AboutPage extends StatelessWidget {
     final mew = MewThemeColors.of(context);
     final reduce = MewMotion.reduceMotion(context);
     final iconWidget = Container(
-      padding: const EdgeInsets.all(5),
+      padding: const EdgeInsets.all(6),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(32),
+        borderRadius: BorderRadius.circular(36),
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
@@ -955,7 +957,7 @@ class AboutPage extends StatelessWidget {
         boxShadow: MewShadows.floating(context),
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(26),
+        borderRadius: BorderRadius.circular(30),
         child: Image.asset('assets/images/icon.png', width: 92, height: 92),
       ),
     );

@@ -128,10 +128,10 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
                 color: Colors.transparent,
                 child: Container(
                   constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width - 40),
-                  padding: const EdgeInsets.fromLTRB(14, 7, 7, 7),
+                  padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
                   decoration: BoxDecoration(
                     color: bg,
-                    borderRadius: BorderRadius.circular(22),
+                    borderRadius: MewRadius.rPill,
                     border: Border.all(color: Colors.white.withValues(alpha: 0.10), width: 0.8),
                     boxShadow: [
                       BoxShadow(
@@ -236,7 +236,7 @@ Future<String?> promptText(
       title: Text(title),
       content: TextField(
         controller: c,
-        autofocus: true,
+        autofocus: false,
         maxLines: maxLines,
         minLines: 1,
         decoration: InputDecoration(hintText: hint),
@@ -296,7 +296,7 @@ class _MewCardState extends State<MewCard> {
     final theme = Theme.of(context);
     final mew = MewThemeColors.resolve(theme);
     final dark = theme.brightness == Brightness.dark;
-    final radius = widget.borderRadius ?? MewRadius.rLg;
+    final radius = widget.borderRadius ?? MewRadius.rMd;
     final surface = widget.color ?? (widget.elevated ? mew.elevatedSurface : mew.cardSurface);
     final outline = widget.borderColor ?? mew.cardBorder.withValues(alpha: dark ? 0.88 : 0.92);
     final interactive = widget.onTap != null || widget.onLongPress != null;
@@ -473,7 +473,7 @@ class MewIconButton extends StatelessWidget {
     this.borderColor,
     this.size = 38,
     this.iconSize = 20,
-    this.radius = 12,
+    this.radius = MewRadius.pill,
     this.active = false,
   });
 
@@ -581,6 +581,10 @@ class SettingsGroup extends StatelessWidget {
               child: Card(
                 color: mew.cardSurface,
                 clipBehavior: Clip.antiAlias,
+                shape: RoundedRectangleBorder(
+                  borderRadius: MewRadius.rLg,
+                  side: BorderSide(color: mew.cardBorder.withValues(alpha: dark ? 0.88 : 0.92), width: 0.85),
+                ),
                 child: Column(children: items),
               ),
             ),
@@ -597,7 +601,7 @@ class SettingsGroup extends StatelessWidget {
 }
 
 class IconBadge extends StatelessWidget {
-  const IconBadge(this.icon, {super.key, this.color, this.size = 36, this.iconSize = 19, this.radius = 11});
+  const IconBadge(this.icon, {super.key, this.color, this.size = 36, this.iconSize = 19, this.radius = MewRadius.pill});
   final IconData icon;
   final Color? color;
   final double size;
@@ -737,7 +741,7 @@ class EmptyState extends StatelessWidget {
                       scheme.secondaryContainer.withValues(alpha: dark ? 0.65 : 0.9),
                     ],
                   ),
-                  borderRadius: BorderRadius.circular(24),
+                  borderRadius: MewRadius.rPill,
                   border: Border.all(color: scheme.primary.withValues(alpha: dark ? 0.28 : 0.16), width: 0.9),
                   boxShadow: MewShadows.soft(context),
                 ),
@@ -917,13 +921,13 @@ class _MewPopoverCard<T> extends StatelessWidget {
         Material(
           color: Colors.transparent,
           child: InkWell(
-            borderRadius: BorderRadius.circular(11),
+            borderRadius: MewRadius.rSm,
             onTap: () {
               HapticFeedback.selectionClick();
               Navigator.of(context).pop(action.value);
             },
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               child: Row(
                 children: [
                   Icon(action.icon, size: 18, color: iconFg),
@@ -950,10 +954,10 @@ class _MewPopoverCard<T> extends StatelessWidget {
       child: ConstrainedBox(
         constraints: BoxConstraints(minWidth: minWidth, maxWidth: maxWidth, maxHeight: maxHeight),
         child: Container(
-          padding: const EdgeInsets.all(6),
+          padding: const EdgeInsets.all(8),
           decoration: BoxDecoration(
             color: mew.elevatedSurface,
-            borderRadius: MewRadius.rMd,
+            borderRadius: MewRadius.rLg,
             border: Border.all(color: mew.cardBorder.withValues(alpha: dark ? 0.92 : 0.95), width: 0.85),
             boxShadow: MewShadows.popover(context),
           ),

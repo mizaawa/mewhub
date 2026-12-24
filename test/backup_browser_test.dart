@@ -456,10 +456,13 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('collects URL, account, password and folder in one dialog', (tester) async {
+    testWidgets('collects URL, account, password and folder in one dialog without autofocus', (tester) async {
       WebDavConfig? result;
       await open(tester, const WebDavConfig(), (value) => result = value);
       expect(find.byType(TextField), findsNWidgets(4));
+      final urlField = tester.widget<TextField>(find.byKey(const ValueKey('webdav-url')));
+      expect(urlField.autofocus, isFalse);
+      expect(FocusManager.instance.primaryFocus?.context?.widget, isNot(isA<EditableText>()));
 
       await tester.enterText(find.byKey(const ValueKey('webdav-url')), ' https://dav.example/ ');
       await tester.enterText(find.byKey(const ValueKey('webdav-username')), ' alice ');

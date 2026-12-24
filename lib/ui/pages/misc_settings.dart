@@ -11,6 +11,7 @@ import '../../data/settings.dart';
 import '../../state/notifications.dart';
 import '../../state/settings_store.dart';
 import '../chat/model_picker.dart';
+import '../settings/accent_color_picker.dart';
 import '../settings/network_options.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
@@ -147,12 +148,12 @@ class DefaultModelsPage extends StatelessWidget {
                 leading: const IconBadge(Icons.tune_rounded),
                 title: Text(t('自动压缩触发比例', 'Auto-compression threshold')),
                 trailing: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 4),
                   decoration: BoxDecoration(
                     color: (s.autoCompress ? scheme.primary : scheme.onSurfaceVariant).withValues(
                       alpha: dark ? 0.18 : 0.10,
                     ),
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: MewRadius.rPill,
                   ),
                   child: Text(
                     '${s.autoCompressThreshold}%',
@@ -245,7 +246,8 @@ class DisplaySettingsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final store = context.watch<SettingsStore>();
-    final d = store.value.display;
+    final s = store.value;
+    final d = s.display;
     final scheme = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
     void set(DisplaySettings Function(DisplaySettings) f) => store.update((s) => s.copyWith(display: f(s.display)));
@@ -270,6 +272,16 @@ class DisplaySettingsPage extends StatelessWidget {
           ),
           SettingsGroup(
             index: 1,
+            title: t('主题色', 'Accent color'),
+            children: [
+              CollapsibleAccentColorPicker(
+                selectedIndex: s.accentIndex,
+                onSelected: (index) => store.update((x) => x.copyWith(accentIndex: index)),
+              ),
+            ],
+          ),
+          SettingsGroup(
+            index: 2,
             title: t('个人', 'You'),
             children: [
               ListTile(
@@ -285,7 +297,7 @@ class DisplaySettingsPage extends StatelessWidget {
             ],
           ),
           SettingsGroup(
-            index: 2,
+            index: 3,
             title: t('文字', 'Text'),
             children: [
               Padding(
@@ -296,10 +308,10 @@ class DisplaySettingsPage extends StatelessWidget {
                     const SizedBox(width: 16),
                     Expanded(child: Text(t('字号', 'Font size'))),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 3.5),
                       decoration: BoxDecoration(
                         color: scheme.primary.withValues(alpha: dark ? 0.20 : 0.12),
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: MewRadius.rPill,
                       ),
                       child: Text(
                         '${(d.fontScale * 100).round()}%',
@@ -326,7 +338,7 @@ class DisplaySettingsPage extends StatelessWidget {
                 trailing: DropdownButton<ChatFont>(
                   value: d.chatFont,
                   underline: const SizedBox.shrink(),
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: MewRadius.rMd,
                   items: [
                     DropdownMenuItem(value: ChatFont.system, child: Text(t('系统', 'System'))),
                     DropdownMenuItem(value: ChatFont.serif, child: Text(t('衬线', 'Serif'))),
@@ -356,7 +368,7 @@ class DisplaySettingsPage extends StatelessWidget {
             ],
           ),
           SettingsGroup(
-            index: 3,
+            index: 4,
             title: t('消息', 'Messages'),
             children: [
               sw(
@@ -398,7 +410,7 @@ class DisplaySettingsPage extends StatelessWidget {
             ],
           ),
           SettingsGroup(
-            index: 4,
+            index: 5,
             title: t('输入', 'Input'),
             children: [
               sw(
@@ -453,10 +465,10 @@ class _LiveChatPreviewCard extends StatelessWidget {
       color: scheme.onSurface,
     );
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: scheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: MewRadius.rLg,
         border: Border.all(color: scheme.outlineVariant),
       ),
       child: Column(
@@ -477,7 +489,7 @@ class _LiveChatPreviewCard extends StatelessWidget {
           Align(
             alignment: Alignment.centerRight,
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topLeft,
@@ -485,10 +497,10 @@ class _LiveChatPreviewCard extends StatelessWidget {
                   colors: [scheme.primary, Color.lerp(scheme.primary, mew.accentGlow, 0.35)!],
                 ),
                 borderRadius: const BorderRadius.only(
-                  topLeft: Radius.circular(16),
-                  topRight: Radius.circular(16),
-                  bottomLeft: Radius.circular(16),
-                  bottomRight: Radius.circular(5),
+                  topLeft: Radius.circular(22),
+                  topRight: Radius.circular(22),
+                  bottomLeft: Radius.circular(22),
+                  bottomRight: Radius.circular(7),
                 ),
               ),
               child: Text(
@@ -501,12 +513,12 @@ class _LiveChatPreviewCard extends StatelessWidget {
           AnimatedContainer(
             duration: reduce ? Duration.zero : const Duration(milliseconds: 220),
             padding: EdgeInsets.symmetric(
-              horizontal: display.bubbleAssistant ? 12 : 4,
-              vertical: display.bubbleAssistant ? 9 : 4,
+              horizontal: display.bubbleAssistant ? 14 : 4,
+              vertical: display.bubbleAssistant ? 10 : 4,
             ),
             decoration: BoxDecoration(
               color: display.bubbleAssistant ? scheme.surfaceContainerLowest : Colors.transparent,
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: MewRadius.rMd,
               border: display.bubbleAssistant ? Border.all(color: scheme.outlineVariant) : null,
             ),
             child: Column(
@@ -563,6 +575,7 @@ class SearchSettingsPage extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: Text(t('联网搜索', 'Web search'))),
       floatingActionButton: FloatingActionButton.extended(
+        shape: const StadiumBorder(),
         icon: const Icon(Icons.add_rounded),
         label: Text(t('添加', 'Add')),
         onPressed: () async {
@@ -653,8 +666,8 @@ class _SearchTile extends StatelessWidget {
           Expanded(child: Text(cfg.label, maxLines: 1, overflow: TextOverflow.ellipsis)),
           if (selected)
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-              decoration: BoxDecoration(color: scheme.primaryContainer, borderRadius: BorderRadius.circular(8)),
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2.5),
+              decoration: BoxDecoration(color: scheme.primaryContainer, borderRadius: MewRadius.rPill),
               child: Text(
                 t('当前', 'Active'),
                 style: Theme.of(context).textTheme.labelSmall
@@ -714,10 +727,10 @@ class TtsSettingsPage extends StatelessWidget {
     void set(TtsSettings v) => store.update((x) => x.copyWith(tts: v));
 
     Widget badge(String value) => Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 3.5),
       decoration: BoxDecoration(
         color: scheme.primary.withValues(alpha: dark ? 0.20 : 0.12),
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: MewRadius.rPill,
       ),
       child: Text(
         value,
@@ -922,6 +935,7 @@ class ProxyManagerPage extends StatelessWidget {
       ),
       floatingActionButton: settings.proxies.isEmpty
           ? FloatingActionButton.extended(
+              shape: const StadiumBorder(),
               onPressed: () async {
                 final proxy = await _showProxyEditor(context);
                 if (proxy != null) store.upsertProxy(proxy);
@@ -992,8 +1006,8 @@ class _ProxyListTile extends StatelessWidget {
           Expanded(child: Text(proxy.displayName, maxLines: 1, overflow: TextOverflow.ellipsis)),
           if (isDefault)
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(color: scheme.primaryContainer, borderRadius: BorderRadius.circular(10)),
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+              decoration: BoxDecoration(color: scheme.primaryContainer, borderRadius: MewRadius.rPill),
               child: Text(
                 t('默认', 'Default'),
                 style: Theme.of(context).textTheme.labelSmall

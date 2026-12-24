@@ -263,6 +263,21 @@ class SettingsStore extends ChangeNotifier {
     return s.copyWith(lorebooks: list);
   });
 
+  void upsertPromptTemplate(PromptTemplate template) => update((s) {
+    final list = [...s.customPromptTemplates];
+    final saved = template.copyWith(isBuiltIn: false);
+    final index = list.indexWhere((e) => e.id == saved.id);
+    if (index >= 0) {
+      list[index] = saved;
+    } else {
+      list.insert(0, saved);
+    }
+    return s.copyWith(customPromptTemplates: list);
+  });
+
+  void removePromptTemplate(String id) =>
+      update((s) => s.copyWith(customPromptTemplates: s.customPromptTemplates.where((e) => e.id != id).toList()));
+
   @override
   void dispose() {
     flush();

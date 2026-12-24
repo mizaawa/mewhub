@@ -35,7 +35,7 @@ class _UserProfileHeaderState extends State<UserProfileHeader> {
         child: Material(
           color: mew.cardSurface,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: MewRadius.rMd,
             side: BorderSide(color: mew.cardBorder.withValues(alpha: dark ? 0.88 : 0.85), width: 0.85),
           ),
           clipBehavior: Clip.antiAlias,
@@ -46,7 +46,7 @@ class _UserProfileHeaderState extends State<UserProfileHeader> {
               if (_pressed != v) setState(() => _pressed = v);
             },
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(10, 10, 12, 10),
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
               child: Row(
                 children: [
                   Container(
@@ -86,11 +86,11 @@ class _UserProfileHeaderState extends State<UserProfileHeader> {
                   ),
                   const SizedBox(width: 8),
                   Container(
-                    width: 30,
-                    height: 30,
+                    width: 32,
+                    height: 32,
                     decoration: BoxDecoration(
                       color: mew.accentSoft.withValues(alpha: dark ? 0.85 : 0.95),
-                      borderRadius: BorderRadius.circular(10),
+                      shape: BoxShape.circle,
                       border: Border.all(color: mew.cardBorder.withValues(alpha: 0.72), width: 0.75),
                     ),
                     child: Center(

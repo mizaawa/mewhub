@@ -1,6 +1,10 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mewhub/ai/provider_config.dart';
+import 'package:mewhub/app.dart';
 import 'package:mewhub/data/settings.dart';
 import 'package:mewhub/state/settings_store.dart';
 import 'package:mewhub/ui/chat/composer.dart';
@@ -361,5 +365,158 @@ void main() {
     await tester.pumpAndSettle();
     expect(store.value.onboarded, isTrue);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('MewUnfocusNavigatorObserver unfocuses TextFields on route push, pop, and replace', (tester) async {
+    final firstFocus = FocusNode();
+    final secondFocus = FocusNode();
+    addTearDown(firstFocus.dispose);
+    addTearDown(secondFocus.dispose);
+
+    late NavigatorState nav;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: MewTheme.light(0),
+        navigatorObservers: [MewUnfocusNavigatorObserver()],
+        home: Scaffold(
+          body: Builder(
+            builder: (context) {
+              nav = Navigator.of(context);
+              return TextField(key: const ValueKey('first-field'), focusNode: firstFocus);
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(firstFocus.hasFocus, isFalse);
+
+    // Explicitly tap the first TextField to acquire focus.
+    await tester.tap(find.byKey(const ValueKey('first-field')));
+    await tester.pump();
+    expect(firstFocus.hasFocus, isTrue);
+
+    // Pushing a new route must release focus immediately.
+    unawaited(
+      nav.push(
+        MaterialPageRoute<void>(
+          builder: (_) => Scaffold(
+            body: TextField(key: const ValueKey('second-field'), focusNode: secondFocus),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(firstFocus.hasFocus, isFalse);
+    expect(secondFocus.hasFocus, isFalse);
+
+    // Explicitly focus the second route's field, then pop back.
+    await tester.tap(find.byKey(const ValueKey('second-field')));
+    await tester.pump();
+    expect(secondFocus.hasFocus, isTrue);
+
+    nav.pop();
+    await tester.pumpAndSettle();
+    expect(secondFocus.hasFocus, isFalse);
+    expect(firstFocus.hasFocus, isFalse);
+
+    // Focus again and push a modal dialog, then dismiss: focus must not pop back up.
+    await tester.tap(find.byKey(const ValueKey('first-field')));
+    await tester.pump();
+    expect(firstFocus.hasFocus, isTrue);
+
+    unawaited(
+      showDialog<void>(
+        context: nav.context,
+        builder: (ctx) => AlertDialog(
+          content: const Text('Modal'),
+          actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(firstFocus.hasFocus, isFalse);
+
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    expect(firstFocus.hasFocus, isFalse);
+
+    // Focus again and replace route: focus must clear cleanly.
+    await tester.tap(find.byKey(const ValueKey('first-field')));
+    await tester.pump();
+    expect(firstFocus.hasFocus, isTrue);
+
+    unawaited(nav.pushReplacement(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('Replaced')))));
+    await tester.pumpAndSettle();
+    expect(firstFocus.hasFocus, isFalse);
+    expect(find.text('Replaced'), findsOneWidget);
+  });
+
+  testWidgets('promptText does not autofocus and owned widget files contain zero autofocus: true', (tester) async {
+    late BuildContext ctx;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: MewTheme.light(0),
+        home: Scaffold(
+          body: Builder(
+            builder: (c) {
+              ctx = c;
+              return const SizedBox.expand();
+            },
+          ),
+        ),
+      ),
+    );
+
+    final resultFuture = promptText(ctx, 'Rename', initial: 'Hello');
+    await tester.pumpAndSettle();
+
+    final field = tester.widget<TextField>(find.byType(TextField));
+    expect(field.autofocus, isFalse);
+    expect(FocusManager.instance.primaryFocus is EditableTextState, isFalse);
+    final editable = tester.state<EditableTextState>(find.byType(EditableText));
+    expect(editable.widget.focusNode.hasFocus, isFalse);
+
+    await tester.tap(find.byType(TextButton));
+    await tester.pumpAndSettle();
+    expect(await resultFuture, isNull);
+
+    // Guard against regressions in common.dart and onboarding.dart.
+    final commonSource = File('lib/ui/widgets/common.dart').readAsStringSync();
+    final onboardingSource = File('lib/ui/onboarding.dart').readAsStringSync();
+    expect(commonSource.contains('autofocus: true'), isFalse);
+    expect(onboardingSource.contains('autofocus: true'), isFalse);
+  });
+
+  testWidgets('MewIconButton, IconBadge, MewCard, and SettingsGroup use large-R / circular defaults', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: MewTheme.light(0),
+        home: Scaffold(
+          body: ListView(
+            children: [
+              MewIconButton(icon: Icons.star_rounded, onTap: () {}),
+              const IconBadge(Icons.palette_outlined),
+              const MewCard(child: Text('Card body')),
+              const SettingsGroup(children: [ListTile(title: Text('Row'))]),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.widget<MewIconButton>(find.byType(MewIconButton)).radius, MewRadius.pill);
+    expect(tester.widget<IconBadge>(find.byType(IconBadge)).radius, MewRadius.pill);
+
+    final cardContainer = tester.widget<Container>(
+      find.descendant(of: find.byType(MewCard), matching: find.byType(Container)).first,
+    );
+    expect((cardContainer.decoration! as BoxDecoration).borderRadius, MewRadius.rMd);
+
+    final settingsCard = tester.widget<Card>(
+      find.descendant(of: find.byType(SettingsGroup), matching: find.byType(Card)),
+    );
+    expect((settingsCard.shape! as RoundedRectangleBorder).borderRadius, MewRadius.rLg);
   });
 }

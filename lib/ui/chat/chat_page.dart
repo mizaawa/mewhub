@@ -19,6 +19,7 @@ import '../../data/conversation.dart';
 import '../../state/app_state.dart';
 import '../../state/settings_store.dart';
 import '../../state/tts.dart';
+import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/motion.dart';
 import 'chat_drawer.dart';
@@ -45,11 +46,13 @@ class ChatPage extends StatefulWidget {
   State<ChatPage> createState() => _ChatPageState();
 }
 
-class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin {
+class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   final _scaffold = GlobalKey<ScaffoldState>();
   final _composer = GlobalKey<ComposerState>();
   final _searchFocus = FocusNode();
   bool _mapOpen = false;
+  bool _focusReading = false;
+  bool _wasBackgrounded = false;
   final _scroll = ScrollController(keepScrollOffset: false);
   final _list = ListController();
   final _messageKeys = <String, GlobalKey>{};
@@ -71,11 +74,15 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
   /// last message still settles right above the input.
   final _dock = ValueNotifier<double>(0);
 
-  double get _readingInset => MediaQuery.paddingOf(context).top + kToolbarHeight + 24;
+  double get _readingInset =>
+      _focusReading ? MediaQuery.paddingOf(context).top + 16 : MediaQuery.paddingOf(context).top + kToolbarHeight + 24;
   bool get _atBottom => _scroll.hasClients && _scroll.position.extentAfter <= 2;
 
   /// The measured dock, or a close estimate for the very first frame.
-  double _dockInset(double measured) => measured > 0 ? measured : 120 + MediaQuery.paddingOf(context).bottom;
+  double _dockInset(double measured) {
+    if (_focusReading) return MediaQuery.paddingOf(context).bottom + 16;
+    return measured > 0 ? measured : 120 + MediaQuery.paddingOf(context).bottom;
+  }
 
   /// Space after the last message: the dock plus the old breathing room.
   double get _listEndPadding => _dockInset(_dock.value) + 12;
@@ -84,15 +91,37 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
     if ((height - _dock.value).abs() > 0.5) _dock.value = height;
   }
 
+  void _dismissFocus() {
+    _searchFocus.unfocus();
+    _composer.currentState?.unfocus();
+    FocusManager.instance.primaryFocus?.unfocus();
+  }
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _motion = createTicker(_tick);
     _scroll.addListener(_onScroll);
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive || state == AppLifecycleState.hidden) {
+      _wasBackgrounded = true;
+      _dismissFocus();
+    } else if (state == AppLifecycleState.resumed && _wasBackgrounded) {
+      _wasBackgrounded = false;
+      _dismissFocus();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _dismissFocus();
+      });
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _bound?.removeListener(_onChat);
     _navigationTimer?.cancel();
     _motion.dispose();
@@ -266,10 +295,9 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
 
   void _setMap(bool open, {bool search = false}) {
     if (open && _bound!.conversation.nodes.isEmpty) return;
-    FocusScope.of(context).unfocus();
+    _dismissFocus();
     _hideNavigation();
     setState(() => _mapOpen = open);
-    if (search) _searchFocus.requestFocus();
   }
 
   void _jumpFromMap(int index) {
@@ -286,11 +314,13 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
     _startMotion();
   }
 
-  void _bind(ChatController c) {
+  void _bind(ChatController c, {bool skipAutoBottom = false}) {
     if (identical(_bound, c)) return;
+    _dismissFocus();
     _bound?.removeListener(_onChat);
     _bound = c;
     _mapOpen = false;
+    _focusReading = false;
     _messageKeys.clear();
     c.addListener(_onChat);
     _stopMotion();
@@ -299,14 +329,32 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
     _readingHistory = false;
     _recentScroll = false;
     _userScrolling = false;
-    _stickToBottom = true;
-    _scrollToBottom(animate: false);
+    _stickToBottom = !skipAutoBottom;
+    if (!skipAutoBottom) _scrollToBottom(animate: false);
+  }
+
+  void _scheduleJumpToBookmarkedMessage(ChatController c, ({String? nodeId, String? messageId}) target) {
+    final nodes = c.conversation.nodes;
+    var idx = -1;
+    if (target.nodeId != null && target.nodeId!.isNotEmpty) {
+      idx = nodes.indexWhere((n) => n.id == target.nodeId);
+    }
+    if (idx < 0 && target.messageId != null && target.messageId!.isNotEmpty) {
+      idx = c.conversation.indexOfMessage(target.messageId!);
+    }
+    if (idx < 0) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !identical(_bound, c)) return;
+      if (_mapOpen) setState(() => _mapOpen = false);
+      _jumpToMessage(idx);
+    });
   }
 
   void _onChat() {
     final c = _bound;
     if (c == null || !mounted) return;
     if (_mapOpen && c.conversation.isEmpty) _setMap(false);
+    if (_focusReading && c.conversation.isEmpty) setState(() => _focusReading = false);
     if (c.lastError != null && !c.generating && c.conversation.nodes.isEmpty) {
       toast(context, c.lastError!, error: true);
       c.lastError = null;
@@ -346,6 +394,7 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
   }
 
   Future<void> _onAction(ChatController c, int index, MessageAction a) async {
+    _dismissFocus();
     final app = context.read<AppState>();
     final store = context.read<SettingsStore>();
     final node = c.conversation.nodes[index];
@@ -353,6 +402,8 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
     switch (a) {
       case MessageAction.copy:
         await copyText(context, m.text);
+      case MessageAction.copyPlainText:
+        await copyText(context, markdownToPlainText(m.text));
       case MessageAction.edit:
         await _edit(c, index);
       case MessageAction.regenerate:
@@ -371,21 +422,24 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
         )) {
           await c.deleteBranch(index);
         }
+      case MessageAction.branchFromHere:
       case MessageAction.fork:
-        app.openForked(c.conversation.fork(index));
-        if (mounted) toast(context, t('已创建分叉对话', 'Forked into a new chat'));
+        final branched = await app.branchConversationFromMessage(c.conversation.id, node.id);
+        if (branched != null && mounted) toast(context, MewL10n.branchedFromMessage);
       case MessageAction.translate:
         await _translate(c, index);
       case MessageAction.speak:
         await context.read<TtsService>().toggle(m.id, m.text, store.value.tts);
       case MessageAction.favorite:
-        await app.toggleFavorite(c.conversation, m);
+        final bookmarked = await app.toggleMessageBookmark(c.conversation, m, nodeId: node.id);
+        if (mounted) toast(context, bookmarked ? MewL10n.bookmarkedToast : MewL10n.unbookmarkedToast);
       case MessageAction.share:
         await SharePlus.instance.share(ShareParams(text: m.text));
     }
   }
 
   Future<void> _edit(ChatController c, int index) async {
+    _dismissFocus();
     final m = c.conversation.nodes[index].current;
     final result = await showModalBottomSheet<(String, bool)>(
       context: context,
@@ -393,6 +447,7 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
       useSafeArea: true,
       builder: (ctx) => _EditSheet(initial: m.text, isUser: m.role == Role.user),
     );
+    _dismissFocus();
     if (result == null) return;
     final (text, resend) = result;
     final parts = [...m.parts.where((p) => p is! TextPart), if (text.trim().isNotEmpty) TextPart(text)];
@@ -423,6 +478,7 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
   }
 
   Future<void> _compress(ChatController c) async {
+    _dismissFocus();
     if (c.generating || c.conversation.nodes.length < 2) return;
     final ok = await confirm(
       context,
@@ -461,7 +517,9 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
     final app = context.watch<AppState>();
     final store = context.watch<SettingsStore>();
     final c = app.chat;
-    _bind(c);
+    final pendingJump = app.consumePendingMessageJump(c.conversation.id);
+    _bind(c, skipAutoBottom: pendingJump != null);
+    if (pendingJump != null) _scheduleJumpToBookmarkedMessage(c, pendingJump);
     final s = store.value;
     final wide = MediaQuery.sizeOf(context).width >= 900;
     return ListenableBuilder(
@@ -492,77 +550,75 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
                 key: ValueKey('reading-${conv.id}'),
                 open: _mapOpen,
                 onChanged: _setMap,
-                chat: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    ShaderMask(
-                      key: const ValueKey('chat-top-fade'),
-                      blendMode: BlendMode.dstIn,
-                      shaderCallback: (bounds) => const LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        // Let the conversation show faintly behind the title,
-                        // then ease back to full contrast below the controls.
-                        colors: [Colors.transparent, Color(0x1C000000), Color(0x46000000), Colors.black],
-                        stops: [0, .6, .78, 1],
-                      ).createShader(Rect.fromLTWH(0, 0, bounds.width, math.min(_readingInset, bounds.height))),
-                      child: _messages(context, c, conv),
-                    ),
-                    // Floating controls keep clear of the dock as it grows.
-                    ValueListenableBuilder<double>(
-                      valueListenable: _dock,
-                      builder: (context, measured, _) {
-                        final dock = _dockInset(measured);
-                        return Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            if (_readingHistory && c.generating)
-                              Positioned(
-                                bottom: dock + 16,
-                                left: 0,
-                                right: 72,
-                                child: Center(
-                                  child: StreamingBelow(
-                                    key: const ValueKey('streaming-below'),
-                                    onTap: () => _scrollToBottom(),
+                chat: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onTap: _dismissFocus,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      ShaderMask(
+                        key: const ValueKey('chat-top-fade'),
+                        blendMode: BlendMode.dstIn,
+                        shaderCallback: (bounds) => const LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          // Let the conversation show faintly behind the title,
+                          // then ease back to full contrast below the controls.
+                          colors: [Colors.transparent, Color(0x1C000000), Color(0x46000000), Colors.black],
+                          stops: [0, .6, .78, 1],
+                        ).createShader(Rect.fromLTWH(0, 0, bounds.width, math.min(_readingInset, bounds.height))),
+                        child: _messages(context, c, conv),
+                      ),
+                      // Floating controls keep clear of the dock as it grows.
+                      ValueListenableBuilder<double>(
+                        valueListenable: _dock,
+                        builder: (context, measured, _) {
+                          final dock = _dockInset(measured);
+                          return Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              if (_readingHistory && c.generating)
+                                Positioned(
+                                  bottom: dock + 16,
+                                  left: 0,
+                                  right: 72,
+                                  child: Center(
+                                    child: StreamingBelow(
+                                      key: const ValueKey('streaming-below'),
+                                      onTap: () => _scrollToBottom(),
+                                    ),
                                   ),
                                 ),
-                              ),
-                            Positioned(
-                              right: 4 + MediaQuery.paddingOf(context).right,
-                              top: _readingInset,
-                              bottom: dock + 12,
-                              child: Center(
-                                child: FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  child: ListenableBuilder(
-                                    listenable: _scroll,
-                                    builder: (context, _) => ChatNavigation(
-                                      visible: _showJump,
-                                      onTop: () => _jumpToMessage(0),
-                                      onPrevious: _adjacentMessage(next: false) == null
-                                          ? null
-                                          : () {
-                                              final index = _adjacentMessage(next: false);
-                                              if (index != null) _jumpToMessage(index);
-                                            },
-                                      onNext: _adjacentMessage(next: true) == null
-                                          ? null
-                                          : () {
-                                              final index = _adjacentMessage(next: true);
-                                              if (index != null) _jumpToMessage(index);
-                                            },
-                                      onBottom: () => _scrollToBottom(),
+                              Positioned(
+                                right: 4 + MediaQuery.paddingOf(context).right,
+                                top: _readingInset,
+                                bottom: dock + 12,
+                                child: Center(
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: ListenableBuilder(
+                                      listenable: _scroll,
+                                      builder: (context, _) {
+                                        final prev = _showJump ? _adjacentMessage(next: false) : null;
+                                        final next = _showJump ? _adjacentMessage(next: true) : null;
+                                        return ChatNavigation(
+                                          visible: _showJump,
+                                          onTop: () => _jumpToMessage(0),
+                                          onPrevious: prev == null ? null : () => _jumpToMessage(prev),
+                                          onNext: next == null ? null : () => _jumpToMessage(next),
+                                          onBottom: () => _scrollToBottom(),
+                                        );
+                                      },
                                     ),
                                   ),
                                 ),
                               ),
-                            ),
-                          ],
-                        );
-                      },
-                    ),
-                  ],
+                            ],
+                          );
+                        },
+                      ),
+                    ],
+                  ),
                 ),
                 map: conv.isEmpty
                     ? null
@@ -588,77 +644,92 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
                       ),
               ),
             ),
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: _DockMeasure(
-                onHeight: _onDockHeight,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _Suggestions(
-                      items: c.generating ? const [] : conv.suggestions,
-                      onTap: (v) {
-                        if (_mapOpen) _setMap(false);
-                        unawaited(c.send([TextPart(v)]));
-                      },
-                    ),
-                    Composer(
-                      key: _composer,
-                      settings: s,
-                      generating: c.generating,
-                      onSend: (parts) async {
-                        if (_mapOpen) _setMap(false);
-                        _stickToBottom = true;
-                        _scrollToBottom();
-                        await c.send(parts);
-                        if (!mounted) return;
-                        if (c.lastError != null && conv.nodes.isEmpty) toast(this.context, c.lastError!, error: true);
-                        unawaited(app.refreshList());
-                      },
-                      onStop: c.stop,
-                      modelLabel: model?.displayName ?? t('选择模型', 'Pick model'),
-                      providerLabel: resolved?.provider.name ?? '',
-                      onPickModel: () => _pickModel(c),
-                      searchEnabled: a.enableWebSearch,
-                      onToggleSearch: () {
-                        final current = c.assistant;
-                        final on = !current.enableWebSearch;
-                        final issue = on ? c.webSearchIssue : null;
-                        if (issue != null) {
-                          toast(context, issue, error: true);
-                          return;
-                        }
-                        store.upsertAssistant(current.copyWith(enableWebSearch: on));
-                        toast(context, on ? t('联网搜索已开启', 'Web search on') : t('联网搜索已关闭', 'Web search off'));
-                      },
-                      reasoning: c.reasoning,
-                      onReasoning: (l) => store.update(
-                        (s) => s.copyWith(
-                          lastReasoning: l,
-                          assistants: [for (final x in s.assistants) x.id == a.id ? x.copyWith(reasoning: l) : x],
-                        ),
-                      ),
-                      supportsReasoning: model?.reasoning ?? false,
-                      supportsVision: model?.vision ?? true,
-                      onCompress: () => _compress(c),
-                      mcpLabel: mcpOverview.compact,
-                      mcpDot: mcpOverview.dot(Theme.of(context).colorScheme),
-                      mcpActive: mcpOverview.active > 0,
-                      onOpenMcp: () => showMcpQuickSheet(context, c),
-                      extensionsLabel: extensions.compact,
-                      extensionsActive: extensions.activeCount,
-                      onOpenExtensions: () => showExtensionsQuickSheet(
-                        context,
-                        c,
-                        onQuickMessage: (v) => _composer.currentState?.setText(v),
-                      ),
-                    ),
-                  ],
+            if (_focusReading)
+              Positioned(
+                top: MediaQuery.paddingOf(context).top + 10,
+                right: 14 + MediaQuery.paddingOf(context).right,
+                child: _FocusExitPill(
+                  onTap: () {
+                    _dismissFocus();
+                    _hideNavigation();
+                    setState(() => _focusReading = false);
+                  },
                 ),
               ),
-            ),
+            if (!_focusReading)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: _DockMeasure(
+                  onHeight: _onDockHeight,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _Suggestions(
+                        items: c.generating ? const [] : conv.suggestions,
+                        onTap: (v) {
+                          _dismissFocus();
+                          if (_mapOpen) _setMap(false);
+                          unawaited(c.send([TextPart(v)]));
+                        },
+                      ),
+                      Composer(
+                        key: _composer,
+                        settings: s,
+                        generating: c.generating,
+                        onSend: (parts) async {
+                          if (_mapOpen) _setMap(false);
+                          _stickToBottom = true;
+                          _scrollToBottom();
+                          await c.send(parts);
+                          if (!mounted) return;
+                          if (c.lastError != null && conv.nodes.isEmpty) toast(this.context, c.lastError!, error: true);
+                          unawaited(app.refreshList());
+                        },
+                        onStop: c.stop,
+                        modelLabel: model?.displayName ?? t('选择模型', 'Pick model'),
+                        providerLabel: resolved?.provider.name ?? '',
+                        onPickModel: () => _pickModel(c),
+                        searchEnabled: a.enableWebSearch,
+                        onToggleSearch: () {
+                          _dismissFocus();
+                          final current = c.assistant;
+                          final on = !current.enableWebSearch;
+                          final issue = on ? c.webSearchIssue : null;
+                          if (issue != null) {
+                            toast(context, issue, error: true);
+                            return;
+                          }
+                          store.upsertAssistant(current.copyWith(enableWebSearch: on));
+                          toast(context, on ? t('联网搜索已开启', 'Web search on') : t('联网搜索已关闭', 'Web search off'));
+                        },
+                        reasoning: c.reasoning,
+                        onReasoning: (l) => store.update(
+                          (s) => s.copyWith(
+                            lastReasoning: l,
+                            assistants: [for (final x in s.assistants) x.id == a.id ? x.copyWith(reasoning: l) : x],
+                          ),
+                        ),
+                        supportsReasoning: model?.reasoning ?? false,
+                        supportsVision: model?.vision ?? true,
+                        onCompress: () => _compress(c),
+                        mcpLabel: mcpOverview.compact,
+                        mcpDot: mcpOverview.dot(Theme.of(context).colorScheme),
+                        mcpActive: mcpOverview.active > 0,
+                        onOpenMcp: () => showMcpQuickSheet(context, c),
+                        extensionsLabel: extensions.compact,
+                        extensionsActive: extensions.activeCount,
+                        onOpenExtensions: () => showExtensionsQuickSheet(
+                          context,
+                          c,
+                          onQuickMessage: (v) => _composer.currentState?.setText(v),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
           ],
         );
         final scaffold = Scaffold(
@@ -666,15 +737,23 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
           backgroundColor: Colors.transparent,
           extendBodyBehindAppBar: true,
           drawer: wide ? null : const ChatDrawer(),
+          onDrawerChanged: (_) => _dismissFocus(),
           drawerEdgeDragWidth: 18,
-          drawerEnableOpenDragGesture: !_mapOpen,
-          appBar: _appBar(context, c, wide, inMap: _mapOpen),
+          drawerEnableOpenDragGesture: !_mapOpen && !_focusReading,
+          appBar: _focusReading ? null : _appBar(context, c, wide, inMap: _mapOpen),
           body: body,
         );
         final page = PopScope(
-          canPop: !_mapOpen,
+          canPop: !_mapOpen && !_focusReading,
           onPopInvokedWithResult: (didPop, _) {
-            if (!didPop && _mapOpen) _setMap(false);
+            if (didPop) return;
+            if (_focusReading) {
+              _dismissFocus();
+              _hideNavigation();
+              setState(() => _focusReading = false);
+            } else if (_mapOpen) {
+              _setMap(false);
+            }
           },
           child: AmbientBackground(child: scaffold),
         );
@@ -691,8 +770,10 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
   }
 
   Future<void> _pickModel(ChatController c) async {
+    _dismissFocus();
     final store = context.read<SettingsStore>();
     final id = await pickModel(context, selected: c.resolvedModel?.model.id);
+    _dismissFocus();
     if (id == null || id.isEmpty || !mounted || _bound != c) return;
     await c.setModel(id);
     store.update((s) => s.copyWith(lastChatModelId: id));
@@ -707,24 +788,45 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
       model: model?.model.displayName,
       provider: model?.provider.name,
       inMap: inMap,
+      focusReading: _focusReading,
       hasMessages: !conv.isEmpty,
-      onDrawer: wide ? null : () => _scaffold.currentState?.openDrawer(),
+      onDrawer: wide
+          ? null
+          : () {
+              _dismissFocus();
+              _scaffold.currentState?.openDrawer();
+            },
       onCloseMap: () => _setMap(false),
       onModel: () => _pickModel(c),
       onRename: () async {
+        _dismissFocus();
         final v = await promptText(context, t('重命名对话', 'Rename chat'), initial: conv.title);
+        _dismissFocus();
         if (v != null) await c.setTitle(v.trim());
         if (context.mounted) unawaited(context.read<AppState>().refreshList());
       },
-      onNew: () => context.read<AppState>().newChat(),
+      onNew: () {
+        _dismissFocus();
+        context.read<AppState>().newChat();
+      },
       onMenu: (v) => _menuAction(c, v),
     );
   }
 
   Future<void> _menuAction(ChatController c, String v) async {
+    _dismissFocus();
     final app = context.read<AppState>();
     final conv = c.conversation;
     switch (v) {
+      case 'style':
+        await showResponseStyleSheet(context, c);
+      case 'focus':
+        if (conv.nodes.isEmpty) return;
+        _hideNavigation();
+        setState(() {
+          _mapOpen = false;
+          _focusReading = !_focusReading;
+        });
       case 'prompt':
         final p = await promptText(
           context,
@@ -733,6 +835,7 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
           hint: t('留空则使用助手设置', 'Empty = use assistant prompt'),
           maxLines: 8,
         );
+        _dismissFocus();
         if (p != null) await c.setCustomSystemPrompt(p);
       case 'map':
         _setMap(!_mapOpen);
@@ -765,7 +868,12 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
           padding: EdgeInsets.only(top: _readingInset, bottom: _dockInset(measured)),
           child: child,
         ),
-        child: _Welcome(onPick: (v) => _composer.currentState?.setText(v)),
+        child: _Welcome(
+          onPick: (v) {
+            _dismissFocus();
+            _composer.currentState?.setText(v);
+          },
+        ),
       );
     }
     final nodes = conv.nodes;
@@ -784,39 +892,39 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
           controller: _scroll,
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           slivers: [
-            SliverPadding(
-              padding: EdgeInsets.only(top: _readingInset),
-              sliver: SuperSliverList(
-                listController: _list,
-                delegate: SliverChildBuilderDelegate(
-                  childCount: nodes.length,
-                  findChildIndexCallback: (key) => key is ValueKey<String> ? indices[key.value] : null,
-                  (context, i) {
-                    final node = nodes[i];
-                    final isLast = i == nodes.length - 1;
-                    final streaming = isLast && c.generating && node.role == Role.assistant;
-                    final bubble = MessageBubble(
-                      key: ValueKey(node.id),
-                      node: node,
-                      index: i,
-                      assistant: c.assistant,
-                      display: s.display,
-                      streaming: streaming,
-                      isLast: isLast,
-                      favorite: app.favoriteIds.contains(node.current.id),
-                      error: isLast ? c.lastError : null,
-                      onAction: (a) => _onAction(c, i, a),
-                      onApprove: (id, ok) => c.resolveApproval(id, ok),
-                    );
-                    final summary = node.current.parts.any((p) => p is TextPart && p.meta?['summary'] == true);
-                    final child = summary ? _SummaryDivider(child: bubble) : bubble;
-                    // Stable identity keeps expanded code/reasoning state while appending.
-                    return KeyedSubtree(
-                      key: ValueKey(node.id),
-                      child: SizedBox(key: _messageKeys.putIfAbsent(node.id, GlobalKey.new), child: child),
-                    );
-                  },
-                ),
+            // Top inset as its own sliver so toggling focus reading mode never
+            // invalidates a SliverPadding wrapper while offsets are read.
+            SliverToBoxAdapter(child: SizedBox(height: _readingInset)),
+            SuperSliverList(
+              listController: _list,
+              delegate: SliverChildBuilderDelegate(
+                childCount: nodes.length,
+                findChildIndexCallback: (key) => key is ValueKey<String> ? indices[key.value] : null,
+                (context, i) {
+                  final node = nodes[i];
+                  final isLast = i == nodes.length - 1;
+                  final streaming = isLast && c.generating && node.role == Role.assistant;
+                  final bubble = MessageBubble(
+                    key: ValueKey(node.id),
+                    node: node,
+                    index: i,
+                    assistant: c.assistant,
+                    display: s.display,
+                    streaming: streaming,
+                    isLast: isLast,
+                    favorite: app.favoriteIds.contains(node.current.id),
+                    error: isLast ? c.lastError : null,
+                    onAction: (a) => _onAction(c, i, a),
+                    onApprove: (id, ok) => c.resolveApproval(id, ok),
+                  );
+                  final summary = node.current.parts.any((p) => p is TextPart && p.meta?['summary'] == true);
+                  final child = summary ? _SummaryDivider(child: bubble) : bubble;
+                  // Stable identity keeps expanded code/reasoning state while appending.
+                  return KeyedSubtree(
+                    key: ValueKey(node.id),
+                    child: SizedBox(key: _messageKeys.putIfAbsent(node.id, GlobalKey.new), child: child),
+                  );
+                },
               ),
             ),
             // Room for the dock, which floats over the end of the list. It is a
@@ -827,6 +935,44 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
                 valueListenable: _dock,
                 builder: (context, measured, _) => SizedBox(height: _dockInset(measured) + 12),
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _FocusExitPill extends StatelessWidget {
+  const _FocusExitPill({required this.onTap});
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final mew = MewThemeColors.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    return Pressable(
+      onTap: onTap,
+      scale: 0.94,
+      child: Container(
+        key: const ValueKey('exit-focus-reading'),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(
+          color: mew.glassSurface.withValues(alpha: dark ? 0.9 : 0.94),
+          borderRadius: MewRadius.rPill,
+          border: Border.all(color: mew.cardBorder.withValues(alpha: 0.9), width: 0.85),
+          boxShadow: MewShadows.floating(context),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.fullscreen_exit_rounded, size: 17, color: scheme.primary),
+            const SizedBox(width: 6),
+            Text(
+              MewL10n.exitFocusMode,
+              style: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700, color: scheme.onSurface),
             ),
           ],
         ),
@@ -851,10 +997,10 @@ class _SummaryDivider extends StatelessWidget {
               Expanded(child: Divider(color: scheme.outlineVariant.withValues(alpha: 0.7))),
               Container(
                 margin: const EdgeInsets.symmetric(horizontal: 10),
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                 decoration: BoxDecoration(
                   color: scheme.surfaceContainerHigh.withValues(alpha: 0.7),
-                  borderRadius: BorderRadius.circular(999),
+                  borderRadius: MewRadius.rPill,
                   border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.65), width: 0.7),
                 ),
                 child: Row(
@@ -889,55 +1035,52 @@ class _Suggestions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final disableAnim = MediaQuery.disableAnimationsOf(context);
-    return AnimatedSize(
-      duration: disableAnim ? Duration.zero : const Duration(milliseconds: 260),
-      curve: Curves.easeOutCubic,
-      child: items.isEmpty
-          ? const SizedBox(width: double.infinity)
-          : SizedBox(
-              height: 42,
-              child: ListView.separated(
-                key: const ValueKey('chat-suggestions'),
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.fromLTRB(14, 4, 14, 6),
-                clipBehavior: Clip.none,
-                itemCount: items.length,
-                separatorBuilder: (context, i) => const SizedBox(width: 8),
-                itemBuilder: (context, i) => EntranceFx(
-                  index: i,
-                  dy: 8,
-                  child: Pressable(
-                    onTap: () => onTap(items[i]),
-                    child: Container(
-                      padding: const EdgeInsets.fromLTRB(10, 0, 12, 0),
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: scheme.surfaceContainerLowest,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: scheme.primary.withValues(alpha: 0.24), width: 0.85),
-                        boxShadow: [
-                          BoxShadow(
-                            color: scheme.shadow.withValues(alpha: 0.08),
-                            blurRadius: 10,
-                            offset: const Offset(0, 3),
-                          ),
-                        ],
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.subdirectory_arrow_right_rounded, size: 14, color: scheme.primary),
-                          const SizedBox(width: 5),
-                          Text(items[i], style: Theme.of(context).textTheme.labelLarge),
-                        ],
-                      ),
+    final child = items.isEmpty
+        ? const SizedBox(width: double.infinity)
+        : SizedBox(
+            height: 42,
+            child: ListView.separated(
+              key: const ValueKey('chat-suggestions'),
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.fromLTRB(14, 4, 14, 6),
+              clipBehavior: Clip.none,
+              itemCount: items.length,
+              separatorBuilder: (context, i) => const SizedBox(width: 8),
+              itemBuilder: (context, i) => EntranceFx(
+                index: i,
+                dy: 8,
+                child: Pressable(
+                  onTap: () => onTap(items[i]),
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(12, 0, 14, 0),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: scheme.surfaceContainerLowest,
+                      borderRadius: MewRadius.rPill,
+                      border: Border.all(color: scheme.primary.withValues(alpha: 0.24), width: 0.85),
+                      boxShadow: [
+                        BoxShadow(
+                          color: scheme.shadow.withValues(alpha: 0.08),
+                          blurRadius: 10,
+                          offset: const Offset(0, 3),
+                        ),
+                      ],
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.subdirectory_arrow_right_rounded, size: 14, color: scheme.primary),
+                        const SizedBox(width: 5),
+                        Text(items[i], style: Theme.of(context).textTheme.labelLarge),
+                      ],
                     ),
                   ),
                 ),
               ),
             ),
-    );
+          );
+    if (MewMotion.reduceMotion(context)) return child;
+    return AnimatedSize(duration: const Duration(milliseconds: 260), curve: Curves.easeOutCubic, child: child);
   }
 }
 
@@ -994,6 +1137,7 @@ class _Welcome extends StatelessWidget {
     ];
     return LayoutBuilder(
       builder: (context, box) => SingleChildScrollView(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         padding: const EdgeInsets.symmetric(horizontal: 24),
         child: ConstrainedBox(
           constraints: BoxConstraints(minHeight: box.maxHeight),
@@ -1053,10 +1197,10 @@ class _Welcome extends StatelessWidget {
                         child: Container(
                           width: double.infinity,
                           constraints: const BoxConstraints(maxWidth: 420),
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
                           decoration: BoxDecoration(
                             color: scheme.surfaceContainerLowest.withValues(alpha: dark ? 0.85 : 0.9),
-                            borderRadius: BorderRadius.circular(18),
+                            borderRadius: MewRadius.rMd,
                             border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.78), width: 0.85),
                             boxShadow: [
                               BoxShadow(
@@ -1069,11 +1213,11 @@ class _Welcome extends StatelessWidget {
                           child: Row(
                             children: [
                               Container(
-                                width: 32,
-                                height: 32,
+                                width: 34,
+                                height: 34,
                                 decoration: BoxDecoration(
                                   color: scheme.primary.withValues(alpha: 0.11),
-                                  borderRadius: BorderRadius.circular(10),
+                                  shape: BoxShape.circle,
                                 ),
                                 child: Icon(ideas[i].$1, size: 17, color: scheme.primary),
                               ),
@@ -1133,7 +1277,7 @@ class _EditSheetState extends State<_EditSheet> {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.viewInsetsOf(context).bottom),
+      padding: EdgeInsets.fromLTRB(18, 0, 18, 18 + MediaQuery.viewInsetsOf(context).bottom),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1142,9 +1286,9 @@ class _EditSheetState extends State<_EditSheet> {
           const SizedBox(height: 12),
           ConstrainedBox(
             constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.5),
-            child: TextField(controller: _c, autofocus: true, maxLines: null, minLines: 4),
+            child: TextField(controller: _c, autofocus: false, maxLines: null, minLines: 4),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           Row(
             children: [
               Expanded(

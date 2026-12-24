@@ -188,6 +188,7 @@ class _ConversationMapState extends State<ConversationMap> {
                       key: const ValueKey('map-search'),
                       controller: _input,
                       focusNode: widget.focus,
+                      autofocus: false,
                       textInputAction: TextInputAction.search,
                       onChanged: _search,
                       onSubmitted: (_) {
@@ -266,7 +267,7 @@ class _ConversationMapState extends State<ConversationMap> {
                           child: Material(
                             color: current ? mew.accentSoft : mew.cardSurface,
                             shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(17),
+                              borderRadius: MewRadius.rMd,
                               side: current
                                   ? BorderSide(color: colors.primary, width: 1.5)
                                   : BorderSide(color: mew.cardBorder.withValues(alpha: 0.78), width: 0.8),
@@ -276,7 +277,7 @@ class _ConversationMapState extends State<ConversationMap> {
                               key: ValueKey('map-round-${nodes[first].id}'),
                               onTap: () => widget.onJump(target),
                               child: Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
+                                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   mainAxisAlignment: MainAxisAlignment.center,
@@ -286,7 +287,7 @@ class _ConversationMapState extends State<ConversationMap> {
                                         if (favorite)
                                           Padding(
                                             padding: const EdgeInsets.only(right: 4),
-                                            child: Icon(Icons.favorite_rounded, size: 14, color: colors.primary),
+                                            child: Icon(Icons.bookmark_rounded, size: 14, color: colors.primary),
                                           ),
                                         Expanded(
                                           child: _snippet(

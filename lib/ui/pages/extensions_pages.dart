@@ -27,6 +27,7 @@ class McpPage extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('MCP')),
       floatingActionButton: FloatingActionButton.extended(
+        shape: const StadiumBorder(),
         icon: const Icon(Icons.add_rounded),
         label: Text(t('添加服务器', 'Add server')),
         onPressed: () => edit(context, McpServerConfig()),
@@ -524,6 +525,7 @@ class LorebookPage extends StatelessWidget {
         ],
       ),
       floatingActionButton: FloatingActionButton(
+        shape: const CircleBorder(),
         child: const Icon(Icons.add_rounded),
         onPressed: () async {
           final e = await _editEntry(context, LoreEntry(name: t('新条目', 'New entry')));
@@ -692,7 +694,11 @@ class QuickMessagesPage extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(title: Text(t('快捷短语', 'Quick messages'))),
-      floatingActionButton: FloatingActionButton(onPressed: () => edit(null), child: const Icon(Icons.add_rounded)),
+      floatingActionButton: FloatingActionButton(
+        shape: const CircleBorder(),
+        onPressed: () => edit(null),
+        child: const Icon(Icons.add_rounded),
+      ),
       body: list.isEmpty
           ? EmptyState(
               icon: Icons.short_text_rounded,
@@ -768,6 +774,7 @@ class _MemoryPageState extends State<MemoryPage> {
     return Scaffold(
       appBar: AppBar(title: Text(t('记忆', 'Memories'))),
       floatingActionButton: FloatingActionButton(
+        shape: const CircleBorder(),
         child: const Icon(Icons.add_rounded),
         onPressed: () async {
           final v = await promptText(context, t('新的全局记忆', 'New global memory'), maxLines: 4);

@@ -156,7 +156,7 @@ class _WebDavDialogState extends State<_WebDavDialog> {
       contentPadding: const EdgeInsets.fromLTRB(22, 8, 22, 12),
       title: Row(
         children: [
-          IconBadge(Icons.cloud_sync_rounded, color: scheme.primary, size: 36, iconSize: 19, radius: 11),
+          IconBadge(Icons.cloud_sync_rounded, color: scheme.primary, size: 36, iconSize: 19, radius: MewRadius.pill),
           const SizedBox(width: 12),
           Expanded(child: Text(t('WebDAV 服务器', 'WebDAV server'), maxLines: 1, overflow: TextOverflow.ellipsis)),
           const SizedBox(width: 8),
@@ -173,7 +173,7 @@ class _WebDavDialogState extends State<_WebDavDialog> {
               TextField(
                 key: const ValueKey('webdav-url'),
                 controller: _url,
-                autofocus: widget.initial.url.isEmpty,
+                autofocus: false,
                 keyboardType: TextInputType.url,
                 textInputAction: TextInputAction.next,
                 autocorrect: false,

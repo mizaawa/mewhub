@@ -189,13 +189,19 @@ void main() {
     offline.close();
   });
 
-  test('every built-in provider has tuned branding and custom providers get deterministic monograms', () {
+  test('every built-in provider has tuned HD full-bleed branding and custom providers get deterministic monograms', () {
     for (final provider in defaultProviders()) {
       final style = provider.brandStyle;
       expect(builtInProviderBrandStyles.containsKey(provider.id), isTrue, reason: provider.id);
-      if (style.surface == ProviderIconSurface.lightMonochromeBadge) {
-        expect(style.darkColorMatrix, hasLength(20), reason: '${provider.id} must adapt in dark mode');
-      }
+      expect(style.surface, ProviderIconSurface.fullBleedArt, reason: provider.id);
+      expect(style.paddingFraction, 0.0, reason: provider.id);
+      expect(style.assetScale, 1.0, reason: provider.id);
+      expect(style.darkColorMatrix, isNull, reason: '${provider.id} HD emblem should not invert in dark mode');
+    }
+    expect(builtInProviderBrandStyles['p-gemini']!.backdropTone, ProviderBackdropTone.light);
+    expect(builtInProviderBrandStyles['p-volc']!.backdropTone, ProviderBackdropTone.light);
+    for (final darkId in ['p-openai', 'p-openrouter', 'p-moonshot', 'p-xai']) {
+      expect(builtInProviderBrandStyles[darkId]!.backdropTone, ProviderBackdropTone.dark, reason: darkId);
     }
     expect(providerMonogram('My Gateway'), 'MG');
     expect(providerMonogram('OpenRouter'), 'OR');

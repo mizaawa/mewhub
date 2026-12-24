@@ -108,8 +108,8 @@ class _AssistantEditPageState extends State<AssistantEditPage> with SingleTicker
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
                             color: _a.avatar == e ? scheme.primaryContainer : scheme.surfaceContainerHigh,
-                            borderRadius: MewRadius.rSm,
-                            border: _a.avatar == e ? Border.all(color: scheme.primary, width: 1.4) : null,
+                            shape: BoxShape.circle,
+                            border: _a.avatar == e ? Border.all(color: scheme.primary, width: 1.5) : null,
                           ),
                           child: Text(e, style: const TextStyle(fontSize: 24)),
                         ),
@@ -267,6 +267,7 @@ class _AssistantEditPageState extends State<AssistantEditPage> with SingleTicker
                     children: [
                       for (final e in Placeholders.keys.entries)
                         ActionChip(
+                          shape: const StadiumBorder(),
                           label: Text('{{${e.key}}}', style: const TextStyle(fontSize: 12)),
                           tooltip: I18n.isZh ? e.value.$1 : e.value.$2,
                           onPressed: () {
@@ -731,11 +732,13 @@ class _AssistantEditPageState extends State<AssistantEditPage> with SingleTicker
                 spacing: 6,
                 children: [
                   FilterChip(
+                    shape: const StadiumBorder(),
                     label: Text(t('用户', 'User')),
                     selected: scopes.contains(RegexScope.user),
                     onSelected: (v) => set(() => v ? scopes.add(RegexScope.user) : scopes.remove(RegexScope.user)),
                   ),
                   FilterChip(
+                    shape: const StadiumBorder(),
                     label: Text(t('助手', 'Assistant')),
                     selected: scopes.contains(RegexScope.assistant),
                     onSelected: (v) =>
@@ -830,11 +833,8 @@ class _SliderTile extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(52, 2, 8, 2),
               child: Text(description!, style: tt.bodySmall?.copyWith(color: scheme.onSurfaceVariant, height: 1.45)),
             ),
-          AnimatedSize(
-            duration: MewMotion.duration(context, MewMotion.fast),
-            curve: MewMotion.decelerate,
-            alignment: Alignment.topCenter,
-            child: enabled
+          if (MewMotion.reduceMotion(context))
+            enabled
                 ? Slider(
                     value: value.clamp(min, max),
                     min: min,
@@ -842,8 +842,22 @@ class _SliderTile extends StatelessWidget {
                     divisions: ((max - min) * 20).round(),
                     onChanged: onChanged,
                   )
-                : const SizedBox(width: double.infinity, height: 6),
-          ),
+                : const SizedBox(width: double.infinity, height: 6)
+          else
+            AnimatedSize(
+              duration: MewMotion.fast,
+              curve: MewMotion.decelerate,
+              alignment: Alignment.topCenter,
+              child: enabled
+                  ? Slider(
+                      value: value.clamp(min, max),
+                      min: min,
+                      max: max,
+                      divisions: ((max - min) * 20).round(),
+                      onChanged: onChanged,
+                    )
+                  : const SizedBox(width: double.infinity, height: 6),
+            ),
         ],
       ),
     );

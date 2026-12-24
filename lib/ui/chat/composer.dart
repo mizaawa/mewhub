@@ -14,6 +14,7 @@ import '../widgets/common.dart';
 import '../widgets/image_viewer.dart';
 import '../widgets/motion.dart';
 import 'image_editor.dart';
+import 'prompt_templates_sheet.dart';
 
 /// Chat input area. Holds draft text + attachments and reports a send.
 class Composer extends StatefulWidget {
@@ -96,11 +97,18 @@ class ComposerState extends State<Composer> {
 
   void _onChanged() => setState(() {});
 
-  /// Prefills the composer (used by edit / quick messages / suggestions).
-  void setText(String s, {bool focus = true}) {
+  /// Dismisses composer input focus without disturbing draft content.
+  void unfocus() {
+    _focus.unfocus();
+    FocusManager.instance.primaryFocus?.unfocus();
+  }
+
+  /// Prefills the composer (used by edit / quick messages / suggestions / prompts).
+  /// Never requests IME focus programmatically; the keyboard opens only when
+  /// the user explicitly taps the text field.
+  void setText(String s, {bool focus = false}) {
     _text.text = s;
     _text.selection = TextSelection.collapsed(offset: s.length);
-    if (focus) _focus.requestFocus();
   }
 
   void addAttachments(List<Part> parts) => setState(() => _attachments.addAll(parts));
@@ -115,6 +123,8 @@ class ComposerState extends State<Composer> {
   }
 
   bool get _canSend => !_busy && (_text.text.trim().isNotEmpty || _attachments.isNotEmpty);
+
+  bool get _showSlashPrompts => !_toolsOpen && _text.text.startsWith('/') && !_text.text.contains('\n');
 
   Future<void> _send() async {
     if (widget.generating) {
@@ -143,6 +153,7 @@ class ComposerState extends State<Composer> {
 
   Future<void> _pick(Future<List<Part>> Function() picker) async {
     if (_busy) return;
+    unfocus();
     setState(() => _busy = true);
     try {
       final parts = await picker();
@@ -163,7 +174,7 @@ class ComposerState extends State<Composer> {
 
   Future<void> _editPickedPhotos(Future<List<ImagePart>> Function() picker) async {
     if (_busy) return;
-    _focus.unfocus();
+    unfocus();
     setState(() {
       _busy = true;
       _toolsOpen = false;
@@ -218,7 +229,7 @@ class ComposerState extends State<Composer> {
   }
 
   Future<void> _openFullEditor() async {
-    _focus.unfocus();
+    unfocus();
     final send = await Navigator.of(context).push<bool>(
       PageRouteBuilder(
         opaque: false,
@@ -243,14 +254,30 @@ class ComposerState extends State<Composer> {
       ),
     );
     if (!mounted) return;
+    unfocus();
     if (send == true) {
       await _send();
-    } else {
-      _focus.requestFocus();
     }
   }
 
+  Future<void> _openPromptTemplates() async {
+    unfocus();
+    if (_toolsOpen) setState(() => _toolsOpen = false);
+    final selected = await showPromptTemplatesSheet(context);
+    if (!mounted) return;
+    unfocus();
+    if (selected != null && selected.isNotEmpty) {
+      setText(selected);
+    }
+  }
+
+  void _applySlashTemplate(PromptTemplate template) {
+    HapticFeedback.selectionClick();
+    setText(template.content);
+  }
+
   void _reasoningSheet() {
+    unfocus();
     showModalBottomSheet<void>(
       context: context,
       builder: (ctx) => ReasoningSheet(initial: widget.reasoning, onChanged: widget.onReasoning),
@@ -264,6 +291,16 @@ class ComposerState extends State<Composer> {
     final s = widget.settings;
     final bottom = MediaQuery.paddingOf(context).bottom;
     final focused = _focus.hasFocus;
+    final slashQuery = _showSlashPrompts ? _text.text.substring(1) : '';
+    final reduceMotion = MewMotion.reduceMotion(context);
+    Widget maybeAnimateSize({
+      required Duration duration,
+      AlignmentGeometry alignment = Alignment.center,
+      required Widget child,
+    }) => reduceMotion
+        ? child
+        : AnimatedSize(duration: duration, curve: MewMotion.decelerate, alignment: alignment, child: child);
+
     // The chat list runs behind the composer (as in RikkaHub): it fades out
     // over the input card and is solid only under its lower half and the
     // gesture bar, instead of a solid band that used to eat a third of the
@@ -275,9 +312,19 @@ class ComposerState extends State<Composer> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            AnimatedSize(
-              duration: MewMotion.duration(context, MewMotion.standard),
-              curve: MewMotion.decelerate,
+            maybeAnimateSize(
+              duration: MewMotion.fast,
+              child: _showSlashPrompts
+                  ? SlashPromptBar(
+                      templates: s.allPromptTemplates,
+                      query: slashQuery,
+                      onSelect: _applySlashTemplate,
+                      onManage: _openPromptTemplates,
+                    )
+                  : const SizedBox(width: double.infinity),
+            ),
+            maybeAnimateSize(
+              duration: MewMotion.standard,
               child: _toolsOpen ? _toolsPanel(context) : const SizedBox(width: double.infinity),
             ),
             AnimatedContainer(
@@ -286,24 +333,23 @@ class ComposerState extends State<Composer> {
               curve: MewMotion.decelerate,
               decoration: BoxDecoration(
                 color: mew.elevatedSurface,
-                borderRadius: MewRadius.rXl,
+                borderRadius: MewRadius.rLg,
                 border: Border.all(
                   color: focused ? scheme.primary.withValues(alpha: 0.48) : mew.cardBorder.withValues(alpha: 0.92),
-                  width: focused ? 1.1 : 0.9,
+                  width: focused ? 1.15 : 0.9,
                 ),
                 boxShadow: focused ? MewShadows.floating(context) : MewShadows.soft(context),
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  AnimatedSize(
-                    duration: MewMotion.duration(context, MewMotion.standard),
-                    curve: MewMotion.decelerate,
+                  maybeAnimateSize(
+                    duration: MewMotion.standard,
                     alignment: Alignment.topCenter,
                     child: _attachments.isEmpty ? const SizedBox(width: double.infinity) : _attachmentTray(context),
                   ),
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 2, 11, 0),
+                    padding: const EdgeInsets.fromLTRB(18, 3, 12, 0),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -311,6 +357,7 @@ class ComposerState extends State<Composer> {
                           child: TextField(
                             controller: _text,
                             focusNode: _focus,
+                            autofocus: false,
                             minLines: 1,
                             maxLines: 7,
                             textInputAction: s.display.sendOnEnter ? TextInputAction.send : TextInputAction.newline,
@@ -327,57 +374,85 @@ class ComposerState extends State<Composer> {
                           ),
                         ),
                         Padding(
-                          padding: const EdgeInsets.only(top: 6),
+                          padding: const EdgeInsets.only(top: 7),
                           child: _ExpandButton(onTap: _openFullEditor),
                         ),
                       ],
                     ),
                   ),
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(6, 0, 6, 6),
-                    child: Row(
-                      children: [
-                        _RoundIcon(
-                          icon: Icons.add_rounded,
-                          onTap: () => setState(() => _toolsOpen = !_toolsOpen),
-                          rotate: _toolsOpen,
-                          tooltip: _toolsOpen ? t('收起工具', 'Close tools') : t('展开工具', 'Open tools'),
-                        ),
-                        const SizedBox(width: 2),
-                        _RoundIcon(
-                          icon: Icons.travel_explore_rounded,
-                          active: widget.searchEnabled,
-                          onTap: widget.onToggleSearch,
-                          tooltip: t('联网搜索', 'Web search'),
-                        ),
-                        const SizedBox(width: 4),
-                        // Model and reasoning live in the input's own action
-                        // row now, so they no longer cost a separate line.
-                        Expanded(
-                          child: Row(
-                            children: [
-                              Flexible(
-                                child: _ModelChip(
-                                  model: widget.modelLabel,
-                                  provider: widget.providerLabel,
-                                  onTap: widget.onPickModel,
-                                ),
+                    padding: const EdgeInsets.fromLTRB(7, 0, 7, 7),
+                    child: LayoutBuilder(
+                      builder: (context, rowBox) {
+                        final compact = rowBox.maxWidth < 330;
+                        final iconGap = compact ? 0.0 : 2.0;
+                        return Row(
+                          children: [
+                            _RoundIcon(
+                              icon: Icons.add_rounded,
+                              compact: compact,
+                              onTap: () {
+                                unfocus();
+                                setState(() => _toolsOpen = !_toolsOpen);
+                              },
+                              rotate: _toolsOpen,
+                              tooltip: _toolsOpen ? t('收起工具', 'Close tools') : t('展开工具', 'Open tools'),
+                            ),
+                            if (iconGap > 0) SizedBox(width: iconGap),
+                            _RoundIcon(
+                              icon: Icons.travel_explore_rounded,
+                              compact: compact,
+                              active: widget.searchEnabled,
+                              onTap: () {
+                                unfocus();
+                                widget.onToggleSearch();
+                              },
+                              tooltip: t('联网搜索', 'Web search'),
+                            ),
+                            if (iconGap > 0) SizedBox(width: iconGap),
+                            _RoundIcon(
+                              key: const ValueKey('composer-prompts-btn'),
+                              icon: Icons.bolt_rounded,
+                              compact: compact,
+                              active: _showSlashPrompts,
+                              onTap: _openPromptTemplates,
+                              tooltip: MewL10n.quickPromptsTitle,
+                            ),
+                            SizedBox(width: compact ? 3 : 4),
+                            // Model and reasoning live in the input's own action
+                            // row now, so they no longer cost a separate line.
+                            Expanded(
+                              child: Row(
+                                children: [
+                                  Flexible(
+                                    child: _ModelChip(
+                                      model: widget.modelLabel,
+                                      provider: widget.providerLabel,
+                                      compact: compact,
+                                      onTap: () {
+                                        unfocus();
+                                        widget.onPickModel();
+                                      },
+                                    ),
+                                  ),
+                                  if (widget.supportsReasoning) ...[
+                                    SizedBox(width: compact ? 4 : 6),
+                                    _ReasoningChip(level: widget.reasoning, compact: compact, onTap: _reasoningSheet),
+                                  ],
+                                ],
                               ),
-                              if (widget.supportsReasoning) ...[
-                                const SizedBox(width: 6),
-                                _ReasoningChip(level: widget.reasoning, onTap: _reasoningSheet),
-                              ],
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        _SendButton(
-                          generating: widget.generating,
-                          enabled: widget.generating || _canSend,
-                          busy: _busy,
-                          onTap: _send,
-                        ),
-                      ],
+                            ),
+                            SizedBox(width: compact ? 4 : 6),
+                            _SendButton(
+                              generating: widget.generating,
+                              enabled: widget.generating || _canSend,
+                              busy: _busy,
+                              compact: compact,
+                              onTap: _send,
+                            ),
+                          ],
+                        );
+                      },
                     ),
                   ),
                 ],
@@ -396,7 +471,7 @@ class ComposerState extends State<Composer> {
       height: 80,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.fromLTRB(10, 10, 10, 6),
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
         itemCount: _attachments.length,
         separatorBuilder: (context, i) => const SizedBox(width: 8),
         itemBuilder: (context, i) {
@@ -404,7 +479,7 @@ class ComposerState extends State<Composer> {
           final Widget content;
           if (a is ImagePart) {
             content = ClipRRect(
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: MewRadius.rSm,
               child: Image(image: imageProviderFor(a.url), width: 64, height: 64, fit: BoxFit.cover),
             );
           } else {
@@ -413,7 +488,7 @@ class ComposerState extends State<Composer> {
               width: 128,
               height: 64,
               padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-              decoration: BoxDecoration(color: scheme.surfaceContainerHigh, borderRadius: BorderRadius.circular(14)),
+              decoration: BoxDecoration(color: scheme.surfaceContainerHigh, borderRadius: MewRadius.rSm),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -461,7 +536,7 @@ class ComposerState extends State<Composer> {
 
   /// Collapses the panel, then opens one of the chat drawers.
   void _openDrawer(VoidCallback open) {
-    _focus.unfocus();
+    unfocus();
     setState(() => _toolsOpen = false);
     open();
   }
@@ -515,7 +590,10 @@ class ComposerState extends State<Composer> {
         key: const ValueKey('composer-action-compress'),
         icon: Icons.compress_rounded,
         label: t('压缩', 'Compress'),
-        onTap: widget.onCompress,
+        onTap: () {
+          unfocus();
+          widget.onCompress();
+        },
       ),
     ];
     List<Widget> spaced(List<Widget> items, double gap, int offset) => [
@@ -533,7 +611,7 @@ class ComposerState extends State<Composer> {
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
         color: mew.elevatedSurface,
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(26),
         border: Border.all(color: mew.cardBorder.withValues(alpha: 0.9), width: 0.9),
         boxShadow: MewShadows.soft(context),
       ),
@@ -581,28 +659,37 @@ class _ComposerScrim extends CustomPainter {
 }
 
 class _RoundIcon extends StatelessWidget {
-  const _RoundIcon({required this.icon, required this.onTap, this.active = false, this.tooltip, this.rotate = false});
+  const _RoundIcon({
+    super.key,
+    required this.icon,
+    required this.onTap,
+    this.active = false,
+    this.tooltip,
+    this.rotate = false,
+    this.compact = false,
+  });
   final IconData icon;
   final VoidCallback onTap;
   final bool active;
   final String? tooltip;
   final bool rotate;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final boxSize = compact ? 31.0 : 36.0;
     final child = Pressable(
       onTap: onTap,
       scale: 0.88,
       child: AnimatedContainer(
         duration: MewMotion.duration(context, MewMotion.fast),
         curve: MewMotion.decelerate,
-        width: 36,
-        height: 36,
+        width: boxSize,
+        height: boxSize,
         decoration: BoxDecoration(
           color: active ? scheme.primary.withValues(alpha: 0.15) : Colors.transparent,
-          // Round, like the model and reasoning pills next to it.
-          borderRadius: BorderRadius.circular(18),
+          shape: BoxShape.circle,
         ),
         child: AnimatedRotation(
           turns: rotate ? 0.125 : 0,
@@ -611,7 +698,12 @@ class _RoundIcon extends StatelessWidget {
           child: AnimatedSwitcher(
             duration: MewMotion.duration(context, MewMotion.fast),
             transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
-            child: Icon(icon, key: ValueKey(icon), size: 21, color: active ? scheme.primary : scheme.onSurfaceVariant),
+            child: Icon(
+              icon,
+              key: ValueKey(icon),
+              size: compact ? 19.5 : 21,
+              color: active ? scheme.primary : scheme.onSurfaceVariant,
+            ),
           ),
         ),
       ),
@@ -624,10 +716,11 @@ class _RoundIcon extends StatelessWidget {
 /// added when there is room; very long ids scale down a little before they
 /// are ellipsized (the app bar still shows the full name).
 class _ModelChip extends StatelessWidget {
-  const _ModelChip({required this.model, required this.provider, required this.onTap});
+  const _ModelChip({required this.model, required this.provider, required this.onTap, this.compact = false});
   final String model;
   final String provider;
   final VoidCallback onTap;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -642,18 +735,17 @@ class _ModelChip extends StatelessWidget {
         scale: 0.95,
         child: Container(
           key: const ValueKey('composer-model-chip'),
-          height: 32,
-          padding: const EdgeInsets.fromLTRB(4, 0, 5, 0),
+          height: compact ? 32 : 34,
+          padding: compact ? const EdgeInsets.fromLTRB(9, 0, 5, 0) : const EdgeInsets.fromLTRB(5, 0, 7, 0),
           decoration: BoxDecoration(
             color: scheme.surfaceContainerHigh.withValues(alpha: 0.85),
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: MewRadius.rPill,
             border: Border.all(color: mew.subtleBorder, width: 0.75),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              AvatarView(value: '', fallback: model, size: 22),
-              const SizedBox(width: 6),
+              if (!compact) ...[AvatarView(value: '', fallback: model, size: 22), const SizedBox(width: 6)],
               Flexible(
                 child: AnimatedSwitcher(
                   duration: MewMotion.duration(context, MewMotion.fast),
@@ -675,13 +767,18 @@ class _ModelChip extends StatelessWidget {
                       }
 
                       final modelWidth = width(model, style);
-                      final shrink = modelWidth > box.maxWidth;
+                      final shrink = compact || modelWidth > box.maxWidth;
                       final withProvider =
-                          provider.isNotEmpty && modelWidth + width('  $provider', providerStyle) <= box.maxWidth;
+                          !compact &&
+                          provider.isNotEmpty &&
+                          modelWidth + width('  $provider', providerStyle) <= box.maxWidth;
                       return Text.rich(
                         TextSpan(
                           children: [
-                            TextSpan(text: model, style: shrink ? style?.copyWith(fontSize: 12.5) : style),
+                            TextSpan(
+                              text: model,
+                              style: shrink ? style?.copyWith(fontSize: compact ? 12 : 12.5) : style,
+                            ),
                             if (withProvider) TextSpan(text: '  $provider', style: providerStyle),
                           ],
                         ),
@@ -693,7 +790,7 @@ class _ModelChip extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 1),
-              Icon(Icons.unfold_more_rounded, size: 15, color: scheme.onSurfaceVariant),
+              Icon(Icons.unfold_more_rounded, size: compact ? 14 : 15, color: scheme.onSurfaceVariant),
             ],
           ),
         ),
@@ -703,46 +800,50 @@ class _ModelChip extends StatelessWidget {
 }
 
 class _ReasoningChip extends StatelessWidget {
-  const _ReasoningChip({required this.level, required this.onTap});
+  const _ReasoningChip({required this.level, required this.onTap, this.compact = false});
   final ReasoningLevel level;
   final VoidCallback onTap;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final labelSwitcher = AnimatedSwitcher(
+      duration: MewMotion.duration(context, MewMotion.fast),
+      child: Text(
+        reasoningLabel(level),
+        key: ValueKey(level),
+        maxLines: 1,
+        style: Theme.of(context).textTheme.labelMedium?.copyWith(
+          color: scheme.onSecondaryContainer,
+          fontWeight: FontWeight.w600,
+          fontSize: compact ? 11.5 : null,
+        ),
+      ),
+    );
     return Tooltip(
       message: t('思考强度', 'Reasoning effort'),
       child: Pressable(
         onTap: onTap,
         scale: 0.95,
         child: Container(
-          height: 32,
-          padding: const EdgeInsets.fromLTRB(7, 0, 10, 0),
+          height: compact ? 32 : 34,
+          padding: compact ? const EdgeInsets.fromLTRB(6, 0, 8, 0) : const EdgeInsets.fromLTRB(8, 0, 11, 0),
           decoration: BoxDecoration(
             color: scheme.secondaryContainer,
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: MewRadius.rPill,
             border: Border.all(color: scheme.primary.withValues(alpha: 0.2), width: 0.75),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.psychology_alt_rounded, size: 16, color: scheme.primary),
-              const SizedBox(width: 4),
+              Icon(Icons.psychology_alt_rounded, size: compact ? 14.5 : 16, color: scheme.primary),
+              SizedBox(width: compact ? 3 : 4),
               // The pill eases to the new label's width while the labels fade.
-              AnimatedSize(
-                duration: MewMotion.duration(context, MewMotion.fast),
-                curve: MewMotion.decelerate,
-                child: AnimatedSwitcher(
-                  duration: MewMotion.duration(context, MewMotion.fast),
-                  child: Text(
-                    reasoningLabel(level),
-                    key: ValueKey(level),
-                    maxLines: 1,
-                    style: Theme.of(context).textTheme.labelMedium
-                        ?.copyWith(color: scheme.onSecondaryContainer, fontWeight: FontWeight.w600),
-                  ),
-                ),
-              ),
+              if (MewMotion.reduceMotion(context))
+                labelSwitcher
+              else
+                AnimatedSize(duration: MewMotion.fast, curve: MewMotion.decelerate, child: labelSwitcher),
             ],
           ),
         ),
@@ -887,15 +988,23 @@ class _ReasoningSheetState extends State<ReasoningSheet> {
 }
 
 class _SendButton extends StatelessWidget {
-  const _SendButton({required this.generating, required this.enabled, required this.busy, required this.onTap});
+  const _SendButton({
+    required this.generating,
+    required this.enabled,
+    required this.busy,
+    required this.onTap,
+    this.compact = false,
+  });
   final bool generating;
   final bool enabled;
   final bool busy;
   final VoidCallback onTap;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final size = compact ? 36.0 : 40.0;
     final Widget icon;
     if (busy) {
       icon = const SizedBox(
@@ -905,9 +1014,14 @@ class _SendButton extends StatelessWidget {
         child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
       );
     } else if (generating) {
-      icon = const Icon(Icons.stop_rounded, key: ValueKey('stop'), color: Colors.white, size: 22);
+      icon = Icon(Icons.stop_rounded, key: const ValueKey('stop'), color: Colors.white, size: compact ? 20 : 22);
     } else {
-      icon = const Icon(Icons.arrow_upward_rounded, key: ValueKey('send'), color: Colors.white, size: 22);
+      icon = Icon(
+        Icons.arrow_upward_rounded,
+        key: const ValueKey('send'),
+        color: Colors.white,
+        size: compact ? 20 : 22,
+      );
     }
     return Pressable(
       onTap: enabled ? onTap : null,
@@ -916,8 +1030,8 @@ class _SendButton extends StatelessWidget {
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 260),
         curve: Curves.easeOutCubic,
-        width: 40,
-        height: 40,
+        width: size,
+        height: size,
         decoration: BoxDecoration(
           gradient: enabled
               ? LinearGradient(
@@ -925,7 +1039,7 @@ class _SendButton extends StatelessWidget {
                 )
               : null,
           color: enabled ? null : scheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(generating ? 13 : 20),
+          borderRadius: BorderRadius.circular(generating ? (compact ? 13 : 15) : size / 2),
           boxShadow: enabled
               ? [BoxShadow(color: scheme.primary.withValues(alpha: 0.35), blurRadius: 12, offset: const Offset(0, 4))]
               : null,
@@ -979,7 +1093,7 @@ class _EntryCard extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(8, 7, 6, 7),
         decoration: BoxDecoration(
           color: active ? scheme.primary.withValues(alpha: 0.10) : scheme.secondaryContainer.withValues(alpha: 0.55),
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(20),
           border: Border.all(color: active ? scheme.primary.withValues(alpha: 0.32) : Colors.transparent),
         ),
         child: Row(
@@ -992,9 +1106,9 @@ class _EntryCard extends StatelessWidget {
                   height: 34,
                   decoration: BoxDecoration(
                     color: active ? scheme.primary : scheme.surfaceContainerLowest,
-                    borderRadius: BorderRadius.circular(11),
+                    shape: BoxShape.circle,
                   ),
-                  child: Icon(icon, size: 19, color: active ? scheme.onPrimary : scheme.primary),
+                  child: Icon(icon, size: 18, color: active ? scheme.onPrimary : scheme.primary),
                 ),
                 if (dot != null)
                   Positioned(
@@ -1021,7 +1135,7 @@ class _EntryCard extends StatelessWidget {
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
                         color: scheme.primary,
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: MewRadius.rPill,
                         border: Border.all(color: scheme.surfaceContainerLowest, width: 1.4),
                       ),
                       child: Text(
@@ -1079,7 +1193,7 @@ class _ActionPill extends StatelessWidget {
         scale: 0.94,
         child: Container(
           height: 50,
-          decoration: BoxDecoration(color: scheme.surfaceContainerHigh, borderRadius: BorderRadius.circular(14)),
+          decoration: BoxDecoration(color: scheme.surfaceContainerHigh, borderRadius: BorderRadius.circular(20)),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -1099,7 +1213,7 @@ class _ActionPill extends StatelessWidget {
   }
 }
 
-/// Small corner button in the input that opens the full-screen editor.
+/// Small circular corner button in the input that opens the full-screen editor.
 class _ExpandButton extends StatelessWidget {
   const _ExpandButton({required this.onTap});
   final VoidCallback onTap;
@@ -1115,7 +1229,7 @@ class _ExpandButton extends StatelessWidget {
         child: Container(
           width: 30,
           height: 30,
-          decoration: BoxDecoration(color: scheme.surfaceContainerHigh, borderRadius: BorderRadius.circular(10)),
+          decoration: BoxDecoration(color: scheme.surfaceContainerHigh, shape: BoxShape.circle),
           child: Icon(Icons.open_in_full_rounded, size: 15, color: scheme.onSurfaceVariant),
         ),
       ),
@@ -1142,7 +1256,6 @@ class _FullScreenEditorState extends State<FullScreenEditor> {
   void initState() {
     super.initState();
     widget.controller.addListener(_changed);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _focus.requestFocus());
   }
 
   void _changed() => setState(() {});
@@ -1171,7 +1284,7 @@ class _FullScreenEditorState extends State<FullScreenEditor> {
           child: Container(
             decoration: BoxDecoration(
               color: scheme.surfaceContainerLowest,
-              borderRadius: BorderRadius.circular(28),
+              borderRadius: MewRadius.rXl,
               border: Border.all(color: scheme.outlineVariant),
               boxShadow: [
                 BoxShadow(color: scheme.shadow.withValues(alpha: 0.12), blurRadius: 30, offset: const Offset(0, 10)),
@@ -1186,7 +1299,10 @@ class _FullScreenEditorState extends State<FullScreenEditor> {
                       IconButton(
                         tooltip: t('收起', 'Collapse'),
                         icon: const Icon(Icons.close_fullscreen_rounded, size: 20),
-                        onPressed: () => Navigator.pop(context, false),
+                        onPressed: () {
+                          FocusManager.instance.primaryFocus?.unfocus();
+                          Navigator.pop(context, false);
+                        },
                       ),
                       const SizedBox(width: 2),
                       Expanded(
@@ -1224,7 +1340,7 @@ class _FullScreenEditorState extends State<FullScreenEditor> {
                           style: FilledButton.styleFrom(
                             padding: const EdgeInsets.symmetric(horizontal: 14),
                             minimumSize: const Size(0, 38),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                            shape: const StadiumBorder(),
                           ),
                           icon: const Icon(Icons.arrow_upward_rounded, size: 18),
                           label: Text(t('发送', 'Send')),
@@ -1243,6 +1359,7 @@ class _FullScreenEditorState extends State<FullScreenEditor> {
                     child: TextField(
                       controller: widget.controller,
                       focusNode: _focus,
+                      autofocus: false,
                       expands: true,
                       maxLines: null,
                       minLines: null,
