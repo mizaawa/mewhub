@@ -178,4 +178,69 @@ void main() {
     expect(merged.mcpServers.single.headers, isEmpty);
     expect(merged.proxies.single.url, isEmpty);
   });
+
+  test('build and restore emit structured archiving, extracting, restoring and completed progress', () async {
+    final root = await Directory.systemTemp.createTemp('mewhub_backup_progress_test');
+    addTearDown(() => root.delete(recursive: true));
+    final source = Directory('${root.path}/source')..createSync();
+    final destination = Directory('${root.path}/destination')..createSync();
+    AppPaths.support = source;
+    AppPaths.cache = root;
+
+    final settings = AppSettings.initial();
+    final sourceDb = await AppDatabase.open('${source.path}/mewhub.db');
+    addTearDown(sourceDb.close);
+    await sourceDb.saveConversation(
+      Conversation(
+        id: 'c-prog',
+        assistantId: settings.currentAssistantId,
+        title: 'Progress test',
+        nodes: [
+          MessageNode(messages: [ChatMessage.text(Role.user, 'Hi')]),
+        ],
+      ),
+    );
+    await sourceDb.saveMemory(MemoryItem(id: 'm-prog', content: 'Memory'));
+    for (var i = 0; i < 3; i++) {
+      final f = File('${AppPaths.files.path}/att_$i.bin');
+      await f.parent.create(recursive: true);
+      await f.writeAsBytes(List<int>.filled(4096, i + 1));
+    }
+
+    final buildEvents = <BackupTransferProgress>[];
+    final bytes = await BackupService(sourceDb)
+        .build(settings, progressInterval: Duration.zero, onProgress: buildEvents.add);
+
+    expect(buildEvents.first.phase, BackupTransferPhase.preparing);
+    expect(buildEvents.any((e) => e.phase == BackupTransferPhase.archiving && e.totalItems == 3), isTrue);
+    expect(buildEvents.last.phase, BackupTransferPhase.archiving);
+    expect(buildEvents.last.effectiveFraction, 1.0);
+    expect(buildEvents.last.totalBytes, greaterThan(0));
+    expect(buildEvents.last.transferredBytes, buildEvents.last.totalBytes);
+
+    AppPaths.support = destination;
+    final destDb = await AppDatabase.open('${destination.path}/mewhub.db');
+    addTearDown(destDb.close);
+    final restoreEvents = <BackupTransferProgress>[];
+    await BackupService(destDb)
+        .restore(bytes, AppSettings.initial(), progressInterval: Duration.zero, onProgress: restoreEvents.add);
+
+    expect(restoreEvents.first.phase, BackupTransferPhase.extracting);
+    expect(restoreEvents.any((e) => e.phase == BackupTransferPhase.restoring), isTrue);
+    expect(restoreEvents.last.phase, BackupTransferPhase.completed);
+    expect(restoreEvents.last.effectiveFraction, 1.0);
+    expect(restoreEvents.last.completedItems, restoreEvents.last.totalItems);
+
+    final failedEvents = <BackupTransferProgress>[];
+    await expectLater(
+      BackupService(destDb).restore(
+        ZipEncoder().encodeBytes(Archive()),
+        AppSettings.initial(),
+        progressInterval: Duration.zero,
+        onProgress: failedEvents.add,
+      ),
+      throwsA(isA<FormatException>()),
+    );
+    expect(failedEvents.last.phase, BackupTransferPhase.failed);
+  });
 }

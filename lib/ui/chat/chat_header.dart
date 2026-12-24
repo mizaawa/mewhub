@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../../core/i18n.dart';
+import '../theme.dart';
+import '../widgets/motion.dart';
 
-/// Keep the message gradient visible between the two floating controls.
+/// Keep the message gradient visible between the floating controls.
 class ChatHeader extends StatelessWidget implements PreferredSizeWidget {
   const ChatHeader({
     super.key,
@@ -34,10 +36,14 @@ class ChatHeader extends StatelessWidget implements PreferredSizeWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final mew = MewThemeColors.of(context);
+    final dark = theme.brightness == Brightness.dark;
     final leading = inMap || onDrawer != null;
     final subtitle = '${assistant.isEmpty ? 'MewBot' : assistant} / ${model ?? t('选择模型', 'Pick model')}';
     final vendor = provider?.isNotEmpty == true ? ' ($provider)' : '';
     final hint = t('切换模型', 'Switch model');
+    final disableAnim = MewMotion.reduceMotion(context);
+
     return Material(
       color: Colors.transparent,
       child: SafeArea(
@@ -49,64 +55,110 @@ class ChatHeader extends StatelessWidget implements PreferredSizeWidget {
             child: Row(
               children: [
                 if (leading) ...[
-                  _Capsule(
-                    child: IconButton(
-                      tooltip: inMap ? t('返回对话', 'Back to chat') : t('对话列表', 'Chats'),
-                      icon: Icon(inMap ? Icons.arrow_back_rounded : Icons.menu_rounded),
-                      onPressed: inMap ? onCloseMap : onDrawer,
+                  _HeaderActionButton(
+                    key: ValueKey(inMap ? 'chat-header-back' : 'chat-header-drawer'),
+                    tooltip: inMap ? t('返回对话', 'Back to chat') : t('对话列表', 'Chats'),
+                    onTap: inMap ? onCloseMap : onDrawer,
+                    child: AnimatedSwitcher(
+                      duration: disableAnim ? Duration.zero : MewMotion.fast,
+                      switchInCurve: MewMotion.decelerate,
+                      switchOutCurve: MewMotion.exit,
+                      transitionBuilder: (child, animation) => FadeTransition(
+                        opacity: animation,
+                        child: ScaleTransition(scale: Tween(begin: 0.82, end: 1.0).animate(animation), child: child),
+                      ),
+                      child: inMap
+                          ? CustomPaint(
+                              key: const ValueKey('glyph-back'),
+                              size: const Size.square(20),
+                              painter: _BackGlyphPainter(color: colors.onSurface),
+                            )
+                          : CustomPaint(
+                              key: const ValueKey('glyph-sidebar'),
+                              size: const Size.square(20),
+                              painter: _SidebarGlyphPainter(color: colors.onSurface, accent: colors.primary),
+                            ),
                     ),
                   ),
-                  const SizedBox(width: 9),
+                  const SizedBox(width: 10),
                 ],
                 Expanded(
                   child: MediaQuery.withClampedTextScaling(
                     maxScaleFactor: 1.25,
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         InkWell(
                           onTap: hasMessages ? onRename : null,
-                          borderRadius: BorderRadius.circular(6),
-                          child: Text(
-                            title.isEmpty ? t('新对话', 'New chat') : title,
-                            key: const ValueKey('chat-title'),
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w600,
-                              height: 1.45,
+                          borderRadius: MewRadius.rXs,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
+                            child: Text(
+                              title.isEmpty ? t('新对话', 'New chat') : title,
+                              key: const ValueKey('chat-title'),
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -0.25,
+                                height: 1.25,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                              maxLines: 1,
                             ),
-                            overflow: TextOverflow.ellipsis,
-                            maxLines: 1,
                           ),
                         ),
+                        const SizedBox(height: 2),
                         Tooltip(
                           message: '$hint · $subtitle$vendor',
-                          child: InkWell(
-                            key: const ValueKey('chat-header-model'),
-                            onTap: onModel,
-                            borderRadius: BorderRadius.circular(6),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 3),
-                              child: DefaultTextStyle(
-                                style: theme.textTheme.labelSmall!.copyWith(
-                                  fontSize: 10,
-                                  height: 1.35,
-                                  letterSpacing: .05,
-                                  color: colors.onSurfaceVariant,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                child: LayoutBuilder(
-                                  builder: (context, box) => Row(
-                                    children: [
-                                      Flexible(child: Text(subtitle)),
-                                      if (vendor.isNotEmpty)
-                                        ConstrainedBox(
-                                          constraints: BoxConstraints(maxWidth: box.maxWidth * .42),
-                                          child: Text(vendor),
+                          child: LayoutBuilder(
+                            builder: (context, box) => Material(
+                              color: mew.glassSurface.withValues(alpha: dark ? 0.78 : 0.86),
+                              shape: StadiumBorder(
+                                side: BorderSide(color: mew.cardBorder.withValues(alpha: 0.8), width: 0.75),
+                              ),
+                              clipBehavior: Clip.antiAlias,
+                              child: InkWell(
+                                key: const ValueKey('chat-header-model'),
+                                onTap: onModel,
+                                child: Padding(
+                                  padding: const EdgeInsets.fromLTRB(7, 2.5, 5, 2.5),
+                                  child: DefaultTextStyle(
+                                    style: theme.textTheme.labelSmall!.copyWith(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w500,
+                                      height: 1.25,
+                                      letterSpacing: 0.05,
+                                      color: colors.onSurfaceVariant,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Container(
+                                          width: 5.5,
+                                          height: 5.5,
+                                          decoration: BoxDecoration(
+                                            color: model == null ? colors.outline : colors.primary,
+                                            shape: BoxShape.circle,
+                                          ),
                                         ),
-                                    ],
+                                        const SizedBox(width: 5),
+                                        Flexible(child: Text(subtitle)),
+                                        if (vendor.isNotEmpty)
+                                          ConstrainedBox(
+                                            constraints: BoxConstraints(maxWidth: box.maxWidth * 0.4),
+                                            child: Text(vendor),
+                                          ),
+                                        const SizedBox(width: 2),
+                                        Icon(
+                                          Icons.keyboard_arrow_down_rounded,
+                                          size: 13,
+                                          color: colors.onSurfaceVariant.withValues(alpha: 0.8),
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ),
@@ -118,21 +170,23 @@ class ChatHeader extends StatelessWidget implements PreferredSizeWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                _Capsule(
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        tooltip: t('新对话', 'New chat'),
-                        icon: const Icon(Icons.add_comment_outlined, size: 22),
-                        onPressed: onNew,
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.more_vert_rounded),
-                        tooltip: t('更多', 'More'),
-                        onPressed: () => _showMenu(context),
-                      ),
-                    ],
+                _HeaderActionButton(
+                  key: const ValueKey('chat-header-new'),
+                  tooltip: t('新对话', 'New chat'),
+                  onTap: onNew,
+                  child: CustomPaint(
+                    size: const Size.square(19),
+                    painter: _NewChatGlyphPainter(color: colors.onSurface, accent: colors.primary),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                _HeaderActionButton(
+                  key: const ValueKey('chat-header-more'),
+                  tooltip: t('更多', 'More'),
+                  onTap: () => _showMenu(context),
+                  child: CustomPaint(
+                    size: const Size.square(19),
+                    painter: _MoreDotsGlyphPainter(color: colors.onSurface),
                   ),
                 ),
               ],
@@ -152,6 +206,7 @@ class ChatHeader extends StatelessWidget implements PreferredSizeWidget {
           inMap ? t('返回对话', 'Back to chat') : t('对话地图', 'Conversation map'),
         ),
         ('search', Icons.search_rounded, t('搜索消息', 'Search messages')),
+        ('branch', Icons.call_split_rounded, MewL10n.branchConversation),
         ('export', Icons.ios_share_rounded, t('导出对话', 'Export chat')),
       ],
       ('prompt', Icons.tune_rounded, t('本对话系统提示词', 'Chat system prompt')),
@@ -163,10 +218,10 @@ class ChatHeader extends StatelessWidget implements PreferredSizeWidget {
       barrierDismissible: true,
       barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
       barrierColor: Colors.transparent,
-      transitionDuration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 140),
+      transitionDuration: MewMotion.duration(context, MewMotion.fast),
       pageBuilder: (context, _, _) => _ChatMenu(items: menu),
       transitionBuilder: (context, animation, _, child) {
-        final progress = animation.drive(CurveTween(curve: Curves.easeOutCubic));
+        final progress = animation.drive(CurveTween(curve: MewMotion.decelerate));
         // Match the toolbar's safe area and right inset, even after rotation.
         return SafeArea(
           child: Padding(
@@ -176,8 +231,8 @@ class ChatHeader extends StatelessWidget implements PreferredSizeWidget {
               child: FadeTransition(
                 opacity: progress,
                 child: ScaleTransition(
-                  alignment: const Alignment(.8, -1),
-                  scale: progress.drive(Tween(begin: .94, end: 1.0)),
+                  alignment: const Alignment(0.84, -1),
+                  scale: progress.drive(Tween(begin: 0.92, end: 1.0)),
                   child: child,
                 ),
               ),
@@ -190,6 +245,47 @@ class ChatHeader extends StatelessWidget implements PreferredSizeWidget {
   }
 }
 
+/// Tactile soft-tonal squircle icon button with subtle rim & shadow.
+class _HeaderActionButton extends StatelessWidget {
+  const _HeaderActionButton({super.key, required this.tooltip, required this.onTap, required this.child});
+
+  final String tooltip;
+  final VoidCallback? onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final mew = MewThemeColors.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    final radius = BorderRadius.circular(13);
+
+    return Semantics(
+      button: true,
+      enabled: onTap != null,
+      label: tooltip,
+      child: Tooltip(
+        message: tooltip,
+        child: MewPressScale(
+          onTap: onTap,
+          scale: 0.90,
+          child: Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: mew.glassSurface.withValues(alpha: dark ? 0.9 : 0.94),
+              borderRadius: radius,
+              border: Border.all(color: mew.cardBorder.withValues(alpha: dark ? 0.88 : 0.92), width: 0.85),
+              boxShadow: MewShadows.soft(context),
+            ),
+            child: Center(child: child),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _ChatMenu extends StatelessWidget {
   const _ChatMenu({required this.items});
   final List<(String, IconData, String)> items;
@@ -198,24 +294,21 @@ class _ChatMenu extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final radius = BorderRadius.circular(20);
+    final mew = MewThemeColors.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    final radius = BorderRadius.circular(18);
     return Semantics(
       namesRoute: true,
       label: MaterialLocalizations.of(context).popupMenuLabel,
       child: Container(
         key: const ValueKey('chat-menu'),
-        width: 84 + MediaQuery.textScalerOf(context).scale(124),
-        decoration: BoxDecoration(
-          borderRadius: radius,
-          boxShadow: [
-            BoxShadow(color: colors.shadow.withValues(alpha: .12), blurRadius: 22, offset: const Offset(0, 6)),
-          ],
-        ),
+        width: 88 + MediaQuery.textScalerOf(context).scale(128),
+        decoration: BoxDecoration(borderRadius: radius, boxShadow: MewShadows.popover(context)),
         child: Material(
-          color: Color.alphaBlend(colors.primary.withValues(alpha: .045), colors.surfaceContainerLow),
+          color: mew.elevatedSurface,
           shape: RoundedRectangleBorder(
             borderRadius: radius,
-            side: BorderSide(color: colors.outlineVariant.withValues(alpha: .7)),
+            side: BorderSide(color: mew.cardBorder.withValues(alpha: dark ? 0.92 : 0.95), width: 0.9),
           ),
           clipBehavior: Clip.antiAlias,
           child: SingleChildScrollView(
@@ -225,22 +318,31 @@ class _ChatMenu extends StatelessWidget {
               children: [
                 for (final (action, icon, label) in items) ...[
                   if (action == 'delete' || (action == 'prompt' && items.first.$1 != 'prompt'))
-                    Divider(height: 9, indent: 10, endIndent: 10, color: colors.outlineVariant),
+                    Divider(height: 9, indent: 10, endIndent: 10, color: mew.cardBorder.withValues(alpha: 0.8)),
                   InkWell(
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: MewRadius.rSm,
                     onTap: () => Navigator.pop(context, action),
                     child: ConstrainedBox(
-                      constraints: const BoxConstraints(minHeight: 48),
+                      constraints: const BoxConstraints(minHeight: 42),
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                         child: Row(
                           children: [
-                            Icon(icon, size: 20, color: action == 'delete' ? colors.error : colors.primary),
-                            const SizedBox(width: 12),
+                            Container(
+                              width: 28,
+                              height: 28,
+                              decoration: BoxDecoration(
+                                color: (action == 'delete' ? colors.error : colors.primary).withValues(alpha: 0.11),
+                                borderRadius: BorderRadius.circular(8.5),
+                              ),
+                              child: Icon(icon, size: 16.5, color: action == 'delete' ? colors.error : colors.primary),
+                            ),
+                            const SizedBox(width: 11),
                             Expanded(
                               child: Text(
                                 label,
                                 style: theme.textTheme.bodyMedium?.copyWith(
+                                  fontSize: 13.5,
                                   color: action == 'delete' ? colors.error : colors.onSurface,
                                   fontWeight: FontWeight.w500,
                                 ),
@@ -261,21 +363,159 @@ class _ChatMenu extends StatelessWidget {
   }
 }
 
-class _Capsule extends StatelessWidget {
-  const _Capsule({required this.child});
-  final Widget child;
+/// Minimal sidebar panel glyph: clean rounded frame with subtle tinted rail.
+class _SidebarGlyphPainter extends CustomPainter {
+  const _SidebarGlyphPainter({required this.color, required this.accent});
+  final Color color;
+  final Color accent;
 
   @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Material(
-      shape: StadiumBorder(side: BorderSide(color: scheme.outlineVariant.withValues(alpha: .6))),
-      clipBehavior: Clip.antiAlias,
-      color: scheme.surfaceContainerLow.withValues(alpha: .94),
-      child: IconTheme.merge(
-        data: IconThemeData(color: scheme.onSurface),
-        child: child,
-      ),
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final rect = Rect.fromLTWH(w * 0.08, h * 0.14, w * 0.84, h * 0.72);
+    final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(4.4));
+    final splitX = rect.left + rect.width * 0.36;
+
+    // Soft accent wash inside the left sidebar rail.
+    canvas.save();
+    canvas.clipRRect(rrect);
+    canvas.drawRect(
+      Rect.fromLTRB(rect.left, rect.top, splitX, rect.bottom),
+      Paint()..color = accent.withValues(alpha: 0.18),
     );
+    canvas.restore();
+
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.65
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    canvas.drawRRect(rrect, stroke);
+    canvas.drawLine(Offset(splitX, rect.top + 0.6), Offset(splitX, rect.bottom - 0.6), stroke);
+
+    // Two crisp micro lines inside the rail suggesting conversation items.
+    final dash = Paint()
+      ..color = color.withValues(alpha: 0.82)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.45
+      ..strokeCap = StrokeCap.round;
+    final dashLeft = rect.left + 2.4;
+    final dashRight = splitX - 2.2;
+    if (dashRight > dashLeft) {
+      canvas.drawLine(
+        Offset(dashLeft, rect.top + rect.height * 0.35),
+        Offset(dashRight, rect.top + rect.height * 0.35),
+        dash,
+      );
+      canvas.drawLine(
+        Offset(dashLeft, rect.top + rect.height * 0.63),
+        Offset(dashLeft + (dashRight - dashLeft) * 0.72, rect.top + rect.height * 0.63),
+        dash,
+      );
+    }
   }
+
+  @override
+  bool shouldRepaint(_SidebarGlyphPainter oldDelegate) => oldDelegate.color != color || oldDelegate.accent != accent;
+}
+
+/// Refined back-arrow glyph shown when returning from the conversation map.
+class _BackGlyphPainter extends CustomPainter {
+  const _BackGlyphPainter({required this.color});
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final cy = h * 0.5;
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.8
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    final chevron = Path()
+      ..moveTo(w * 0.47, h * 0.24)
+      ..lineTo(w * 0.21, cy)
+      ..lineTo(w * 0.47, h * 0.76);
+    canvas.drawPath(chevron, paint);
+    canvas.drawLine(Offset(w * 0.25, cy), Offset(w * 0.80, cy), paint);
+  }
+
+  @override
+  bool shouldRepaint(_BackGlyphPainter oldDelegate) => oldDelegate.color != color;
+}
+
+/// Modern compose / new-chat glyph: open rounded square + sleek diagonal stylus.
+class _NewChatGlyphPainter extends CustomPainter {
+  const _NewChatGlyphPainter({required this.color, required this.accent});
+  final Color color;
+  final Color accent;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final left = w * 0.13;
+    final top = h * 0.19;
+    final right = w * 0.81;
+    final bottom = h * 0.87;
+    const r = 4.0;
+
+    final boxStroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.65
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    final box = Path()
+      ..moveTo(w * 0.54, top)
+      ..lineTo(left + r, top)
+      ..quadraticBezierTo(left, top, left, top + r)
+      ..lineTo(left, bottom - r)
+      ..quadraticBezierTo(left, bottom, left + r, bottom)
+      ..lineTo(right - r, bottom)
+      ..quadraticBezierTo(right, bottom, right, bottom - r)
+      ..lineTo(right, h * 0.46);
+    canvas.drawPath(box, boxStroke);
+
+    // Sleek stylus dipping diagonally into the open top-right corner.
+    final pen = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.75
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(Offset(w * 0.48, h * 0.52), Offset(w * 0.85, h * 0.15), pen);
+
+    // Subtle accent glint at the stylus tip.
+    canvas.drawCircle(Offset(w * 0.45, h * 0.55), 1.35, Paint()..color = accent);
+  }
+
+  @override
+  bool shouldRepaint(_NewChatGlyphPainter oldDelegate) => oldDelegate.color != color || oldDelegate.accent != accent;
+}
+
+/// Three crisp, evenly balanced horizontal dots for the overflow menu.
+class _MoreDotsGlyphPainter extends CustomPainter {
+  const _MoreDotsGlyphPainter({required this.color});
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = color;
+    final cy = size.height * 0.5;
+    final r = 1.55;
+    for (final x in [size.width * 0.22, size.width * 0.50, size.width * 0.78]) {
+      canvas.drawCircle(Offset(x, cy), r, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_MoreDotsGlyphPainter oldDelegate) => oldDelegate.color != color;
 }

@@ -3,11 +3,14 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mewhub/core/i18n.dart';
 import 'package:mewhub/core/paths.dart';
 import 'package:mewhub/data/backup.dart';
 import 'package:mewhub/data/models_misc.dart';
 import 'package:mewhub/ui/pages/backup_browser_page.dart';
+import 'package:mewhub/ui/pages/backup_restore.dart';
 import 'package:mewhub/ui/settings/webdav_dialog.dart';
+import 'package:mewhub/ui/theme.dart';
 
 LocalBackup _local(String name, {DateTime? at, int size = 10}) =>
     LocalBackup(name: name, path: '/tmp/$name', size: size, modified: at ?? DateTime(2026, 1, 1));
@@ -248,6 +251,191 @@ void main() {
       expect(delete.onPressed, isNull);
       expect(apply.onPressed, isNull);
     });
+
+    testWidgets('live download transferProgress renders percentage, bytes, speed and cancel action', (tester) async {
+      var cancelled = false;
+      final item = entry(remote: true);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: MewTheme.light(0),
+          home: Scaffold(
+            body: BackupTile(
+              entry: item,
+              busy: true,
+              downloading: true,
+              transferProgress: const BackupTransferProgress(
+                phase: BackupTransferPhase.downloading,
+                transferredBytes: 12 * 1024 * 1024,
+                totalBytes: 20 * 1024 * 1024,
+                bytesPerSecond: 3.5 * 1024 * 1024,
+              ),
+              onApply: () {},
+              onDownload: () {},
+              onCancelDownload: () => cancelled = true,
+              onDeleteLocal: () {},
+              onDeleteCloud: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 250));
+
+      expect(find.text('正在下载 60%'), findsOneWidget);
+      expect(find.text('12.0 MB / 20.0 MB'), findsOneWidget);
+      expect(find.text('3.50 MB/s'), findsOneWidget);
+      expect(find.byType(BackupTransferProgressBar), findsOneWidget);
+      await tester.tap(find.byKey(ValueKey('backup-${item.name}-cancel')));
+      expect(cancelled, isTrue);
+    });
+
+    testWidgets('downloading tile with live speed stays overflow-free on a narrow screen at 2x text', (tester) async {
+      tester.view.physicalSize = const Size(280, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final item = entry(remote: true);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: MewTheme.dark(0),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(2), disableAnimations: true),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: BackupTile(
+              entry: item,
+              busy: true,
+              downloading: true,
+              transferProgress: const BackupTransferProgress(
+                phase: BackupTransferPhase.downloading,
+                transferredBytes: 12 * 1024 * 1024,
+                totalBytes: 20 * 1024 * 1024,
+                bytesPerSecond: 3.5 * 1024 * 1024,
+              ),
+              onApply: () {},
+              onDownload: () {},
+              onCancelDownload: () {},
+              onDeleteLocal: () {},
+              onDeleteCloud: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('BackupTransferProgressCard and BackupTransferDialog', () {
+    testWidgets('transitions cleanly through preparing, archiving, uploading, finalizing and completed', (
+      tester,
+    ) async {
+      var cancelled = false;
+      final notifier = ValueNotifier<BackupTransferProgress>(
+        const BackupTransferProgress(phase: BackupTransferPhase.preparing, indeterminate: true),
+      );
+      addTearDown(notifier.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: MewTheme.light(0),
+          home: Scaffold(
+            body: BackupTransferDialog(
+              progress: notifier,
+              kind: BackupTransferKind.upload,
+              fileName: 'mewhub_backup_20261224_131000.zip',
+              onCancel: () => cancelled = true,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text(MewL10n.backupPhasePreparing), findsOneWidget);
+      expect(find.text('…'), findsOneWidget);
+      expect(find.byKey(const ValueKey('backup-transfer-cancel')), findsOneWidget);
+
+      notifier.value = const BackupTransferProgress(
+        phase: BackupTransferPhase.archiving,
+        fraction: 0.45,
+        completedItems: 2,
+        totalItems: 4,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(MewL10n.backupPhaseArchiving), findsOneWidget);
+      expect(find.text('45%'), findsOneWidget);
+      expect(find.text('2 / 4 项'), findsOneWidget);
+
+      notifier.value = const BackupTransferProgress(
+        phase: BackupTransferPhase.uploading,
+        transferredBytes: 12 * 1024 * 1024,
+        totalBytes: 20 * 1024 * 1024,
+        bytesPerSecond: 3.2 * 1024 * 1024,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(MewL10n.backupPhaseUploading), findsOneWidget);
+      expect(find.text('60%'), findsOneWidget);
+      expect(find.text('12.0 MB / 20.0 MB'), findsOneWidget);
+      expect(find.text('3.20 MB/s'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('backup-transfer-cancel')));
+      expect(cancelled, isTrue);
+
+      notifier.value = const BackupTransferProgress(
+        phase: BackupTransferPhase.finalizing,
+        transferredBytes: 20 * 1024 * 1024,
+        totalBytes: 20 * 1024 * 1024,
+        indeterminate: true,
+      );
+      await tester.pump();
+      expect(find.text(MewL10n.backupPhaseFinalizing), findsOneWidget);
+      expect(find.byKey(const ValueKey('backup-transfer-cancel')), findsNothing);
+
+      notifier.value = const BackupTransferProgress(
+        phase: BackupTransferPhase.completed,
+        transferredBytes: 20 * 1024 * 1024,
+        totalBytes: 20 * 1024 * 1024,
+        fraction: 1.0,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(MewL10n.backupPhaseCompleted), findsOneWidget);
+      expect(find.text('100%'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('shows failure detail and close button, and settles in dark reduced-motion mode', (tester) async {
+      var closed = false;
+      final notifier = ValueNotifier<BackupTransferProgress>(
+        const BackupTransferProgress(phase: BackupTransferPhase.preparing, indeterminate: true),
+      );
+      addTearDown(notifier.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: MewTheme.dark(2),
+          builder: (context, child) =>
+              MediaQuery(data: MediaQuery.of(context).copyWith(disableAnimations: true), child: child!),
+          home: Scaffold(
+            body: BackupTransferDialog(
+              progress: notifier,
+              kind: BackupTransferKind.restore,
+              onClose: () => closed = true,
+            ),
+          ),
+        ),
+      );
+      // Indeterminate phase settles cleanly when reduced motion is enabled.
+      await tester.pumpAndSettle();
+      expect(find.text(MewL10n.backupPhasePreparing), findsOneWidget);
+
+      notifier.value = const BackupTransferProgress(
+        phase: BackupTransferPhase.failed,
+        detail: 'HTTP 507: Insufficient Storage',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(MewL10n.backupPhaseFailed), findsOneWidget);
+      expect(find.text('HTTP 507: Insufficient Storage'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('backup-transfer-close')));
+      expect(closed, isTrue);
+      expect(tester.takeException(), isNull);
+    });
   });
 
   group('WebDAV server dialog', () {
@@ -306,6 +494,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(TextField), findsNothing);
       expect(result?.path, 'mewhub_backups');
+    });
+
+    testWidgets('test connection button validates URL and displays status badge', (tester) async {
+      await open(tester, const WebDavConfig(), (_) {});
+      expect(find.text(MewL10n.webdavNotConfigured), findsOneWidget);
+      await tester.enterText(find.byKey(const ValueKey('webdav-url')), 'invalid-url');
+      await tester.tap(find.byKey(const ValueKey('webdav-test')));
+      await tester.pumpAndSettle();
+      expect(find.text('请填写完整的 http(s):// 服务器地址'), findsOneWidget);
     });
   });
 }

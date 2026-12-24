@@ -68,44 +68,73 @@ void main() {
   }
 
   for (final lang in [AppLang.zh, AppLang.en]) {
-    testWidgets('creation keeps an import-method menu and opens API key settings: ${lang.name}', (tester) async {
+    testWidgets('tapping Add opens provider setup directly without intermediate API key picker: ${lang.name}', (
+      tester,
+    ) async {
       store.update((s) => s.copyWith(language: lang));
       await tester.runAsync(store.flush);
       await mount(tester, const ProvidersPage());
-      final idsBeforeCancel = store.value.providers.map((provider) => provider.id).toSet();
-      await tester.tap(find.byType(FloatingActionButton));
-      await tester.pumpAndSettle();
-      final sheet = find.byType(BottomSheet);
-      expect(store.value.providers.map((provider) => provider.id).toSet(), idsBeforeCancel);
-      Navigator.of(tester.element(sheet)).pop();
-      await tester.pumpAndSettle();
-      expect(store.value.providers.map((provider) => provider.id).toSet(), idsBeforeCancel);
+      final idsBeforeAdd = store.value.providers.map((provider) => provider.id).toSet();
 
+      // First tap Add and back out untouched — no bottom sheet and no stray ghost provider.
       await tester.tap(find.byType(FloatingActionButton));
       await tester.pumpAndSettle();
-      final option = lang == AppLang.zh ? '从 API KEY 导入' : 'Import from API key';
-      expect(find.text(lang == AppLang.zh ? '选择导入方式' : 'Choose import method'), findsOneWidget);
-      expect(find.text(option), findsOneWidget);
-      expect(find.text('OpenAI Chat Completions'), findsNothing);
-      expect(find.text('Anthropic Messages'), findsNothing);
-      expect(find.text('Google Gemini'), findsNothing);
-      await tester.tap(find.text(option));
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(find.text(lang == AppLang.zh ? '选择导入方式' : 'Choose import method'), findsNothing);
+      expect(find.text(lang == AppLang.zh ? '从 API KEY 导入' : 'Import from API key'), findsNothing);
+      expect(find.byType(ProviderDetailPage), findsOneWidget);
+      expect(find.widgetWithText(TextField, 'API Key'), findsOneWidget);
+      expect(find.widgetWithText(TextField, 'Base URL'), findsOneWidget);
+      expect(find.byType(DropdownButton<String>), findsOneWidget);
+      expect(find.byIcon(Icons.qr_code_scanner_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.content_paste_go_rounded), findsOneWidget);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(store.value.providers.map((provider) => provider.id).toSet(), idsBeforeAdd);
+
+      // Tap Add again, enter an API key directly, and verify it persists.
+      await tester.tap(find.byType(FloatingActionButton));
+      await tester.pumpAndSettle();
+      expect(find.byType(ProviderDetailPage), findsOneWidget);
+      final detail = tester.widget<ProviderDetailPage>(find.byType(ProviderDetailPage));
+      expect(idsBeforeAdd.contains(detail.providerId), isFalse);
+
+      await tester.enterText(find.widgetWithText(TextField, 'API Key'), 'sk-direct-setup-test');
+      await tester.tap(find.text(lang == AppLang.zh ? '保存' : 'Save'));
       await tester.pump();
       await tester.runAsync(store.flush);
       await tester.pumpAndSettle();
-      expect(find.byType(ProviderDetailPage), findsOneWidget);
-      expect(find.widgetWithText(TextField, 'API Key'), findsOneWidget);
-      expect(find.byType(DropdownButton<String>), findsOneWidget);
-      final detail = tester.widget<ProviderDetailPage>(find.byType(ProviderDetailPage));
-      expect(idsBeforeCancel.contains(detail.providerId), isFalse);
-      expect(store.value.providers.length, idsBeforeCancel.length + 1);
+
+      expect(find.byType(ProvidersPage), findsOneWidget);
+      expect(store.value.providers.length, idsBeforeAdd.length + 1);
       final created = store.value.providers.firstWhere((provider) => provider.id == detail.providerId);
       expect(created.kind, ProviderKind.openai);
       expect(created.baseUrl, urls[ProviderKind.openai]);
+      expect(created.apiKey, 'sk-direct-setup-test');
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
     });
   }
+
+  testWidgets('quick preset chips in direct setup fill name, URL, and protocol', (tester) async {
+    await mount(tester, const ProvidersPage());
+    await tester.tap(find.byType(FloatingActionButton));
+    await tester.pumpAndSettle();
+    final detail = tester.widget<ProviderDetailPage>(find.byType(ProviderDetailPage));
+
+    await tester.tap(find.widgetWithText(ChoiceChip, 'DeepSeek'));
+    await tester.runAsync(store.flush);
+    await tester.pumpAndSettle();
+
+    final created = store.value.providers.firstWhere((provider) => provider.id == detail.providerId);
+    expect(created.name, 'DeepSeek');
+    expect(created.baseUrl, 'https://api.deepseek.com/v1');
+    expect(created.kind, ProviderKind.openai);
+    expect(created.useResponsesApi, isFalse);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
 
   for (final initial in ProviderKind.values) {
     testWidgets('default Base URL follows protocol changes from ${initial.name}', (tester) async {

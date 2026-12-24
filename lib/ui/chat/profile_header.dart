@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../../core/i18n.dart';
+import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/motion.dart';
 
-class UserProfileHeader extends StatelessWidget {
+class UserProfileHeader extends StatefulWidget {
   const UserProfileHeader({super.key, required this.name, required this.avatar, required this.onTap});
 
   final String name;
@@ -11,71 +13,95 @@ class UserProfileHeader extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<UserProfileHeader> createState() => _UserProfileHeaderState();
+}
+
+class _UserProfileHeaderState extends State<UserProfileHeader> {
+  bool _pressed = false;
+
+  @override
   Widget build(BuildContext context) {
-    final displayName = name.trim().isEmpty ? 'Mew' : name.trim();
-    final scheme = Theme.of(context).colorScheme;
+    final displayName = widget.name.trim().isEmpty ? 'Mew' : widget.name.trim();
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final mew = MewThemeColors.of(context);
+    final dark = theme.brightness == Brightness.dark;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 14, 12, 6),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          key: const ValueKey('user-profile-header'),
-          borderRadius: BorderRadius.circular(18),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
-            child: Row(
-              children: [
-                Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    ClipOval(
-                      child: AvatarView(value: avatar, fallback: displayName, size: 58),
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+      child: AnimatedScale(
+        scale: _pressed ? 0.985 : 1.0,
+        duration: MewMotion.duration(context, MewMotion.instant),
+        curve: MewMotion.decelerate,
+        child: Material(
+          color: mew.cardSurface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: BorderSide(color: mew.cardBorder.withValues(alpha: dark ? 0.88 : 0.85), width: 0.85),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            key: const ValueKey('user-profile-header'),
+            onTap: widget.onTap,
+            onHighlightChanged: (v) {
+              if (_pressed != v) setState(() => _pressed = v);
+            },
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(10, 10, 12, 10),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(2.5),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(color: scheme.primary.withValues(alpha: 0.32), width: 1.5),
                     ),
-                    Positioned(
-                      right: -2,
-                      bottom: -2,
-                      child: Container(
-                        width: 22,
-                        height: 22,
-                        decoration: BoxDecoration(
-                          color: scheme.secondaryContainer,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: scheme.surface, width: 2),
-                        ),
-                        child: Icon(Icons.edit_rounded, size: 12, color: scheme.onSecondaryContainer),
-                      ),
+                    child: ClipOval(
+                      child: AvatarView(value: widget.avatar, fallback: displayName, size: 46),
                     ),
-                  ],
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Flexible(
-                            child: Text(
-                              displayName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Icon(Icons.edit_outlined, size: 17, color: scheme.onSurfaceVariant),
-                        ],
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        _greeting(),
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
-                      ),
-                    ],
                   ),
-                ),
-              ],
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          displayName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.2,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          _greeting(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      color: mew.accentSoft.withValues(alpha: dark ? 0.85 : 0.95),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: mew.cardBorder.withValues(alpha: 0.72), width: 0.75),
+                    ),
+                    child: Center(
+                      child: CustomPaint(
+                        size: const Size.square(15),
+                        painter: _ProfileEditGlyphPainter(color: scheme.primary),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -85,8 +111,40 @@ class UserProfileHeader extends StatelessWidget {
 
   String _greeting() {
     final hour = DateTime.now().hour;
-    if (hour < 12) return t('早上好 👋', 'Good morning 👋');
-    if (hour < 18) return t('下午好 👋', 'Good afternoon 👋');
-    return t('晚上好 👋', 'Good evening 👋');
+    if (hour < 12) return t('早上好', 'Good morning');
+    if (hour < 18) return t('下午好', 'Good afternoon');
+    return t('晚上好', 'Good evening');
   }
+}
+
+/// Minimal stylus glyph indicating the profile card can be edited.
+class _ProfileEditGlyphPainter extends CustomPainter {
+  const _ProfileEditGlyphPainter({required this.color});
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    final pen = Path()
+      ..moveTo(w * 0.20, h * 0.80)
+      ..lineTo(w * 0.27, h * 0.57)
+      ..lineTo(w * 0.69, h * 0.15)
+      ..quadraticBezierTo(w * 0.77, h * 0.08, w * 0.85, h * 0.16)
+      ..quadraticBezierTo(w * 0.92, h * 0.23, w * 0.85, h * 0.31)
+      ..lineTo(w * 0.43, h * 0.73)
+      ..close();
+    canvas.drawPath(pen, paint);
+    canvas.drawLine(Offset(w * 0.57, h * 0.27), Offset(w * 0.73, h * 0.43), paint);
+  }
+
+  @override
+  bool shouldRepaint(_ProfileEditGlyphPainter oldDelegate) => oldDelegate.color != color;
 }

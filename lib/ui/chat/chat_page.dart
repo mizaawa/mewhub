@@ -666,7 +666,7 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
           backgroundColor: Colors.transparent,
           extendBodyBehindAppBar: true,
           drawer: wide ? null : const ChatDrawer(),
-          drawerEdgeDragWidth: 28,
+          drawerEdgeDragWidth: 18,
           drawerEnableOpenDragGesture: !_mapOpen,
           appBar: _appBar(context, c, wide, inMap: _mapOpen),
           body: body,
@@ -738,6 +738,10 @@ class _ChatPageState extends State<ChatPage> with SingleTickerProviderStateMixin
         _setMap(!_mapOpen);
       case 'search':
         _setMap(true, search: true);
+      case 'branch':
+        if (conv.nodes.isEmpty) return;
+        final branched = await app.branchConversation(conv.id);
+        if (branched != null && mounted) toast(context, MewL10n.branchCreated);
       case 'export':
         await showChatExportSheet(context, conv, c.assistant);
       case 'usage':
@@ -841,18 +845,31 @@ class _SummaryDivider extends StatelessWidget {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
           child: Row(
             children: [
-              const Expanded(child: Divider()),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                child: Text(
-                  t('以上内容已压缩', 'Context compressed above'),
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
+              Expanded(child: Divider(color: scheme.outlineVariant.withValues(alpha: 0.7))),
+              Container(
+                margin: const EdgeInsets.symmetric(horizontal: 10),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                decoration: BoxDecoration(
+                  color: scheme.surfaceContainerHigh.withValues(alpha: 0.7),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.65), width: 0.7),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.compress_rounded, size: 12, color: scheme.primary),
+                    const SizedBox(width: 5),
+                    Text(
+                      t('以上内容已压缩', 'Context compressed above'),
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
+                    ),
+                  ],
                 ),
               ),
-              const Expanded(child: Divider()),
+              Expanded(child: Divider(color: scheme.outlineVariant.withValues(alpha: 0.7))),
             ],
           ),
         ),
@@ -872,8 +889,9 @@ class _Suggestions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final disableAnim = MediaQuery.disableAnimationsOf(context);
     return AnimatedSize(
-      duration: const Duration(milliseconds: 300),
+      duration: disableAnim ? Duration.zero : const Duration(milliseconds: 260),
       curve: Curves.easeOutCubic,
       child: items.isEmpty
           ? const SizedBox(width: double.infinity)
@@ -897,7 +915,7 @@ class _Suggestions extends StatelessWidget {
                       decoration: BoxDecoration(
                         color: scheme.surfaceContainerLowest,
                         borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: scheme.primary.withValues(alpha: 0.22)),
+                        border: Border.all(color: scheme.primary.withValues(alpha: 0.24), width: 0.85),
                         boxShadow: [
                           BoxShadow(
                             color: scheme.shadow.withValues(alpha: 0.08),
@@ -961,7 +979,10 @@ class _Welcome extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    final disableAnim = MediaQuery.disableAnimationsOf(context);
     final store = context.watch<SettingsStore>();
     final a = store.value.currentAssistant;
     final hasModel = store.value.allModels().isNotEmpty;
@@ -981,11 +1002,25 @@ class _Welcome extends StatelessWidget {
             children: [
               EntranceFx(
                 child: TweenAnimationBuilder<double>(
-                  tween: Tween(begin: 0.6, end: 1),
-                  duration: const Duration(milliseconds: 900),
-                  curve: Curves.elasticOut,
+                  tween: Tween(begin: disableAnim ? 1.0 : 0.72, end: 1.0),
+                  duration: disableAnim ? Duration.zero : const Duration(milliseconds: 620),
+                  curve: Curves.easeOutBack,
                   builder: (context, v, child) => Transform.scale(scale: v, child: child),
-                  child: AvatarView(value: a.avatar.isEmpty ? '🐱' : a.avatar, fallback: a.name, size: 76),
+                  child: Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(color: scheme.primary.withValues(alpha: 0.25), width: 1.5),
+                      boxShadow: [
+                        BoxShadow(
+                          color: scheme.primary.withValues(alpha: dark ? 0.18 : 0.14),
+                          blurRadius: 24,
+                          offset: const Offset(0, 8),
+                        ),
+                      ],
+                    ),
+                    child: AvatarView(value: a.avatar.isEmpty ? '🐱' : a.avatar, fallback: a.name, size: 74),
+                  ),
                 ),
               ),
               const SizedBox(height: 18),
@@ -993,8 +1028,7 @@ class _Welcome extends StatelessWidget {
                 index: 1,
                 child: Text(
                   a.name.isEmpty ? 'MewHub' : a.name,
-                  style: Theme.of(context).textTheme.headlineSmall
-                      ?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -0.5),
+                  style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -0.5),
                 ),
               ),
               const SizedBox(height: 6),
@@ -1004,10 +1038,10 @@ class _Welcome extends StatelessWidget {
                   hasModel
                       ? t('今天想聊点什么？', 'What shall we talk about?')
                       : t('先去设置里添加一个供应商吧', 'Add a provider in Settings to begin'),
-                  style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: scheme.onSurfaceVariant),
+                  style: theme.textTheme.bodyLarge?.copyWith(color: scheme.onSurfaceVariant),
                 ),
               ),
-              const SizedBox(height: 28),
+              const SizedBox(height: 26),
               if (hasModel)
                 for (var i = 0; i < ideas.length; i++)
                   EntranceFx(
@@ -1019,18 +1053,42 @@ class _Welcome extends StatelessWidget {
                         child: Container(
                           width: double.infinity,
                           constraints: const BoxConstraints(maxWidth: 420),
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                           decoration: BoxDecoration(
-                            color: scheme.surfaceContainerLowest.withValues(alpha: 0.8),
+                            color: scheme.surfaceContainerLowest.withValues(alpha: dark ? 0.85 : 0.9),
                             borderRadius: BorderRadius.circular(18),
-                            border: Border.all(color: scheme.outlineVariant),
+                            border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.78), width: 0.85),
+                            boxShadow: [
+                              BoxShadow(
+                                color: scheme.shadow.withValues(alpha: dark ? 0.16 : 0.045),
+                                blurRadius: 12,
+                                offset: const Offset(0, 4),
+                              ),
+                            ],
                           ),
                           child: Row(
                             children: [
-                              Icon(ideas[i].$1, size: 20, color: scheme.primary),
+                              Container(
+                                width: 32,
+                                height: 32,
+                                decoration: BoxDecoration(
+                                  color: scheme.primary.withValues(alpha: 0.11),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Icon(ideas[i].$1, size: 17, color: scheme.primary),
+                              ),
                               const SizedBox(width: 12),
-                              Expanded(child: Text(ideas[i].$2, style: Theme.of(context).textTheme.bodyMedium)),
-                              Icon(Icons.arrow_forward_rounded, size: 16, color: scheme.onSurfaceVariant),
+                              Expanded(
+                                child: Text(
+                                  ideas[i].$2,
+                                  style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
+                                ),
+                              ),
+                              Icon(
+                                Icons.arrow_forward_rounded,
+                                size: 16,
+                                color: scheme.onSurfaceVariant.withValues(alpha: 0.75),
+                              ),
                             ],
                           ),
                         ),

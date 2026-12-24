@@ -188,4 +188,20 @@ void main() {
     expect(await loadSiteIcon(Uri.parse(zakoBaseUrl), client: offline), isNull);
     offline.close();
   });
+
+  test('every built-in provider has tuned branding and custom providers get deterministic monograms', () {
+    for (final provider in defaultProviders()) {
+      final style = provider.brandStyle;
+      expect(builtInProviderBrandStyles.containsKey(provider.id), isTrue, reason: provider.id);
+      if (style.surface == ProviderIconSurface.lightMonochromeBadge) {
+        expect(style.darkColorMatrix, hasLength(20), reason: '${provider.id} must adapt in dark mode');
+      }
+    }
+    expect(providerMonogram('My Gateway'), 'MG');
+    expect(providerMonogram('OpenRouter'), 'OR');
+    expect(providerMonogram('Ollama'), 'O');
+    expect(providerMonogram('自定义供应商'), '自');
+    expect(providerMonogram('   '), 'P');
+    expect(customProviderBrandStyle('my-gateway'), equals(customProviderBrandStyle('my-gateway')));
+  });
 }

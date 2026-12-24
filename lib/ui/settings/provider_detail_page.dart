@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
@@ -22,18 +23,107 @@ import '../widgets/common.dart';
 import '../widgets/motion.dart';
 import '../widgets/provider_logo.dart';
 import 'model_edit_sheet.dart';
+import 'providers_page.dart';
+import 'qr_pages.dart';
 
 class ProviderDetailPage extends StatefulWidget {
-  const ProviderDetailPage({super.key, required this.providerId});
+  const ProviderDetailPage({super.key, required this.providerId, this.initialProvider});
+
   final String providerId;
+
+  /// When provided, opens directly in creation/setup mode for a new provider
+  /// draft without requiring an intermediate chooser step.
+  final ProviderConfig? initialProvider;
 
   @override
   State<ProviderDetailPage> createState() => _ProviderDetailPageState();
 }
 
+class _QuickPreset {
+  const _QuickPreset({
+    required this.label,
+    required this.name,
+    required this.kind,
+    required this.baseUrl,
+    this.useResponsesApi = false,
+    this.promptCaching = false,
+    this.balanceUrl = '',
+    this.balancePath = '',
+  });
+
+  final String label;
+  final String name;
+  final ProviderKind kind;
+  final String baseUrl;
+  final bool useResponsesApi;
+  final bool promptCaching;
+  final String balanceUrl;
+  final String balancePath;
+}
+
+const _quickPresets = <_QuickPreset>[
+  _QuickPreset(
+    label: 'OpenAI',
+    name: 'OpenAI',
+    kind: ProviderKind.openai,
+    baseUrl: 'https://api.openai.com/v1',
+    useResponsesApi: true,
+  ),
+  _QuickPreset(
+    label: 'Anthropic',
+    name: 'Anthropic',
+    kind: ProviderKind.anthropic,
+    baseUrl: 'https://api.anthropic.com/v1',
+    promptCaching: true,
+  ),
+  _QuickPreset(
+    label: 'Gemini',
+    name: 'Gemini',
+    kind: ProviderKind.google,
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+  ),
+  _QuickPreset(
+    label: 'DeepSeek',
+    name: 'DeepSeek',
+    kind: ProviderKind.openai,
+    baseUrl: 'https://api.deepseek.com/v1',
+    balanceUrl: '{{baseUrl}}/user/balance',
+    balancePath: 'balance_infos.0.total_balance',
+  ),
+  _QuickPreset(
+    label: 'OpenRouter',
+    name: 'OpenRouter',
+    kind: ProviderKind.openai,
+    baseUrl: 'https://openrouter.ai/api/v1',
+    balanceUrl: '{{baseUrl}}/credits',
+    balancePath: 'data.total_credits',
+  ),
+  _QuickPreset(
+    label: 'SiliconFlow',
+    name: '硅基流动 SiliconFlow',
+    kind: ProviderKind.openai,
+    baseUrl: 'https://api.siliconflow.cn/v1',
+    balanceUrl: '{{baseUrl}}/user/info',
+    balancePath: 'data.totalBalance',
+  ),
+  _QuickPreset(
+    label: 'Moonshot',
+    name: '月之暗面 Moonshot',
+    kind: ProviderKind.openai,
+    baseUrl: 'https://api.moonshot.cn/v1',
+    balanceUrl: '{{baseUrl}}/users/me/balance',
+    balancePath: 'data.available_balance',
+  ),
+  _QuickPreset(label: 'xAI', name: 'xAI', kind: ProviderKind.openai, baseUrl: 'https://api.x.ai/v1'),
+];
+
 class _ProviderDetailPageState extends State<ProviderDetailPage> {
   late final SettingsStore _store = context.read<SettingsStore>();
-  late ProviderConfig _p = _store.value.providers.firstWhere((e) => e.id == widget.providerId);
+  late final bool _isNew =
+      widget.initialProvider != null && !_store.value.providers.any((e) => e.id == widget.providerId);
+  late ProviderConfig _p =
+      widget.initialProvider ?? _store.value.providers.firstWhere((e) => e.id == widget.providerId);
+  late bool _persisted = !_isNew;
   late final _name = TextEditingController(text: _p.name);
   late final _url = TextEditingController(text: _p.baseUrl);
   late final _key = TextEditingController(text: _p.apiKey);
@@ -45,6 +135,20 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
   bool _fetching = false;
   bool _deleted = false;
   String? _balance;
+  String? _activePreset;
+
+  bool get _hasDraftEdits {
+    final init = widget.initialProvider;
+    if (init == null) return true;
+    return _persisted ||
+        _key.text.trim().isNotEmpty ||
+        _name.text.trim() != init.name ||
+        _url.text.trim() != init.baseUrl ||
+        _p.kind != init.kind ||
+        _p.useResponsesApi != init.useResponsesApi ||
+        _p.models.isNotEmpty ||
+        _p.proxyId.isNotEmpty;
+  }
 
   @override
   void dispose() {
@@ -55,21 +159,42 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
   }
 
   void _save(ProviderConfig p) {
+    _persisted = true;
     setState(() => _p = p);
     _store.upsertProvider(p);
   }
 
-  void _saveFields() => _save(
-    _p.copyWith(
-      name: _name.text.trim().isEmpty ? _p.name : _name.text.trim(),
-      baseUrl: _url.text.trim(),
-      apiKey: _key.text.trim(),
-      chatPath: _chatPath.text.trim().isEmpty ? '/chat/completions' : _chatPath.text.trim(),
-      responsesPath: _respPath.text.trim().isEmpty ? '/responses' : _respPath.text.trim(),
-      balanceUrl: _balUrl.text.trim(),
-      balancePath: _balPath.text.trim(),
-    ),
+  ProviderConfig _collectFields() => _p.copyWith(
+    name: _name.text.trim().isEmpty ? _p.name : _name.text.trim(),
+    baseUrl: _url.text.trim(),
+    apiKey: _key.text.trim(),
+    chatPath: _chatPath.text.trim().isEmpty ? '/chat/completions' : _chatPath.text.trim(),
+    responsesPath: _respPath.text.trim().isEmpty ? '/responses' : _respPath.text.trim(),
+    balanceUrl: _balUrl.text.trim(),
+    balancePath: _balPath.text.trim(),
   );
+
+  void _saveFields() => _save(_collectFields());
+
+  void _applyPreset(_QuickPreset preset) {
+    HapticFeedback.selectionClick();
+    _name.text = preset.name;
+    _url.text = preset.baseUrl;
+    _balUrl.text = preset.balanceUrl;
+    _balPath.text = preset.balancePath;
+    _activePreset = preset.label;
+    _save(
+      _p.copyWith(
+        name: preset.name,
+        kind: preset.kind,
+        baseUrl: preset.baseUrl,
+        useResponsesApi: preset.useResponsesApi,
+        promptCaching: preset.promptCaching,
+        balanceUrl: preset.balanceUrl,
+        balancePath: preset.balancePath,
+      ),
+    );
+  }
 
   void _changeProtocol(String? value) {
     if (value == null) return;
@@ -83,6 +208,39 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
       _url.text = kind.defaultBaseUrl;
     }
     _save(_p.copyWith(kind: kind, useResponsesApi: value == 'responses', baseUrl: _url.text.trim()));
+  }
+
+  Future<void> _pasteApiKey() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final pasted = data?.text?.trim() ?? '';
+    if (pasted.isEmpty) {
+      if (mounted) toast(context, t('剪贴板为空', 'Clipboard is empty'), error: true);
+      return;
+    }
+    await HapticFeedback.selectionClick();
+    _key.text = pasted;
+    _saveFields();
+    if (mounted) toast(context, t('已粘贴 API Key', 'Pasted API key'));
+  }
+
+  Future<void> _importFromQr() async {
+    final code = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => const QrScanPage()));
+    if (code == null || !mounted) return;
+    final imported = await importProviderCode(context, code);
+    if (imported && mounted && _isNew && !_persisted) {
+      _deleted = true;
+      Navigator.of(context).pop();
+    }
+  }
+
+  Future<void> _importFromClipboard() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    if (data?.text == null || !mounted) return;
+    final imported = await importProviderCode(context, data!.text!);
+    if (imported && mounted && _isNew && !_persisted) {
+      _deleted = true;
+      Navigator.of(context).pop();
+    }
   }
 
   Future<void> _fetchModels() async {
@@ -239,80 +397,154 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final settings = context.watch<SettingsStore>().value;
     final selectedProxy = settings.proxies.where((e) => e.id == _p.proxyId).firstOrNull;
     final defaultProxy = settings.proxies.where((e) => e.id == settings.defaultProxyId).firstOrNull;
     final isOpenAi = _p.kind == ProviderKind.openai;
+    final livePreview = _p.copyWith(
+      name: _name.text.trim().isEmpty ? _p.name : _name.text.trim(),
+      apiKey: _key.text.trim(),
+    );
+
     return PopScope(
-      // Saving on pop would re-add a provider that was just deleted.
+      // Saving on pop would re-add a deleted provider or persist an untouched new draft.
       onPopInvokedWithResult: (didPop, _) {
-        if (!_deleted) _saveFields();
+        if (_deleted) return;
+        if (_isNew && !_hasDraftEdits) return;
+        _saveFields();
       },
       child: Scaffold(
         appBar: AppBar(
-          title: Text(_p.name),
-          actions: [
-            IconButton(tooltip: t('分享', 'Share'), icon: const Icon(Icons.qr_code_2_rounded), onPressed: _share),
-            if (!_p.isZako)
-              IconButton(
-                tooltip: t('删除', 'Delete'),
-                icon: Icon(Icons.delete_outline_rounded, color: scheme.error),
-                onPressed: () async {
-                  if (await confirm(context, t('删除「${_p.name}」？', 'Delete "${_p.name}"?'), destructive: true)) {
-                    _deleted = true;
-                    _store.removeProvider(_p.id);
-                    if (context.mounted) Navigator.pop(context);
-                  }
-                },
+          title: Row(
+            children: [
+              if (!_p.isZako) ...[
+                ProviderLogo(provider: livePreview, size: 30, showStatusDot: true),
+                const SizedBox(width: 10),
+              ],
+              Expanded(
+                child: Text(
+                  _isNew && !_persisted ? t('添加供应商', 'Add provider') : livePreview.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
+            ],
+          ),
+          actions: [
+            if (_isNew) ...[
+              IconButton(
+                tooltip: t('扫码导入', 'Scan QR'),
+                icon: const Icon(Icons.qr_code_scanner_rounded),
+                onPressed: _importFromQr,
+              ),
+              IconButton(
+                tooltip: t('从剪贴板导入', 'Import from clipboard'),
+                icon: const Icon(Icons.content_paste_go_rounded),
+                onPressed: _importFromClipboard,
+              ),
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: FilledButton.tonal(
+                  style: FilledButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  ),
+                  onPressed: () {
+                    _saveFields();
+                    Navigator.of(context).pop();
+                  },
+                  child: Text(t('保存', 'Save')),
+                ),
+              ),
+            ] else ...[
+              IconButton(tooltip: t('分享', 'Share'), icon: const Icon(Icons.qr_code_2_rounded), onPressed: _share),
+              if (!_p.isZako)
+                IconButton(
+                  tooltip: t('删除', 'Delete'),
+                  icon: Icon(Icons.delete_outline_rounded, color: scheme.error),
+                  onPressed: () async {
+                    if (await confirm(context, t('删除「${_p.name}」？', 'Delete "${_p.name}"?'), destructive: true)) {
+                      _deleted = true;
+                      _store.removeProvider(_p.id);
+                      if (context.mounted) Navigator.pop(context);
+                    }
+                  },
+                ),
+            ],
           ],
         ),
         body: ListView(
-          padding: const EdgeInsets.only(bottom: 40),
+          padding: const EdgeInsets.only(bottom: 44),
           children: [
             if (_p.isZako)
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                child: FilledButton.tonal(
-                  onPressed: _openZako,
-                  style: FilledButton.styleFrom(
-                    padding: const EdgeInsets.all(16),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                  ),
-                  child: Row(
-                    children: [
-                      ProviderLogo(provider: _p, size: 40),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(t('前往 Zako AI', 'Visit Zako AI'), style: const TextStyle(fontWeight: FontWeight.w700)),
-                            const SizedBox(height: 3),
-                            const Text(zakoWebsiteHost, style: TextStyle(fontSize: 12)),
-                          ],
-                        ),
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                child: Pressable(
+                  scale: 0.985,
+                  onTap: _openZako,
+                  child: Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          scheme.primaryContainer.withValues(alpha: dark ? 0.55 : 0.72),
+                          scheme.secondaryContainer.withValues(alpha: dark ? 0.35 : 0.55),
+                        ],
                       ),
-                      const OfficialProviderTag(),
-                      const SizedBox(width: 10),
-                      const Icon(Icons.open_in_new_rounded, size: 20),
-                    ],
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: scheme.primary.withValues(alpha: dark ? 0.32 : 0.24)),
+                    ),
+                    child: Row(
+                      children: [
+                        ProviderLogo(provider: _p, size: 42),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                t('前往 Zako AI', 'Visit Zako AI'),
+                                style: Theme.of(context).textTheme.titleSmall
+                                    ?.copyWith(fontWeight: FontWeight.w700, color: scheme.onPrimaryContainer),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                zakoWebsiteHost,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: scheme.onPrimaryContainer.withValues(alpha: 0.78),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const OfficialProviderTag(),
+                        const SizedBox(width: 8),
+                        Icon(Icons.open_in_new_rounded, size: 19, color: scheme.onPrimaryContainer),
+                      ],
+                    ),
                   ),
                 ),
               ),
+            if (_isNew) _quickPresetStrip(context),
             SettingsGroup(
               title: t('基本', 'Basics'),
               children: [
-                if (!_p.isZako)
+                if (!_p.isZako && !_isNew)
                   SwitchListTile(
                     secondary: const IconBadge(Icons.power_settings_new_rounded),
                     title: Text(t('启用', 'Enabled')),
                     value: _p.enabled,
                     onChanged: (v) => _save(_p.copyWith(enabled: v)),
                   ),
+                if (_isNew) _apiKeyField(context),
                 _Field(
                   controller: _name,
                   label: t('名称', 'Name'),
+                  onChanged: (_) => setState(() {}),
                   onDone: _saveFields,
                   enabled: !_p.isZako,
                   suffix: _p.isZako ? const Icon(Icons.lock_outline_rounded) : null,
@@ -325,17 +557,14 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
                   enabled: !_p.isZako,
                   suffix: _p.isZako ? const Icon(Icons.lock_outline_rounded) : null,
                 ),
-                _Field(
-                  controller: _key,
-                  label: 'API Key',
-                  hint: t('多个 Key 用逗号或换行分隔，自动轮询', 'Separate multiple keys with commas; rotated per request'),
-                  obscure: _obscure,
-                  onDone: _saveFields,
-                  suffix: IconButton(
-                    icon: Icon(_obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined),
-                    onPressed: () => setState(() => _obscure = !_obscure),
+                if (!_isNew) _apiKeyField(context),
+                if (!_p.isZako && _isNew)
+                  SwitchListTile(
+                    secondary: const IconBadge(Icons.power_settings_new_rounded),
+                    title: Text(t('启用', 'Enabled')),
+                    value: _p.enabled,
+                    onChanged: (v) => _save(_p.copyWith(enabled: v)),
                   ),
-                ),
               ],
             ),
             SettingsGroup(
@@ -408,6 +637,8 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
                 ListTile(
                   leading: const IconBadge(Icons.network_check_rounded),
                   title: Text(t('测试连接', 'Test connection')),
+                  subtitle: Text(t('发送一次短请求验证配置与延迟', 'Send a quick ping to verify access and latency')),
+                  trailing: const Icon(Icons.play_arrow_rounded),
                   onTap: _test,
                 ),
                 _Field(
@@ -437,6 +668,67 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
     );
   }
 
+  Widget _apiKeyField(BuildContext context) => _Field(
+    controller: _key,
+    label: 'API Key',
+    hint: t('多个 Key 用逗号或换行分隔，自动轮询', 'Separate multiple keys with commas; rotated per request'),
+    obscure: _obscure,
+    onChanged: (_) => setState(() {}),
+    onDone: _saveFields,
+    suffix: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconButton(
+          tooltip: t('粘贴', 'Paste'),
+          icon: const Icon(Icons.content_paste_rounded, size: 20),
+          onPressed: _pasteApiKey,
+        ),
+        IconButton(
+          tooltip: _obscure ? t('显示', 'Show') : t('隐藏', 'Hide'),
+          icon: Icon(_obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined, size: 20),
+          onPressed: () => setState(() => _obscure = !_obscure),
+        ),
+      ],
+    ),
+  );
+
+  Widget _quickPresetStrip(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(left: 4, bottom: 6),
+            child: Text(
+              t('快速预设', 'Quick presets'),
+              style: Theme.of(context).textTheme.labelMedium
+                  ?.copyWith(color: scheme.onSurfaceVariant, fontWeight: FontWeight.w600),
+            ),
+          ),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (final preset in _quickPresets)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ChoiceChip(
+                      label: Text(preset.label),
+                      selected: _activePreset == preset.label,
+                      visualDensity: VisualDensity.compact,
+                      onSelected: (_) => _applyPreset(preset),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _modelsSection(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final models = _p.models;
@@ -457,9 +749,17 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
                         ?.copyWith(color: scheme.primary, fontWeight: FontWeight.w700),
                   ),
                   const SizedBox(width: 6),
-                  Text(
-                    '${models.length}',
-                    style: Theme.of(context).textTheme.labelMedium?.copyWith(color: scheme.onSurfaceVariant),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
+                    decoration: BoxDecoration(
+                      color: scheme.primary.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      '${models.length}',
+                      style: Theme.of(context).textTheme.labelSmall
+                          ?.copyWith(color: scheme.primary, fontWeight: FontWeight.w700),
+                    ),
                   ),
                   const Spacer(),
                   TextButton.icon(
@@ -484,12 +784,23 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
               clipBehavior: Clip.antiAlias,
               child: models.isEmpty
                   ? Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Center(
-                        child: Text(
-                          t('点「获取」从接口拉取模型列表', 'Tap "Fetch" to load models from the API'),
-                          style: TextStyle(color: scheme.onSurfaceVariant),
-                        ),
+                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+                      child: Column(
+                        children: [
+                          Icon(Icons.auto_awesome_outlined, size: 28, color: scheme.primary.withValues(alpha: 0.7)),
+                          const SizedBox(height: 8),
+                          Text(
+                            t('点「获取」从接口拉取模型列表', 'Tap "Fetch" to load models from the API'),
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: scheme.onSurfaceVariant),
+                          ),
+                          const SizedBox(height: 12),
+                          FilledButton.tonalIcon(
+                            onPressed: _fetching ? null : _fetchModels,
+                            icon: const Icon(Icons.cloud_download_outlined, size: 18),
+                            label: Text(t('获取模型列表', 'Fetch models')),
+                          ),
+                        ],
                       ),
                     )
                   : Column(
@@ -515,6 +826,9 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
       if (m.reasoning) Icons.psychology_alt_outlined,
       if (m.imageOutput) Icons.brush_outlined,
     ];
+    final ctxLabel = m.contextLength >= 1000000
+        ? '${(m.contextLength / 1000000).toStringAsFixed(m.contextLength % 1000000 == 0 ? 0 : 1)}M'
+        : '${(m.contextLength / 1000).round()}K';
     return Dismissible(
       key: ValueKey('m-${m.id}'),
       direction: DismissDirection.endToStart,
@@ -526,16 +840,24 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
       ),
       onDismissed: (_) => _save(_p.copyWith(models: _p.models.where((e) => e.id != m.id).toList())),
       child: ListTile(
-        leading: AvatarView(value: '', fallback: m.modelId, size: 34),
+        leading: AvatarView(value: '', fallback: m.modelId, size: 36),
         title: Text(m.displayName, maxLines: 1, overflow: TextOverflow.ellipsis),
-        subtitle: Text(m.modelId, maxLines: 1, overflow: TextOverflow.ellipsis),
+        subtitle: Text('${m.modelId} · $ctxLabel', maxLines: 1, overflow: TextOverflow.ellipsis),
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             for (final c in caps)
               Padding(
-                padding: const EdgeInsets.only(left: 3),
-                child: Icon(c, size: 15, color: scheme.primary),
+                padding: const EdgeInsets.only(left: 4),
+                child: Container(
+                  width: 24,
+                  height: 24,
+                  decoration: BoxDecoration(
+                    color: scheme.primary.withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(7),
+                  ),
+                  child: Icon(c, size: 13.5, color: scheme.primary),
+                ),
               ),
           ],
         ),
@@ -558,6 +880,7 @@ class _Field extends StatelessWidget {
     this.obscure = false,
     this.suffix,
     this.enabled = true,
+    this.onChanged,
     required this.onDone,
   });
   final TextEditingController controller;
@@ -566,6 +889,7 @@ class _Field extends StatelessWidget {
   final bool obscure;
   final Widget? suffix;
   final bool enabled;
+  final ValueChanged<String>? onChanged;
   final VoidCallback onDone;
 
   @override
@@ -583,6 +907,7 @@ class _Field extends StatelessWidget {
         enableSuggestions: !obscure,
         maxLines: 1,
         decoration: InputDecoration(labelText: label, hintText: hint, suffixIcon: suffix),
+        onChanged: onChanged,
         onSubmitted: (_) => onDone(),
       ),
     ),
@@ -604,25 +929,30 @@ class _RemoteModelSheetState extends State<_RemoteModelSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     final list = widget.remote.where((r) => _q.isEmpty || r.id.toLowerCase().contains(_q.toLowerCase())).toList();
     return SizedBox(
       height: MediaQuery.sizeOf(context).height * 0.8,
       child: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
             child: Row(
               children: [
-                Expanded(
-                  child: TextField(
-                    decoration: InputDecoration(
-                      prefixIcon: const Icon(Icons.search_rounded),
-                      hintText: t('筛选', 'Filter'),
-                    ),
-                    onChanged: (v) => setState(() => _q = v),
-                  ),
+                Text(
+                  t('选择模型', 'Select models'),
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(color: scheme.secondaryContainer, borderRadius: BorderRadius.circular(10)),
+                  child: Text(
+                    '${list.length}',
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(color: scheme.onSecondaryContainer),
+                  ),
+                ),
+                const Spacer(),
                 TextButton(
                   onPressed: () => setState(() {
                     final ids = list.map((e) => e.id).where((e) => !widget.existing.contains(e));
@@ -635,6 +965,13 @@ class _RemoteModelSheetState extends State<_RemoteModelSheet> {
                   child: Text(t('全选', 'All')),
                 ),
               ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: TextField(
+              decoration: InputDecoration(prefixIcon: const Icon(Icons.search_rounded), hintText: t('筛选', 'Filter')),
+              onChanged: (v) => setState(() => _q = v),
             ),
           ),
           Expanded(
@@ -689,18 +1026,43 @@ class _ShareSheetState extends State<_ShareSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     final code = ProviderShareCodec.encode(widget.provider, includeKey: _withKey);
     final tooBig = code.length > 2800;
+    final reduce = MediaQuery.of(context).disableAnimations;
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(t('分享供应商配置', 'Share provider'), style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 12),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                ProviderLogo(provider: widget.provider, size: 34),
+                const SizedBox(width: 10),
+                Flexible(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        widget.provider.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      Text(
+                        widget.provider.protocolLabel,
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
             AnimatedSwitcher(
-              duration: const Duration(milliseconds: 300),
+              duration: reduce ? Duration.zero : const Duration(milliseconds: 280),
               child: tooBig
                   ? SizedBox(
                       key: const ValueKey('big'),
@@ -711,11 +1073,16 @@ class _ShareSheetState extends State<_ShareSheet> {
                     )
                   : Container(
                       key: ValueKey(_withKey),
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18)),
-                      child: QrImageView(data: code, size: 240, backgroundColor: Colors.white),
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(22),
+                        border: Border.all(color: scheme.outlineVariant),
+                      ),
+                      child: QrImageView(data: code, size: 224, backgroundColor: Colors.white),
                     ),
             ),
+            const SizedBox(height: 8),
             SwitchListTile(
               title: Text(t('包含 API Key', 'Include API key')),
               subtitle: Text(t('只分享给信任的人', 'Only share with people you trust')),

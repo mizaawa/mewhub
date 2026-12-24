@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -6,6 +8,7 @@ import '../ai/model_registry.dart';
 import '../ai/provider_config.dart';
 import '../core/i18n.dart';
 import '../state/settings_store.dart';
+import 'theme.dart';
 import 'widgets/common.dart';
 import 'widgets/motion.dart';
 
@@ -24,6 +27,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
   final _key = TextEditingController();
   final _url = TextEditingController();
   bool _busy = false;
+  bool _obscureKey = true;
 
   @override
   void dispose() {
@@ -36,7 +40,21 @@ class _OnboardingPageState extends State<OnboardingPage> {
   void _finish() => context.read<SettingsStore>().update((s) => s.copyWith(onboarded: true));
 
   void _next() {
-    _pages.nextPage(duration: const Duration(milliseconds: 520), curve: Curves.easeOutCubic);
+    final duration = MewMotion.duration(context, MewMotion.slow);
+    if (duration == Duration.zero) {
+      _pages.jumpToPage(1);
+    } else {
+      _pages.nextPage(duration: duration, curve: MewMotion.decelerate);
+    }
+  }
+
+  void _back() {
+    final duration = MewMotion.duration(context, MewMotion.emphasized);
+    if (duration == Duration.zero) {
+      _pages.jumpToPage(0);
+    } else {
+      _pages.previousPage(duration: duration, curve: MewMotion.decelerate);
+    }
   }
 
   Future<void> _connect() async {
@@ -78,15 +96,35 @@ class _OnboardingPageState extends State<OnboardingPage> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final reduce = MewMotion.reduceMotion(context);
     return Scaffold(
       body: AmbientBackground(
-        intensity: 1.6,
+        intensity: 1.45,
         child: SafeArea(
           child: Column(
             children: [
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(onPressed: _finish, child: Text(t('跳过', 'Skip'))),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 12, 4),
+                child: Row(
+                  children: [
+                    AnimatedOpacity(
+                      opacity: _page > 0 ? 1 : 0,
+                      duration: MewMotion.duration(context, MewMotion.fast),
+                      child: IgnorePointer(
+                        ignoring: _page == 0,
+                        child: MewIconButton(
+                          icon: Icons.arrow_back_rounded,
+                          onTap: _back,
+                          tooltip: t('返回', 'Back'),
+                          size: 36,
+                          iconSize: 19,
+                        ),
+                      ),
+                    ),
+                    const Spacer(),
+                    TextButton(onPressed: _finish, child: Text(t('跳过', 'Skip'))),
+                  ],
+                ),
               ),
               Expanded(
                 child: PageView(
@@ -97,19 +135,20 @@ class _OnboardingPageState extends State<OnboardingPage> {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.only(bottom: 16),
+                padding: const EdgeInsets.only(top: 6, bottom: 18),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     for (var i = 0; i < 2; i++)
                       AnimatedContainer(
-                        duration: const Duration(milliseconds: 300),
+                        duration: reduce ? Duration.zero : MewMotion.standard,
+                        curve: MewMotion.decelerate,
                         margin: const EdgeInsets.symmetric(horizontal: 4),
-                        width: _page == i ? 22 : 8,
-                        height: 8,
+                        width: _page == i ? 24 : 7,
+                        height: 7,
                         decoration: BoxDecoration(
-                          color: _page == i ? scheme.primary : scheme.outline,
-                          borderRadius: BorderRadius.circular(4),
+                          color: _page == i ? scheme.primary : scheme.outline.withValues(alpha: 0.45),
+                          borderRadius: MewRadius.rPill,
                         ),
                       ),
                   ],
@@ -123,92 +162,153 @@ class _OnboardingPageState extends State<OnboardingPage> {
   }
 
   Widget _welcome(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final mew = MewThemeColors.resolve(theme);
+    final dark = theme.brightness == Brightness.dark;
+    final reduce = MewMotion.reduceMotion(context);
     final features = [
-      (Icons.hub_outlined, t('OpenAI / Claude / Gemini 及任意兼容接口', 'OpenAI, Claude, Gemini & any compatible API')),
-      (Icons.psychology_alt_outlined, t('深度思考、联网搜索、MCP 工具', 'Reasoning, web search & MCP tools')),
-      (Icons.lock_outline_rounded, t('数据只留在你的设备上', 'Your data stays on your device')),
+      (
+        Icons.hub_outlined,
+        scheme.primary,
+        t('OpenAI / Claude / Gemini 及任意兼容接口', 'OpenAI, Claude, Gemini & any compatible API'),
+      ),
+      (Icons.psychology_alt_outlined, mew.accentPartner, t('深度思考、联网搜索、MCP 工具', 'Reasoning, web search & MCP tools')),
+      (Icons.lock_outline_rounded, mew.success, t('数据只留在你的设备上', 'Your data stays on your device')),
     ];
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 32),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          TweenAnimationBuilder<double>(
-            tween: Tween(begin: 0, end: 1),
-            duration: const Duration(milliseconds: 1200),
-            curve: Curves.elasticOut,
-            builder: (context, v, child) => Transform.scale(scale: 0.4 + 0.6 * v, child: child),
-            child: Container(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(34),
-                boxShadow: [
-                  BoxShadow(color: scheme.primary.withValues(alpha: 0.35), blurRadius: 40, offset: const Offset(0, 14)),
-                ],
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(34),
-                child: Image.asset('assets/images/icon.png', width: 120, height: 120),
-              ),
-            ),
-          ),
-          const SizedBox(height: 28),
-          EntranceFx(
-            index: 2,
-            child: Text(
-              'MewHub',
-              style: Theme.of(context).textTheme.displaySmall?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -1),
-            ),
-          ),
-          const SizedBox(height: 8),
-          EntranceFx(
-            index: 3,
-            child: Text(
-              t('温柔又聪明的 AI 聊天客户端', 'A gentle, clever AI chat client'),
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(color: scheme.onSurfaceVariant),
-            ),
-          ),
-          const SizedBox(height: 36),
-          for (var i = 0; i < features.length; i++)
-            EntranceFx(
-              index: 4 + i,
-              child: Padding(
-                padding: const EdgeInsets.only(bottom: 14),
-                child: Row(
-                  children: [
-                    IconBadge(features[i].$1),
-                    const SizedBox(width: 14),
-                    Expanded(child: Text(features[i].$2, style: Theme.of(context).textTheme.bodyLarge)),
-                  ],
-                ),
-              ),
-            ),
-          const SizedBox(height: 28),
-          EntranceFx(
-            index: 8,
-            child: SizedBox(
-              width: double.infinity,
-              child: FilledButton(onPressed: _next, child: Text(t('开始', 'Get started'))),
-            ),
+
+    final heroIcon = Container(
+      padding: const EdgeInsets.all(5),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(32),
+        color: mew.cardSurface.withValues(alpha: dark ? 0.72 : 0.88),
+        border: Border.all(color: mew.cardBorder.withValues(alpha: 0.9), width: 1),
+        boxShadow: [
+          BoxShadow(
+            color: scheme.primary.withValues(alpha: dark ? 0.24 : 0.28),
+            blurRadius: 32,
+            offset: const Offset(0, 12),
           ),
         ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(27),
+        child: Image.asset('assets/images/icon.png', width: 92, height: 92),
+      ),
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 8),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: math.max(0.0, constraints.maxHeight - 16)),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (reduce)
+                heroIcon
+              else
+                TweenAnimationBuilder<double>(
+                  tween: Tween(begin: 0, end: 1),
+                  duration: const Duration(milliseconds: 680),
+                  curve: MewMotion.spring,
+                  builder: (context, v, child) => Opacity(
+                    opacity: v.clamp(0.0, 1.0),
+                    child: Transform.scale(scale: 0.82 + 0.18 * v, child: child),
+                  ),
+                  child: heroIcon,
+                ),
+              const SizedBox(height: 18),
+              EntranceFx(
+                index: 1,
+                child: Text(
+                  'MewHub',
+                  style: theme.textTheme.displaySmall?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -1.1),
+                ),
+              ),
+              const SizedBox(height: 6),
+              EntranceFx(
+                index: 2,
+                child: Text(
+                  t('温柔又聪明的 AI 聊天客户端', 'A gentle, clever AI chat client'),
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 22),
+              EntranceFx(
+                index: 3,
+                child: MewCard(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Column(
+                    children: [
+                      for (var i = 0; i < features.length; i++) ...[
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                          child: Row(
+                            children: [
+                              IconBadge(features[i].$1, color: features[i].$2, size: 34, iconSize: 18),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(
+                                  features[i].$3,
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    color: scheme.onSurface,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (i < features.length - 1) const Divider(indent: 60, endIndent: 14, height: 1),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
+              EntranceFx(
+                index: 5,
+                child: SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: _next,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(t('开始', 'Get started')),
+                        const SizedBox(width: 6),
+                        const Icon(Icons.arrow_forward_rounded, size: 18),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
 
   Widget _connectPage(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final store = context.watch<SettingsStore>();
     final templates = store.value.providers.where((p) => p.builtIn).toList();
     final tpl = templates.firstWhere((p) => p.id == _templateId, orElse: () => templates.first);
     final isLocal = tpl.baseUrl.contains('127.0.0.1');
     return ListView(
-      padding: const EdgeInsets.symmetric(horizontal: 24),
+      padding: const EdgeInsets.fromLTRB(22, 4, 22, 20),
       children: [
-        const SizedBox(height: 8),
         EntranceFx(
           child: Text(
             t('连接一个模型服务', 'Connect a model service'),
-            style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
+            style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
           ),
         ),
         const SizedBox(height: 6),
@@ -216,76 +316,111 @@ class _OnboardingPageState extends State<OnboardingPage> {
           index: 1,
           child: Text(
             t('之后可以在 设置 → 供应商 添加更多，或导入第三方配置。', 'Add more later in Settings → Providers, or import configs.'),
-            style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
+            style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
           ),
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 18),
         EntranceFx(
           index: 2,
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final p in templates)
-                ChoiceChip(
-                  label: Text(p.name),
-                  selected: p.id == tpl.id,
-                  onSelected: (_) => setState(() {
-                    _templateId = p.id;
-                    _url.text = '';
-                  }),
+          child: MewCard(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  MewL10n.presetTemplates,
+                  style: theme.textTheme.labelMedium?.copyWith(color: scheme.primary, fontWeight: FontWeight.w700),
                 ),
-            ],
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final p in templates)
+                      ChoiceChip(
+                        label: Text(p.name),
+                        selected: p.id == tpl.id,
+                        onSelected: (_) => setState(() {
+                          _templateId = p.id;
+                          _url.text = '';
+                        }),
+                      ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 14),
         EntranceFx(
           index: 3,
-          child: TextField(
-            controller: _url,
-            autocorrect: false,
-            keyboardType: TextInputType.url,
-            decoration: InputDecoration(labelText: 'Base URL', hintText: tpl.baseUrl),
-          ),
-        ),
-        const SizedBox(height: 12),
-        if (!isLocal)
-          EntranceFx(
-            index: 4,
-            child: TextField(
-              controller: _key,
-              obscureText: true,
-              autocorrect: false,
-              enableSuggestions: false,
-              decoration: InputDecoration(labelText: 'API Key', hintText: 'sk-...'),
+          child: MewCard(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              children: [
+                TextField(
+                  controller: _url,
+                  autocorrect: false,
+                  keyboardType: TextInputType.url,
+                  decoration: InputDecoration(labelText: 'Base URL', hintText: tpl.baseUrl),
+                ),
+                if (!isLocal) ...[
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _key,
+                    obscureText: _obscureKey,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    decoration: InputDecoration(
+                      labelText: 'API Key',
+                      hintText: 'sk-...',
+                      suffixIcon: IconButton(
+                        tooltip: _obscureKey ? t('显示 API Key', 'Show API key') : t('隐藏 API Key', 'Hide API key'),
+                        onPressed: () => setState(() => _obscureKey = !_obscureKey),
+                        icon: Icon(_obscureKey ? Icons.visibility_outlined : Icons.visibility_off_outlined, size: 19),
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Icon(Icons.lock_outline_rounded, size: 14, color: scheme.onSurfaceVariant),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        t(
+                          'Key 加密保存在系统钥匙串中，只发送给上面的地址。',
+                          'Keys are kept in the system keychain and only sent to the URL above.',
+                        ),
+                        style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
-        const SizedBox(height: 10),
-        Row(
-          children: [
-            Icon(Icons.lock_outline_rounded, size: 14, color: Theme.of(context).colorScheme.onSurfaceVariant),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Text(
-                t('Key 加密保存在系统钥匙串中，只发送给上面的地址。', 'Keys are kept in the system keychain and only sent to the URL above.'),
-                style: Theme.of(context).textTheme.bodySmall
-                    ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+        ),
+        const SizedBox(height: 22),
+        EntranceFx(
+          index: 4,
+          child: SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              onPressed: _busy ? null : _connect,
+              child: MewAnimatedSwitcher(
+                duration: MewMotion.fast,
+                child: _busy
+                    ? const SizedBox(
+                        key: ValueKey('busy'),
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                      )
+                    : Text(t('连接并开始聊天', 'Connect & start chatting'), key: const ValueKey('idle')),
               ),
             ),
-          ],
-        ),
-        const SizedBox(height: 24),
-        SizedBox(
-          width: double.infinity,
-          child: FilledButton(
-            onPressed: _busy ? null : _connect,
-            child: _busy
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                  )
-                : Text(t('连接并开始聊天', 'Connect & start chatting')),
           ),
         ),
         const SizedBox(height: 8),

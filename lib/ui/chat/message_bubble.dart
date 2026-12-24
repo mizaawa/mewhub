@@ -512,7 +512,7 @@ class _MiniButton extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.all(6),
         child: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 220),
+          duration: MewMotion.duration(context, MewMotion.fast),
           transitionBuilder: (child, a) => ScaleTransition(scale: a, child: child),
           child: Icon(icon, key: ValueKey('$icon$color'), size: 17, color: c),
         ),

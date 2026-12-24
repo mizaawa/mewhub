@@ -16,6 +16,7 @@ import 'ui/pages/tools_pages.dart';
 import 'ui/settings/providers_page.dart';
 import 'ui/settings/settings_page.dart';
 import 'ui/theme.dart';
+import 'ui/widgets/motion.dart';
 
 class MewHubApp extends StatefulWidget {
   const MewHubApp({super.key});
@@ -88,8 +89,8 @@ class _MewHubAppState extends State<MewHubApp> with WidgetsBindingObserver {
         ThemeModePref.light => ThemeMode.light,
         ThemeModePref.dark => ThemeMode.dark,
       },
-      themeAnimationDuration: const Duration(milliseconds: 450),
-      themeAnimationCurve: Curves.easeOutCubic,
+      themeAnimationDuration: MewMotion.emphasized,
+      themeAnimationCurve: MewMotion.decelerate,
       locale: switch (s.language) {
         AppLang.zh => const Locale('zh', 'CN'),
         AppLang.en => const Locale('en'),
@@ -121,10 +122,18 @@ class _Root extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final onboarded = context.select<SettingsStore, bool>((s) => s.value.onboarded);
+    final duration = MewMotion.duration(context, MewMotion.slow);
     return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 520),
-      switchInCurve: Curves.easeOutCubic,
-      switchOutCurve: Curves.easeInCubic,
+      duration: duration,
+      switchInCurve: MewMotion.decelerate,
+      switchOutCurve: MewMotion.exit,
+      transitionBuilder: (child, animation) {
+        if (duration == Duration.zero) return child;
+        return FadeTransition(
+          opacity: animation,
+          child: ScaleTransition(scale: Tween<double>(begin: 0.985, end: 1.0).animate(animation), child: child),
+        );
+      },
       child: onboarded ? const ChatPage(key: ValueKey('chat')) : const OnboardingPage(key: ValueKey('onboarding')),
     );
   }

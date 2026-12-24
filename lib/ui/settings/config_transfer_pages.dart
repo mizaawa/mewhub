@@ -63,23 +63,41 @@ class _ConfigQrSendPageState extends State<ConfigQrSendPage> {
     return Scaffold(
       appBar: AppBar(title: Text(t('展示配置二维码', 'Show config QR'))),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
+        padding: const EdgeInsets.fromLTRB(20, 6, 20, 32),
         children: [
-          Text(
-            t(
-              '在另一台设备打开 设置 → 备份与恢复 → 扫码接收配置，对准下方二维码，直到进度走满。',
-              'On the other device open Settings → Backup & restore → Scan config and hold it on this code until the progress fills.',
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: scheme.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: scheme.outlineVariant),
             ),
-            style: tt.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const IconBadge(Icons.qr_code_scanner_rounded),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    t(
+                      '在另一台设备打开 设置 → 备份与恢复 → 扫码接收配置，对准下方二维码，直到进度走满。',
+                      'On the other device open Settings → Backup & restore → Scan config and hold it on this code until the progress fills.',
+                    ),
+                    style: tt.bodySmall?.copyWith(color: scheme.onSurfaceVariant, height: 1.45),
+                  ),
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 18),
           Center(
             child: Container(
               key: const ValueKey('config-qr'),
-              padding: const EdgeInsets.all(14),
+              padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
                 color: Colors.white,
-                borderRadius: BorderRadius.circular(24),
+                borderRadius: BorderRadius.circular(26),
+                border: Border.all(color: scheme.outlineVariant),
                 boxShadow: [
                   BoxShadow(color: scheme.shadow.withValues(alpha: 0.12), blurRadius: 24, offset: const Offset(0, 8)),
                 ],
@@ -94,23 +112,30 @@ class _ConfigQrSendPageState extends State<ConfigQrSendPage> {
               ),
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 16),
           _FrameDots(count: _frames.length, current: _index),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           Center(
-            child: Text(
-              _frames.length == 1
-                  ? t('只有 1 张，扫一次即可', 'A single code')
-                  : t(
-                      '第 ${_index + 1} / ${_frames.length} 张 · 自动循环',
-                      'Code ${_index + 1} of ${_frames.length} · looping',
-                    ),
-              key: const ValueKey('config-qr-index'),
-              style: tt.labelMedium?.copyWith(color: scheme.onSurfaceVariant),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              decoration: BoxDecoration(color: scheme.surfaceContainerHigh, borderRadius: BorderRadius.circular(12)),
+              child: Text(
+                _frames.length == 1
+                    ? t('只有 1 张，扫一次即可', 'A single code')
+                    : t(
+                        '第 ${_index + 1} / ${_frames.length} 张 · 自动循环',
+                        'Code ${_index + 1} of ${_frames.length} · looping',
+                      ),
+                key: const ValueKey('config-qr-index'),
+                style: tt.labelMedium?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
             ),
           ),
           if (_frames.length > 1) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
@@ -134,7 +159,7 @@ class _ConfigQrSendPageState extends State<ConfigQrSendPage> {
                 ),
               ],
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 6),
             Center(
               child: SegmentedButton<double>(
                 showSelectedIcon: false,
@@ -209,6 +234,7 @@ class _FrameDots extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final reduce = MediaQuery.of(context).disableAnimations;
     if (count > 24) {
       return LinearProgressIndicator(value: (current + 1) / count, borderRadius: BorderRadius.circular(4));
     }
@@ -219,7 +245,7 @@ class _FrameDots extends StatelessWidget {
       children: [
         for (var i = 0; i < count; i++)
           AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
+            duration: reduce ? Duration.zero : const Duration(milliseconds: 200),
             width: i == current ? 18 : 7,
             height: 7,
             decoration: BoxDecoration(
@@ -297,6 +323,7 @@ class _ConfigQrReceivePageState extends State<ConfigQrReceivePage> {
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
+    final reduce = MediaQuery.of(context).disableAnimations;
     final box = size.shortestSide * 0.72;
     final window = Rect.fromCenter(center: Offset(size.width / 2, size.height / 2 - 60), width: box, height: box);
     final count = _assembler.count;
@@ -337,64 +364,76 @@ class _ConfigQrReceivePageState extends State<ConfigQrReceivePage> {
             ),
           ),
           IgnorePointer(
-            child: CustomPaint(size: Size.infinite, painter: MewScanOverlay(window)),
+            child: CustomPaint(
+              size: Size.infinite,
+              painter: MewScanOverlay(window, accent: Theme.of(context).colorScheme.primary),
+            ),
           ),
           IgnorePointer(child: ScanLine(window: window)),
           Positioned(
             left: 24,
             right: 24,
             top: window.bottom + 24,
-            child: Column(
-              children: [
-                Text(
-                  count == 0
-                      ? t('对准另一台设备上的配置二维码', 'Point at the config code on the other device')
-                      : t('已收到 ${got.length} / $count 张，保持对准', '${got.length} of $count received, keep pointing'),
-                  key: const ValueKey('config-scan-progress'),
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 12),
-                if (count > 0)
-                  TweenAnimationBuilder<double>(
-                    tween: Tween(end: _assembler.progress),
-                    duration: const Duration(milliseconds: 250),
-                    builder: (context, v, _) => LinearProgressIndicator(
-                      value: v,
-                      minHeight: 6,
-                      borderRadius: BorderRadius.circular(4),
-                      backgroundColor: Colors.white24,
-                    ),
-                  ),
-                if (count > 1 && count <= 40) ...[
-                  const SizedBox(height: 10),
-                  Wrap(
-                    alignment: WrapAlignment.center,
-                    spacing: 4,
-                    runSpacing: 4,
-                    children: [
-                      for (var i = 1; i <= count; i++)
-                        AnimatedContainer(
-                          duration: const Duration(milliseconds: 200),
-                          width: 9,
-                          height: 9,
-                          decoration: BoxDecoration(
-                            color: got.contains(i) ? Theme.of(context).colorScheme.primary : Colors.white24,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                    ],
-                  ),
-                ],
-                if (_hint != null) ...[
-                  const SizedBox(height: 12),
+            child: Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.62),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+              ),
+              child: Column(
+                children: [
                   Text(
-                    _hint!,
+                    count == 0
+                        ? t('对准另一台设备上的配置二维码', 'Point at the config code on the other device')
+                        : t('已收到 ${got.length} / $count 张，保持对准', '${got.length} of $count received, keep pointing'),
+                    key: const ValueKey('config-scan-progress'),
                     textAlign: TextAlign.center,
-                    style: const TextStyle(color: Color(0xFFFFB4A8)),
+                    style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w600),
                   ),
+                  if (count > 0) ...[
+                    const SizedBox(height: 12),
+                    TweenAnimationBuilder<double>(
+                      tween: Tween(end: _assembler.progress),
+                      duration: reduce ? Duration.zero : const Duration(milliseconds: 250),
+                      builder: (context, v, _) => LinearProgressIndicator(
+                        value: v,
+                        minHeight: 6,
+                        borderRadius: BorderRadius.circular(4),
+                        backgroundColor: Colors.white24,
+                      ),
+                    ),
+                  ],
+                  if (count > 1 && count <= 40) ...[
+                    const SizedBox(height: 10),
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      spacing: 4,
+                      runSpacing: 4,
+                      children: [
+                        for (var i = 1; i <= count; i++)
+                          AnimatedContainer(
+                            duration: reduce ? Duration.zero : const Duration(milliseconds: 200),
+                            width: 9,
+                            height: 9,
+                            decoration: BoxDecoration(
+                              color: got.contains(i) ? Theme.of(context).colorScheme.primary : Colors.white24,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                  if (_hint != null) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      _hint!,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: Color(0xFFFFB4A8)),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ],

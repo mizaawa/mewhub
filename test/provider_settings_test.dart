@@ -4,13 +4,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mewhub/ai/provider_config.dart';
 import 'package:mewhub/core/i18n.dart';
 import 'package:mewhub/core/net.dart';
 import 'package:mewhub/core/paths.dart';
 import 'package:mewhub/data/provider_branding.dart';
 import 'package:mewhub/state/settings_store.dart';
+import 'package:mewhub/ui/assistant/assistants_page.dart';
+import 'package:mewhub/ui/pages/misc_settings.dart';
 import 'package:mewhub/ui/settings/provider_detail_page.dart';
 import 'package:mewhub/ui/settings/providers_page.dart';
+import 'package:mewhub/ui/settings/qr_pages.dart';
 import 'package:mewhub/ui/settings/settings_page.dart';
 import 'package:mewhub/ui/theme.dart';
 import 'package:mewhub/ui/widgets/provider_logo.dart';
@@ -63,10 +67,12 @@ void main() {
       expect(tester.getTopLeft(find.text('Zako AI')).dy, lessThan(tester.getTopLeft(find.text('OpenAI')).dy));
       expect(find.byType(ProviderLogo), findsWidgets);
       final logo = tester.widget<ProviderLogo>(find.byType(ProviderLogo).first);
-      final logoClip = tester.widget<ClipRRect>(
-        find.descendant(of: find.byWidget(logo), matching: find.byType(ClipRRect)),
+      final logoClip = tester.widget<ClipPath>(
+        find.descendant(of: find.byWidget(logo), matching: find.byType(ClipPath)),
       );
-      expect(logoClip.borderRadius, BorderRadius.circular(logo.size * 0.2));
+      expect(logoClip.clipper, isA<ShapeBorderClipper>());
+      final clipper = logoClip.clipper! as ShapeBorderClipper;
+      expect(clipper.shape, isA<ContinuousRectangleBorder>());
       final list = tester.widget<ReorderableListView>(find.byType(ReorderableListView));
       list.onReorderItem!(0, 1);
       await tester.runAsync(store.flush);
@@ -74,6 +80,47 @@ void main() {
       expect(store.value.providers.first.id, zakoProviderId);
       expect(store.value.providers[1].name, 'Anthropic');
       expect(store.value.providers[2].name, 'OpenAI');
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('ProviderLogo adapts monochrome badges in dark mode and renders custom monograms; dark=$dark', (
+      tester,
+    ) async {
+      final anthropic = store.value.providers.firstWhere((p) => p.id == 'p-anthropic');
+      final xai = store.value.providers.firstWhere((p) => p.id == 'p-xai');
+      final custom = store.value.providers.first.copyWith(id: 'custom-gw', name: 'My Gateway');
+      // Custom provider without builtIn flag triggers the deterministic monogram badge.
+      final customNonBuiltIn = ProviderConfig.fromJson({...custom.toJson(), 'builtIn': false});
+
+      await tester.pumpWidget(
+        app(
+          Scaffold(
+            body: Row(
+              children: [
+                ProviderLogo(key: const ValueKey('logo-anthropic'), provider: anthropic, size: 46, showStatusDot: true),
+                ProviderLogo(key: const ValueKey('logo-xai'), provider: xai, size: 46),
+                ProviderLogo(key: const ValueKey('logo-custom'), provider: customNonBuiltIn, size: 46),
+              ],
+            ),
+          ),
+          dark: dark,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final anthropicFilter = find.descendant(
+        of: find.byKey(const ValueKey('logo-anthropic')),
+        matching: find.byType(ColorFiltered),
+      );
+      final xaiFilter = find.descendant(
+        of: find.byKey(const ValueKey('logo-xai')),
+        matching: find.byType(ColorFiltered),
+      );
+      expect(anthropicFilter, dark ? findsOneWidget : findsNothing);
+      expect(xaiFilter, dark ? findsOneWidget : findsNothing);
+      expect(find.descendant(of: find.byKey(const ValueKey('logo-custom')), matching: find.text('MG')), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
@@ -116,18 +163,22 @@ void main() {
     });
   }
 
-  testWidgets('settings opens directly with appearance and retains provider navigation', (tester) async {
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(app(const SettingsPage()));
-    await tester.pumpAndSettle();
-    expect(find.text('MewHub'), findsNothing);
-    expect(find.text('外观'), findsOneWidget);
-    expect(find.text('供应商'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
+  for (final dark in [false, true]) {
+    testWidgets('settings opens directly with overview, appearance and retains provider navigation; dark=$dark', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(app(const SettingsPage(), dark: dark));
+      await tester.pumpAndSettle();
+      expect(find.text('MewHub'), findsNothing);
+      expect(find.text('外观'), findsOneWidget);
+      expect(find.text('供应商'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
 
   testWidgets('enabling another provider moves it above disabled providers but below Zako', (tester) async {
     await tester.pumpWidget(app(const ProvidersPage()));
@@ -209,5 +260,30 @@ void main() {
     expect(find.text('{"remaining":12.5}'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('redesigned settings pages fit narrow phones and settle under reduced motion', (tester) async {
+    tester.view.physicalSize = const Size(320, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    for (final page in <Widget>[
+      const SettingsPage(),
+      const ProvidersPage(),
+      const DisplaySettingsPage(),
+      const AssistantsPage(),
+      const Scaffold(body: ScanLine(window: Rect.fromLTWH(20, 100, 200, 200))),
+    ]) {
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(size: Size(320, 700), disableAnimations: true),
+          child: app(page, dark: true),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: 'No overflow or ticker leak on ${page.runtimeType}');
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    }
   });
 }

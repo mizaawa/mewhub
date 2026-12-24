@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -15,7 +14,6 @@ import '../../core/i18n.dart';
 import '../../core/net.dart';
 import '../../core/paths.dart';
 import '../../core/util.dart';
-import '../../data/backup.dart';
 import '../../data/database.dart';
 import '../../data/models_misc.dart';
 import '../../data/settings.dart';
@@ -24,7 +22,6 @@ import '../../state/settings_store.dart';
 import '../chat/model_picker.dart';
 import '../settings/config_transfer_pages.dart';
 import '../settings/webdav_dialog.dart';
-import '../export.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/image_viewer.dart';
@@ -57,74 +54,22 @@ class _BackupPageState extends State<BackupPage> {
     }
   }
 
-  Future<Uint8List> _build() {
-    final app = context.read<AppState>();
-    final store = context.read<SettingsStore>();
-    return BackupService(app.db).build(store.value, includeSecrets: _secrets);
-  }
-
-  Future<void> _restoreBytes(Uint8List bytes) async {
-    await restoreBackupBytes(context, bytes);
-  }
-
   Future<void> _exportLocal() => _run(() async {
-    final store = context.read<SettingsStore>();
-    final bytes = await _build();
-    final saved = await saveBytes(bytes, BackupService.fileName(), mime: 'application/zip');
-    if (saved) {
-      store.update((s) => s.copyWith(lastBackupAt: DateTime.now()));
-      if (mounted) toast(context, t('已导出 ${formatBytes(bytes.length)}', 'Exported ${formatBytes(bytes.length)}'));
-    }
+    await runLocalBackupExport(context, includeSecrets: _secrets);
   });
 
   Future<void> _importLocal() => _run(() async {
     final files = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: ['zip']);
-    if (files.isEmpty) return;
-    await _restoreBytes(await files.first.readAsBytes());
+    if (files.isEmpty || !mounted) return;
+    final f = files.first;
+    final bytes = await f.readAsBytes();
+    if (!mounted) return;
+    await restoreBackupBytes(context, bytes, fileName: f.name);
   });
 
-  Future<void> _webdavUpload() async {
-    final store = context.read<SettingsStore>();
-    final app = context.read<AppState>();
-    final dav = store.value.webDav;
-    if (!dav.configured) return;
-    final progress = ValueNotifier(const _TransferProgress(phase: _TransferPhase.packing));
-    unawaited(
-      showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        useRootNavigator: true,
-        builder: (_) => _TransferProgressDialog(progress: progress),
-      ),
-    );
-    try {
-      final bytes = await BackupService(app.db).build(store.value, includeSecrets: _secrets);
-      final name = BackupService.fileName();
-      progress.value = _TransferProgress(phase: _TransferPhase.uploading, total: bytes.length);
-      await WebDavClient(dav).upload(
-        name,
-        bytes,
-        onProgress: (sent, total) => progress.value = _TransferProgress(
-          phase: sent >= total ? _TransferPhase.waiting : _TransferPhase.uploading,
-          sent: sent,
-          total: total,
-        ),
-      );
-      // The local copy only feeds the browser; a disk error must not turn a
-      // completed upload into a failure message.
-      try {
-        await BackupLibrary.save(name, bytes);
-      } catch (_) {}
-      store.update((x) => x.copyWith(lastBackupAt: DateTime.now()));
-      if (mounted) Navigator.of(context, rootNavigator: true).pop();
-      if (mounted) {
-        toast(context, t('已上传 ${formatBytes(bytes.length)}', 'Uploaded ${formatBytes(bytes.length)}'));
-      }
-    } catch (e) {
-      if (mounted) Navigator.of(context, rootNavigator: true).pop();
-      if (mounted) toast(context, '$e', error: true);
-    }
-  }
+  Future<void> _webdavUpload() => _run(() async {
+    await runWebDavBackupUpload(context, includeSecrets: _secrets);
+  });
 
   Future<void> _editWebDav(SettingsStore store, WebDavConfig dav) async {
     final next = await showWebDavDialog(context, dav);
@@ -146,6 +91,8 @@ class _BackupPageState extends State<BackupPage> {
     final store = context.watch<SettingsStore>();
     final s = store.value;
     final dav = s.webDav;
+    final scheme = Theme.of(context).colorScheme;
+    final mew = MewThemeColors.of(context);
     return Scaffold(
       appBar: AppBar(
         title: Text(t('备份与恢复', 'Backup & restore')),
@@ -169,6 +116,14 @@ class _BackupPageState extends State<BackupPage> {
             SettingsGroup(
               index: 1,
               title: t('本地', 'Local'),
+              trailing: s.lastBackupAt == null
+                  ? null
+                  : MewPillBadge(
+                      label: formatDateTime(s.lastBackupAt!),
+                      icon: Icons.history_rounded,
+                      color: mew.success,
+                      compact: true,
+                    ),
               footer: s.lastBackupAt == null
                   ? t('还没有备份过', 'Never backed up')
                   : t('上次备份：${formatDateTime(s.lastBackupAt!)}', 'Last backup: ${formatDateTime(s.lastBackupAt!)}'),
@@ -183,11 +138,15 @@ class _BackupPageState extends State<BackupPage> {
                 ListTile(
                   leading: const IconBadge(Icons.upload_file_rounded),
                   title: Text(t('导出备份文件', 'Export backup file')),
+                  subtitle: Text(t('打包为 ZIP 并显示实时进度', 'Packages into a ZIP archive with live progress')),
+                  trailing: Icon(Icons.chevron_right_rounded, color: scheme.onSurfaceVariant.withValues(alpha: 0.65)),
                   onTap: _exportLocal,
                 ),
                 ListTile(
                   leading: const IconBadge(Icons.restore_page_outlined),
                   title: Text(t('从文件恢复', 'Restore from file')),
+                  subtitle: Text(t('选择本地 ZIP 备份包并合并数据', 'Pick a local ZIP backup to restore and merge')),
+                  trailing: Icon(Icons.chevron_right_rounded, color: scheme.onSurfaceVariant.withValues(alpha: 0.65)),
                   onTap: _importLocal,
                 ),
               ],
@@ -195,37 +154,49 @@ class _BackupPageState extends State<BackupPage> {
             SettingsGroup(
               index: 2,
               title: 'WebDAV',
+              trailing: MewPillBadge(
+                label: dav.configured ? MewL10n.webdavConnected : MewL10n.webdavNotConfigured,
+                color: dav.configured ? mew.success : scheme.onSurfaceVariant,
+                dot: true,
+                compact: true,
+              ),
               footer: t(
-                '服务器、账号、密码和目录都在同一个对话框里修改；上传和下载会显示实时进度。',
-                'Server, account, password and folder are edited in one dialog; transfers show live progress.',
+                '服务器、账号、密码和目录都在同一个对话框里修改；上传和下载会显示实时进度与速率。',
+                'Server, account, password and folder are edited in one dialog; transfers show live progress and speed.',
               ),
               children: [
                 ListTile(
-                  leading: const IconBadge(Icons.cloud_outlined),
+                  leading: IconBadge(Icons.cloud_outlined, color: dav.configured ? mew.success : null),
                   title: Text(t('服务器', 'Server')),
                   subtitle: Text(
                     dav.configured ? _davSummary(dav) : t('未配置（坚果云、Nextcloud 等）', 'Not set (Nextcloud, etc.)'),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
+                  trailing: Icon(Icons.chevron_right_rounded, color: scheme.onSurfaceVariant.withValues(alpha: 0.65)),
                   onTap: () => _editWebDav(store, dav),
                 ),
                 ListTile(
                   enabled: dav.configured,
-                  leading: const IconBadge(Icons.cloud_upload_outlined),
+                  leading: IconBadge(
+                    Icons.cloud_upload_outlined,
+                    color: dav.configured ? null : scheme.onSurfaceVariant,
+                  ),
                   title: Text(t('立即备份到 WebDAV', 'Back up to WebDAV now')),
-                  subtitle: Text(t('打包并上传，显示实时进度', 'Packs and uploads with live progress')),
+                  subtitle: Text(t('打包并分片上传，显示实时进度与速度', 'Packs and uploads with real-time progress and speed')),
                   onTap: _webdavUpload,
                 ),
                 ListTile(
                   enabled: dav.configured,
-                  leading: const IconBadge(Icons.folder_copy_outlined),
+                  leading: IconBadge(
+                    Icons.folder_copy_outlined,
+                    color: dav.configured ? null : scheme.onSurfaceVariant,
+                  ),
                   title: Text(t('查看备份文件', 'Browse backup files')),
                   subtitle: Text(
                     t('本地与云端合并列表，可搜索、分页、下载和应用', 'Local and cloud in one list: search, page, download, apply'),
                   ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
+                  trailing: Icon(Icons.chevron_right_rounded, color: scheme.onSurfaceVariant.withValues(alpha: 0.65)),
                   onTap: _openBrowser,
                 ),
               ],
@@ -239,15 +210,16 @@ class _BackupPageState extends State<BackupPage> {
                   builder: (context, snap) => ListTile(
                     leading: const IconBadge(Icons.sd_storage_outlined),
                     title: Text(t('应用数据', 'App data')),
-                    subtitle: Text(snap.hasData ? formatBytes(snap.data!) : t('计算中…', 'Calculating…')),
+                    trailing: MewPillBadge(
+                      label: snap.hasData ? formatBytes(snap.data!) : t('计算中…', 'Calculating…'),
+                      color: scheme.onSurfaceVariant,
+                      compact: true,
+                    ),
                   ),
                 ),
                 ListTile(
-                  leading: IconBadge(Icons.delete_forever_outlined, color: Theme.of(context).colorScheme.error),
-                  title: Text(
-                    t('清空所有对话', 'Delete all chats'),
-                    style: TextStyle(color: Theme.of(context).colorScheme.error),
-                  ),
+                  leading: IconBadge(Icons.delete_forever_outlined, color: scheme.error),
+                  title: Text(t('清空所有对话', 'Delete all chats'), style: TextStyle(color: scheme.error)),
                   onTap: () async {
                     final app = context.read<AppState>();
                     if (!await confirm(
@@ -331,24 +303,26 @@ class _TransferTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final mew = MewThemeColors.of(context);
     final tt = Theme.of(context).textTheme;
     final fg = filled ? scheme.onPrimary : scheme.primary;
     return Pressable(
       onTap: onTap,
       scale: 0.96,
       child: Container(
-        height: 104,
+        height: 106,
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
           gradient: filled
               ? LinearGradient(
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
-                  colors: [scheme.primary, Color.lerp(scheme.primary, MewThemeColors.of(context).accentGlow, 0.45)!],
+                  colors: [scheme.primary, Color.lerp(scheme.primary, mew.accentGlow, 0.45)!],
                 )
               : null,
-          color: filled ? null : scheme.secondaryContainer.withValues(alpha: 0.6),
+          color: filled ? null : scheme.secondaryContainer.withValues(alpha: 0.55),
           borderRadius: BorderRadius.circular(18),
+          border: filled ? null : Border.all(color: mew.cardBorder),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -445,6 +419,7 @@ class _TranslatorPageState extends State<TranslatorPage> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final mew = MewThemeColors.of(context);
     return Scaffold(
       appBar: AppBar(title: Text(t('翻译', 'Translate'))),
       body: ListView(
@@ -489,15 +464,16 @@ class _TranslatorPageState extends State<TranslatorPage> {
           ),
           const SizedBox(height: 16),
           AnimatedSize(
-            duration: const Duration(milliseconds: 300),
+            duration: MewMotion.duration(context, MewMotion.standard),
+            curve: MewMotion.decelerate,
             child: _out.isEmpty && !_busy
                 ? const SizedBox(width: double.infinity)
                 : Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
                       color: scheme.surfaceContainerLowest,
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: scheme.outlineVariant),
+                      borderRadius: MewRadius.rLg,
+                      border: Border.all(color: mew.cardBorder),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -510,6 +486,7 @@ class _TranslatorPageState extends State<TranslatorPage> {
                           Align(
                             alignment: Alignment.centerRight,
                             child: IconButton(
+                              tooltip: t('复制', 'Copy'),
                               icon: const Icon(Icons.copy_rounded),
                               onPressed: () => copyText(context, _out),
                             ),
@@ -675,10 +652,11 @@ class _ImageGenPageState extends State<ImageGenPage> {
                 itemCount: _images.length,
                 itemBuilder: (context, i) => EntranceFx(
                   index: i,
-                  child: GestureDetector(
+                  child: Pressable(
+                    scale: 0.97,
                     onTap: () => openImageViewer(context, _images[i]),
                     child: ClipRRect(
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: MewRadius.rMd,
                       child: Image(image: imageProviderFor(_images[i]), fit: BoxFit.cover),
                     ),
                   ),
@@ -869,13 +847,11 @@ class _SearchPageState extends State<SearchPage> {
           if (_q.trim().isEmpty || (!_loading && _hits.isEmpty))
             SliverFillRemaining(
               hasScrollBody: false,
-              child: Center(
-                child: Text(
-                  _q.trim().isEmpty
-                      ? t('输入关键词并搜索消息', 'Enter a keyword to search messages')
-                      : t('没有找到匹配的消息', 'No matching messages found'),
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
-                ),
+              child: EmptyState(
+                icon: _q.trim().isEmpty ? Icons.search_rounded : Icons.search_off_rounded,
+                title: _q.trim().isEmpty
+                    ? t('输入关键词并搜索消息', 'Enter a keyword to search messages')
+                    : t('没有找到匹配的消息', 'No matching messages found'),
               ),
             )
           else if (_hits.isNotEmpty)
@@ -888,9 +864,9 @@ class _SearchPageState extends State<SearchPage> {
                     padding: const EdgeInsets.only(bottom: 8),
                     child: EntranceFx(
                       index: index,
-                      child: Card(
-                        color: scheme.surfaceContainerLow,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+                      child: MewCard(
+                        padding: EdgeInsets.zero,
+                        borderRadius: MewRadius.rLg,
                         child: ListTile(
                           contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
                           title: Text(
@@ -965,40 +941,63 @@ class AboutPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final mew = MewThemeColors.of(context);
+    final reduce = MewMotion.reduceMotion(context);
+    final iconWidget = Container(
+      padding: const EdgeInsets.all(5),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(32),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [scheme.primary.withValues(alpha: 0.25), mew.accentGlow.withValues(alpha: 0.18)],
+        ),
+        boxShadow: MewShadows.floating(context),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(26),
+        child: Image.asset('assets/images/icon.png', width: 92, height: 92),
+      ),
+    );
     return Scaffold(
       appBar: AppBar(title: Text(t('关于', 'About'))),
       body: FutureBuilder<PackageInfo>(
         future: PackageInfo.fromPlatform(),
         builder: (context, snap) => ListView(
+          padding: const EdgeInsets.only(bottom: 40),
           children: [
             const SizedBox(height: 24),
             Center(
               child: EntranceFx(
-                child: TweenAnimationBuilder<double>(
-                  tween: Tween(begin: 0.5, end: 1),
-                  duration: const Duration(milliseconds: 1000),
-                  curve: Curves.elasticOut,
-                  builder: (context, v, child) => Transform.scale(scale: v, child: child),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(28),
-                    child: Image.asset('assets/images/icon.png', width: 96, height: 96),
-                  ),
-                ),
+                child: reduce
+                    ? iconWidget
+                    : TweenAnimationBuilder<double>(
+                        tween: Tween(begin: 0.8, end: 1),
+                        duration: MewMotion.slow,
+                        curve: MewMotion.spring,
+                        builder: (context, v, child) => Transform.scale(scale: v, child: child),
+                        child: iconWidget,
+                      ),
               ),
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 16),
             Center(
               child: Text(
                 'MewHub',
                 style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
               ),
             ),
+            const SizedBox(height: 6),
             Center(
-              child: Text(
-                snap.hasData ? 'v${snap.data!.version} (${snap.data!.buildNumber})' : '',
-                style: TextStyle(color: scheme.onSurfaceVariant),
-              ),
+              child: snap.hasData
+                  ? MewPillBadge(
+                      label: 'v${snap.data!.version} (${snap.data!.buildNumber})',
+                      color: scheme.primary,
+                      compact: true,
+                    )
+                  : const SizedBox(height: 22),
             ),
+            const SizedBox(height: 12),
             SettingsGroup(
               index: 1,
               children: [
@@ -1006,11 +1005,12 @@ class AboutPage extends StatelessWidget {
                   leading: const IconBadge(Icons.code_rounded),
                   title: const Text('GitHub'),
                   subtitle: const Text('github.com/mizaawa/mewhub'),
+                  trailing: Icon(Icons.open_in_new_rounded, size: 18, color: scheme.onSurfaceVariant),
                   onTap: () =>
                       launchUrl(Uri.parse('https://github.com/mizaawa/mewhub'), mode: LaunchMode.externalApplication),
                 ),
                 ListTile(
-                  leading: const IconBadge(Icons.shield_outlined),
+                  leading: IconBadge(Icons.shield_outlined, color: mew.success),
                   title: Text(t('隐私', 'Privacy')),
                   subtitle: Text(
                     t(
@@ -1022,6 +1022,7 @@ class AboutPage extends StatelessWidget {
                 ListTile(
                   leading: const IconBadge(Icons.gavel_rounded),
                   title: Text(t('开源许可', 'Open-source licenses')),
+                  trailing: Icon(Icons.chevron_right_rounded, color: scheme.onSurfaceVariant.withValues(alpha: 0.65)),
                   onTap: () => showLicensePage(
                     context: context,
                     applicationName: 'MewHub',
@@ -1031,63 +1032,6 @@ class AboutPage extends StatelessWidget {
               ],
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-enum _TransferPhase { packing, uploading, waiting }
-
-class _TransferProgress {
-  const _TransferProgress({required this.phase, this.sent = 0, this.total = 0});
-  final _TransferPhase phase;
-  final int sent;
-  final int total;
-
-  /// null shows an indeterminate bar (packing, or waiting on the server).
-  double? get value {
-    if (phase != _TransferPhase.uploading || total <= 0) return null;
-    return (sent / total).clamp(0.0, 1.0);
-  }
-}
-
-/// Modal progress for a WebDAV upload: packing, a real byte percentage while
-/// the request body streams out, then waiting for the server's response.
-class _TransferProgressDialog extends StatelessWidget {
-  const _TransferProgressDialog({required this.progress});
-  final ValueNotifier<_TransferProgress> progress;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
-    return PopScope(
-      canPop: false,
-      child: AlertDialog(
-        title: Text(t('正在备份', 'Backing up')),
-        content: ValueListenableBuilder<_TransferProgress>(
-          valueListenable: progress,
-          builder: (context, p, _) => Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              LinearProgressIndicator(value: p.value, minHeight: 6, borderRadius: BorderRadius.circular(3)),
-              const SizedBox(height: 16),
-              Text(switch (p.phase) {
-                _TransferPhase.packing => t('正在打包设置、对话和附件…', 'Packing settings, chats and files…'),
-                _TransferPhase.uploading => t('正在上传到 WebDAV…', 'Uploading to WebDAV…'),
-                _TransferPhase.waiting => t('正在等待服务器确认…', 'Waiting for the server…'),
-              }),
-              if (p.total > 0) ...[
-                const SizedBox(height: 6),
-                Text(
-                  '${formatBytes(p.sent)} / ${formatBytes(p.total)} · ${(p.sent / p.total * 100).round()}%',
-                  style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
-                ),
-              ],
-            ],
-          ),
         ),
       ),
     );

@@ -6,6 +6,7 @@ import '../ai/message.dart';
 import '../chat/chat_controller.dart';
 import '../chat/helpers.dart';
 import '../core/accent_colors.dart';
+import '../core/i18n.dart';
 import '../data/conversation.dart';
 import '../data/chat_folder.dart';
 import '../data/database.dart';
@@ -109,6 +110,28 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   void openForked(Conversation c) {
     _swap(_createSession(c));
     db.saveConversation(c).then((_) => refreshList());
+  }
+
+  /// Deep-copies conversation [id] into a new unpinned branch and optionally
+  /// opens it immediately.
+  Future<Conversation?> branchConversation(String id, {bool open = true}) async {
+    final live = _sessions[id]?.conversation;
+    final branched = await db.duplicateConversation(
+      id,
+      branchLabel: MewL10n.branchCopySuffix,
+      emptyTitleFallback: t('新对话', 'New chat'),
+      sourceOverride: live,
+    );
+    if (branched == null) return null;
+    await refreshList();
+    if (open) {
+      if (branched.assistantId != store.value.currentAssistantId &&
+          store.value.assistantById(branched.assistantId) != null) {
+        store.update((s) => s.copyWith(currentAssistantId: branched.assistantId));
+      }
+      _swap(_createSession(branched));
+    }
+    return branched;
   }
 
   void _swap(ChatController next) {

@@ -166,13 +166,14 @@ class _ToolCardState extends State<ToolCard> {
         padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
         child: Row(
           children: [
-            AnimatedSwitcher(duration: const Duration(milliseconds: 250), child: _leading(scheme, running)),
+            AnimatedSwitcher(duration: MewMotion.duration(context, MewMotion.fast), child: _leading(scheme, running)),
             const SizedBox(width: 10),
             Flexible(child: title),
             const SizedBox(width: 6),
             AnimatedRotation(
               turns: _open ? 0.5 : 0,
-              duration: const Duration(milliseconds: 250),
+              duration: MewMotion.duration(context, MewMotion.fast),
+              curve: MewMotion.decelerate,
               child: Icon(Icons.expand_more_rounded, size: 20, color: scheme.onSurfaceVariant),
             ),
           ],
@@ -192,9 +193,10 @@ class _ToolCardState extends State<ToolCard> {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 300),
+        duration: MewMotion.duration(context, MewMotion.standard),
+        curve: MewMotion.decelerate,
         decoration: BoxDecoration(
-          color: scheme.primary.withValues(alpha: running ? 0.08 : 0.05),
+          color: scheme.primary.withValues(alpha: running ? 0.085 : 0.055),
           borderRadius: BorderRadius.circular(16),
         ),
         clipBehavior: Clip.antiAlias,
@@ -232,8 +234,8 @@ class _ToolCardState extends State<ToolCard> {
                 ),
               if (p.pending) _approvalBar(context),
               AnimatedSize(
-                duration: const Duration(milliseconds: 260),
-                curve: Curves.easeOutCubic,
+                duration: MewMotion.duration(context, MewMotion.standard),
+                curve: MewMotion.decelerate,
                 alignment: Alignment.topCenter,
                 child: _open ? details : const SizedBox(width: double.infinity),
               ),

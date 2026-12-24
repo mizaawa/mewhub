@@ -301,10 +301,10 @@ void main() {
     app.chat.streaming = false;
     app.chat.applyExternal((chat) => chat.copyWith(nodes: []));
     await open(tester);
-    final more = find.byIcon(Icons.more_vert_rounded);
+    final more = find.byKey(const ValueKey('chat-header-more'));
     await tester.tap(more);
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 150));
+    await tester.pump(const Duration(milliseconds: 180));
     final menu = find.byKey(const ValueKey('chat-menu'));
     final rect = tester.getRect(menu);
     expect(rect.right, closeTo(378, .1));
@@ -314,7 +314,7 @@ void main() {
     expect(find.text('删除对话'), findsNothing);
     await capture(tester, 'menu');
     await tester.tapAt(const Offset(20, 210));
-    await _frames(tester, 12);
+    await _frames(tester, 14);
     expect(menu, findsNothing);
     expect(tester.takeException(), isNull);
   });
@@ -324,7 +324,7 @@ void main() {
     await tester.drag(find.byType(Scrollable).first, const Offset(0, 220));
     await _frames(tester, 20);
     final before = position.pixels;
-    await tester.tap(find.byIcon(Icons.more_vert_rounded));
+    await tester.tap(find.byKey(const ValueKey('chat-header-more')));
     await _frames(tester);
     expect(find.text('对话地图'), findsOneWidget);
     expect(find.text('导出对话'), findsOneWidget);
@@ -354,7 +354,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('chat tracks a left drag with the map on its right and fixed header and dock', (tester) async {
+  testWidgets('chat tracks a deliberate left drag with the map on its right and fixed header and dock', (tester) async {
     await open(tester);
     final title = find.byKey(const ValueKey('chat-title'));
     final composer = find.byType(Composer);
@@ -368,14 +368,15 @@ void main() {
     await _frames(tester, 4);
     final messages = find.byKey(const ValueKey('chat-top-fade'));
     final map = find.byType(ConversationMap);
-    expect(tester.getTopLeft(messages).dx, closeTo(-85, .1));
+    // Tracking starts smoothly once the deliberate 32px horizontal slop is cleared.
+    expect(tester.getTopLeft(messages).dx, closeTo(-53, .1));
     expect(tester.getTopLeft(map).dx, closeTo(tester.getTopRight(messages).dx, .1));
     expect(tester.getTopLeft(title), originalTitle);
     expect(tester.getTopLeft(composer), originalComposer);
     await drag.moveBy(const Offset(-70, 0));
     await _frames(tester, 2);
-    expect(tester.getTopLeft(messages).dx, closeTo(-155, .1));
-    expect(tester.getTopLeft(map).dx, closeTo(390 - 155, .1));
+    expect(tester.getTopLeft(messages).dx, closeTo(-123, .1));
+    expect(tester.getTopLeft(map).dx, closeTo(390 - 123, .1));
     await capture(tester, 'swipe');
     await drag.moveBy(const Offset(70, 0));
     await _frames(tester, 2);
@@ -383,6 +384,63 @@ void main() {
     await _frames(tester, 20);
     expect(find.byKey(const ValueKey('map-search')), findsNothing);
     expect(tester.getTopLeft(composer), originalComposer);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('vertical, diagonal, curved, and small horizontal scrolls never trigger the side map swipe', (
+    tester,
+  ) async {
+    final position = await open(tester);
+    final messages = find.byKey(const ValueKey('chat-top-fade'));
+
+    // 1. Slightly diagonal thumb scrolls up and down scroll messages without budging the map.
+    for (final delta in [
+      const Offset(-36, 180),
+      const Offset(-48, -140),
+      const Offset(-58, 95),
+      const Offset(-42, -70),
+    ]) {
+      final before = position.pixels;
+      await tester.dragFrom(const Offset(260, 420), delta);
+      await _frames(tester, 18);
+      expect(find.byKey(const ValueKey('map-search')), findsNothing);
+      expect(tester.getTopLeft(messages).dx, closeTo(0, .1));
+      expect(position.pixels, isNot(closeTo(before, 1)));
+    }
+
+    // 2. Starting vertically and curving sharply left locks out the map swipe for that pointer.
+    final curved = await tester.startGesture(const Offset(300, 420));
+    await curved.moveBy(const Offset(0, 18));
+    await tester.pump();
+    await curved.moveBy(const Offset(-220, 0));
+    await _frames(tester, 4);
+    expect(tester.getTopLeft(messages).dx, closeTo(0, .1));
+    await curved.up();
+    await _frames(tester, 20);
+    expect(find.byKey(const ValueKey('map-search')), findsNothing);
+
+    // 3. Small horizontal jitter below deliberate slop does not engage the swipe.
+    final jitter = await tester.startGesture(const Offset(300, 420));
+    await jitter.moveBy(const Offset(-26, 0));
+    await _frames(tester, 2);
+    expect(tester.getTopLeft(messages).dx, closeTo(0, .1));
+    await jitter.up();
+    await _frames(tester, 10);
+    expect(find.byKey(const ValueKey('map-search')), findsNothing);
+
+    // 4. Diagonal flick and short sub-threshold horizontal pull snap back cleanly.
+    await tester.flingFrom(const Offset(300, 420), const Offset(-110, 95), 950);
+    await _frames(tester, 20);
+    expect(find.byKey(const ValueKey('map-search')), findsNothing);
+
+    await tester.dragFrom(const Offset(310, 320), const Offset(-140, 0));
+    await _frames(tester, 20);
+    expect(find.byKey(const ValueKey('map-search')), findsNothing);
+
+    // 5. Scrolling near the left edge (x=22, outside tightened 18px drawer edge) does not open the drawer.
+    await tester.dragFrom(const Offset(22, 420), const Offset(28, 160));
+    await _frames(tester, 20);
+    expect(tester.state<ScaffoldState>(find.byType(Scaffold).first).isDrawerOpen, isFalse);
     expect(tester.takeException(), isNull);
   });
 
@@ -406,7 +464,7 @@ void main() {
     final first = find.byKey(const ValueKey('map-round-node-0'));
     expect(tester.getTopLeft(first).dy, closeTo(rect.top, .1));
     await capture(tester, 'map-top');
-    await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+    await tester.tap(find.byKey(const ValueKey('chat-header-back')));
     await _frames(tester);
     expect(find.text('this is a draft'), findsOneWidget);
     expect(find.text('next suggestion'), findsOneWidget);
@@ -436,7 +494,7 @@ void main() {
       await tester.binding.handlePopRoute();
       await _frames(tester);
       expect(position.pixels, closeTo(before, .1));
-      await tester.tap(find.byIcon(Icons.more_vert_rounded));
+      await tester.tap(find.byKey(const ValueKey('chat-header-more')));
       await _frames(tester);
       await tester.tap(find.text('对话地图'));
       await _frames(tester);

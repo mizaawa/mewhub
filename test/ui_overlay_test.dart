@@ -2,9 +2,30 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mewhub/ai/provider_config.dart';
 import 'package:mewhub/data/settings.dart';
+import 'package:mewhub/state/settings_store.dart';
 import 'package:mewhub/ui/chat/composer.dart';
+import 'package:mewhub/ui/onboarding.dart';
 import 'package:mewhub/ui/theme.dart';
 import 'package:mewhub/ui/widgets/common.dart';
+import 'package:mewhub/ui/widgets/motion.dart';
+import 'package:provider/provider.dart';
+
+class _OnboardingSettings extends ChangeNotifier implements SettingsStore {
+  _OnboardingSettings() : _value = AppSettings.fromJson(const {});
+  AppSettings _value;
+
+  @override
+  AppSettings get value => _value;
+
+  @override
+  void update(AppSettings Function(AppSettings current) transform) {
+    _value = transform(_value);
+    notifyListeners();
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 Widget _composer({required Future<void> Function(String) onSend}) => Composer(
   settings: AppSettings.fromJson(const {}),
@@ -160,6 +181,185 @@ void main() {
       expect(find.byIcon(icon), findsNothing);
     }
     expect(find.byTooltip('语音输入'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('showMewPopoverMenu clamps within viewport and returns tapped action', (tester) async {
+    late BuildContext ctx;
+    String? chosen;
+    var dismissed = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: MewTheme.dark(2),
+        home: Scaffold(
+          body: Builder(
+            builder: (c) {
+              ctx = c;
+              return const SizedBox.expand();
+            },
+          ),
+        ),
+      ),
+    );
+
+    final future = showMewPopoverMenu<String>(
+      context: ctx,
+      anchorRect: const Rect.fromLTWH(20, 560, 260, 48),
+      onDismiss: () => dismissed = true,
+      actions: const [
+        MewPopoverAction(value: 'branch', icon: Icons.call_split_rounded, label: 'Branch'),
+        MewPopoverAction(value: 'rename', icon: Icons.edit_outlined, label: 'Rename'),
+        MewPopoverAction(value: 'delete', icon: Icons.delete_outline_rounded, label: 'Delete', destructive: true),
+      ],
+    ).then((v) => chosen = v);
+
+    await tester.pumpAndSettle();
+    expect(find.text('Branch'), findsOneWidget);
+    expect(find.text('Delete'), findsOneWidget);
+
+    final deleteRect = tester.getRect(find.text('Delete'));
+    final screen = tester.getSize(find.byType(Scaffold));
+    expect(deleteRect.bottom, lessThanOrEqualTo(screen.height - 12));
+    expect(deleteRect.top, greaterThanOrEqualTo(12));
+
+    await tester.tap(find.text('Branch'));
+    await tester.pumpAndSettle();
+    await future;
+    expect(chosen, 'branch');
+    expect(dismissed, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('MewAnimatedProgressBar and motion helpers settle cleanly and respect reduced motion', (tester) async {
+    double? progress;
+    var tappedCard = false;
+    var tappedIcon = false;
+    late StateSetter rebuild;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: MewTheme.light(0),
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) {
+              rebuild = setState;
+              return Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  children: [
+                    MewAnimatedProgressBar(value: progress),
+                    const SizedBox(height: 12),
+                    MewCard(
+                      padding: const EdgeInsets.all(12),
+                      onTap: () => tappedCard = true,
+                      child: Row(
+                        children: [
+                          const MewPillBadge(label: 'Ready', dot: true),
+                          const Spacer(),
+                          MewIconButton(
+                            icon: Icons.add_rounded,
+                            onTap: () => tappedIcon = true,
+                            tooltip: 'Add',
+                            active: true,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    // Indeterminate renders cleanly without throwing.
+    await tester.pump(const Duration(milliseconds: 200));
+    // Transitioning to determinate stops the repeating ticker so pumpAndSettle finishes cleanly.
+    rebuild(() => progress = 0.65);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Ready'));
+    await tester.pumpAndSettle();
+    expect(tappedCard, isTrue);
+
+    await tester.tap(find.byIcon(Icons.add_rounded));
+    await tester.pumpAndSettle();
+    expect(tappedIcon, isTrue);
+
+    // Reduced-motion mode settles even with indeterminate progress + AmbientBackground + TypingDots,
+    // and non-interactive MewCard hosts ListTile without ink-visibility assertions.
+    var tappedListTile = false;
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(disableAnimations: true),
+        child: MaterialApp(
+          theme: MewTheme.dark(1),
+          home: Scaffold(
+            body: AmbientBackground(
+              child: Center(
+                child: EntranceFx(
+                  index: 2,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const MewAnimatedProgressBar(value: null),
+                      const SizedBox(height: 8),
+                      const TypingDots(),
+                      const SizedBox(height: 8),
+                      MewCard(
+                        child: ListTile(title: const Text('Nested tile'), onTap: () => tappedListTile = true),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Nested tile'));
+    await tester.pumpAndSettle();
+    expect(tappedListTile, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('OnboardingPage steps forward, toggles API key visibility, steps back, and skips cleanly', (
+    tester,
+  ) async {
+    final store = _OnboardingSettings();
+    addTearDown(store.dispose);
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(disableAnimations: true),
+        child: ChangeNotifierProvider<SettingsStore>.value(
+          value: store,
+          child: MaterialApp(theme: MewTheme.dark(0), home: const OnboardingPage()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('MewHub'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.arrow_forward_rounded));
+    await tester.pumpAndSettle();
+    expect(find.text('API Key'), findsOneWidget);
+
+    // Toggle API key visibility.
+    await tester.tap(find.byIcon(Icons.visibility_outlined));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.visibility_off_outlined), findsOneWidget);
+
+    // Step back to welcome.
+    await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+    await tester.pumpAndSettle();
+    expect(find.text('MewHub'), findsOneWidget);
+
+    // Skip marks onboarded true.
+    await tester.tap(find.byType(TextButton).first);
+    await tester.pumpAndSettle();
+    expect(store.value.onboarded, isTrue);
     expect(tester.takeException(), isNull);
   });
 }

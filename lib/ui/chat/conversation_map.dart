@@ -6,6 +6,7 @@ import '../../core/i18n.dart';
 import '../../core/util.dart';
 import '../../data/assistant.dart';
 import '../../data/conversation.dart';
+import '../theme.dart';
 import '../widgets/common.dart';
 
 /// A checkpoint stands alone. A greeting before the first prompt is a round too.
@@ -160,6 +161,7 @@ class _ConversationMapState extends State<ConversationMap> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final mew = MewThemeColors.of(context);
     final nodes = widget.conversation.nodes;
     final height = 58 + MediaQuery.textScalerOf(context).scale(52);
     final results = [
@@ -170,55 +172,66 @@ class _ConversationMapState extends State<ConversationMap> {
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Column(
         children: [
-          Material(
-            color: colors.surfaceContainerHighest.withValues(alpha: .83),
-            shape: const StadiumBorder(),
-            child: Row(
-              children: [
-                const SizedBox(width: 16),
-                Icon(Icons.search_rounded, color: colors.onSurfaceVariant),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: TextField(
-                    key: const ValueKey('map-search'),
-                    controller: _input,
-                    focusNode: widget.focus,
-                    textInputAction: TextInputAction.search,
-                    onChanged: _search,
-                    onSubmitted: (_) {
-                      if (results.isNotEmpty) widget.onJump(results.first.$2);
-                    },
-                    decoration: InputDecoration(
-                      hintText: t('搜索消息', 'Search messages'),
-                      isCollapsed: true,
-                      filled: false,
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
+          DecoratedBox(
+            decoration: BoxDecoration(borderRadius: MewRadius.rPill, boxShadow: MewShadows.soft(context)),
+            child: Material(
+              color: mew.cardSurface,
+              shape: StadiumBorder(side: BorderSide(color: mew.cardBorder.withValues(alpha: 0.9), width: 0.85)),
+              clipBehavior: Clip.antiAlias,
+              child: Row(
+                children: [
+                  const SizedBox(width: 16),
+                  Icon(Icons.search_rounded, size: 20, color: colors.onSurfaceVariant),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: TextField(
+                      key: const ValueKey('map-search'),
+                      controller: _input,
+                      focusNode: widget.focus,
+                      textInputAction: TextInputAction.search,
+                      onChanged: _search,
+                      onSubmitted: (_) {
+                        if (results.isNotEmpty) widget.onJump(results.first.$2);
+                      },
+                      decoration: InputDecoration(
+                        hintText: t('搜索消息', 'Search messages'),
+                        isCollapsed: true,
+                        filled: false,
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                      ),
                     ),
                   ),
-                ),
-                if (_input.text.isNotEmpty)
-                  IconButton(
-                    tooltip: t('清空', 'Clear'),
-                    icon: const Icon(Icons.close_rounded, size: 19),
-                    onPressed: () {
-                      _input.clear();
-                      _search('');
-                    },
-                  ),
-                SizedBox(
-                  height: 52,
-                  child: Center(
-                    child: Text(
-                      '${results.length}',
-                      key: const ValueKey('map-count'),
-                      style: theme.textTheme.labelLarge,
+                  if (_input.text.isNotEmpty)
+                    IconButton(
+                      tooltip: t('清空', 'Clear'),
+                      icon: const Icon(Icons.close_rounded, size: 19),
+                      onPressed: () {
+                        _input.clear();
+                        _search('');
+                      },
+                    ),
+                  SizedBox(
+                    height: 50,
+                    child: Center(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                        decoration: BoxDecoration(color: mew.accentSoft, borderRadius: MewRadius.rPill),
+                        child: Text(
+                          '${results.length}',
+                          key: const ValueKey('map-count'),
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: colors.primary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 18),
-              ],
+                  const SizedBox(width: 12),
+                ],
+              ),
             ),
           ),
           const SizedBox(height: 12),
@@ -251,12 +264,12 @@ class _ConversationMapState extends State<ConversationMap> {
                         return Padding(
                           padding: const EdgeInsets.only(bottom: 10),
                           child: Material(
-                            color: current
-                                ? colors.primaryContainer.withValues(alpha: .45)
-                                : colors.surfaceContainerLow,
+                            color: current ? mew.accentSoft : mew.cardSurface,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(17),
-                              side: current ? BorderSide(color: colors.primary, width: 1.6) : BorderSide.none,
+                              side: current
+                                  ? BorderSide(color: colors.primary, width: 1.5)
+                                  : BorderSide(color: mew.cardBorder.withValues(alpha: 0.78), width: 0.8),
                             ),
                             clipBehavior: Clip.antiAlias,
                             child: InkWell(

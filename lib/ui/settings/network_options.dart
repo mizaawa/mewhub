@@ -16,10 +16,29 @@ class NetworkOptions extends StatelessWidget {
     final store = context.watch<SettingsStore>();
     final settings = store.value;
     final network = settings.network;
+    final scheme = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     void update(NetworkSettings Function(NetworkSettings) change) =>
         store.update((s) => s.copyWith(network: change(s.network)));
 
+    Widget valuePill(String label, {required bool enabled}) => Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: (enabled ? scheme.primary : scheme.onSurfaceVariant).withValues(alpha: dark ? 0.18 : 0.10),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Text(
+        label,
+        style: Theme.of(context).textTheme.labelMedium?.copyWith(
+          color: enabled ? scheme.primary : scheme.onSurfaceVariant,
+          fontWeight: FontWeight.w700,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      ),
+    );
+
     Widget number({
+      required IconData icon,
       required String title,
       required String description,
       required int value,
@@ -30,9 +49,10 @@ class NetworkOptions extends StatelessWidget {
       bool count = false,
     }) => ListTile(
       enabled: enabled,
+      leading: IconBadge(icon, color: enabled ? null : scheme.onSurfaceVariant),
       title: Text(title),
       subtitle: Text(description),
-      trailing: Text(count ? t('$value 次', '$value times') : t('$value 秒', '$value s')),
+      trailing: valuePill(count ? t('$value 次', '$value times') : t('$value 秒', '$value s'), enabled: enabled),
       onTap: !enabled
           ? null
           : () async {
@@ -55,6 +75,7 @@ class NetworkOptions extends StatelessWidget {
           ),
           children: [
             number(
+              icon: Icons.lan_outlined,
               title: t('连接超时', 'Connection timeout'),
               description: t('建立网络连接的最长等待时间', 'Maximum wait to establish a connection'),
               value: network.connectTimeoutSeconds,
@@ -63,6 +84,7 @@ class NetworkOptions extends StatelessWidget {
               onChanged: (v) => update((n) => n.copyWith(connectTimeoutSeconds: v)),
             ),
             number(
+              icon: Icons.hourglass_bottom_rounded,
               title: t('响应超时', 'Response timeout'),
               description: t(
                 '等待响应或流式输出停滞的最长时间；深度思考模型可适当调高',
@@ -95,6 +117,7 @@ class NetworkOptions extends StatelessWidget {
               onChanged: (v) => store.update((s) => s.copyWith(autoRetry: v)),
             ),
             number(
+              icon: Icons.repeat_rounded,
               title: t('最大重试次数', 'Maximum retries'),
               description: t('不含首次请求；设为 0 时不重试', 'Excludes the initial request; 0 disables retries'),
               value: network.maxRetries,
@@ -105,6 +128,7 @@ class NetworkOptions extends StatelessWidget {
               onChanged: (v) => update((n) => n.copyWith(maxRetries: v)),
             ),
             number(
+              icon: Icons.timer_outlined,
               title: t('初始重试间隔', 'Initial retry delay'),
               description: t('首次失败后等待多久再试', 'Wait before the first retry'),
               value: network.retryDelaySeconds,
@@ -114,6 +138,9 @@ class NetworkOptions extends StatelessWidget {
               onChanged: (v) => update((n) => n.copyWith(retryDelaySeconds: v)),
             ),
             ExpansionTile(
+              leading: const IconBadge(Icons.tune_rounded),
+              shape: const Border(),
+              collapsedShape: const Border(),
               title: Text(t('更多重试设置', 'More retry options')),
               children: [
                 SwitchListTile(
@@ -123,6 +150,7 @@ class NetworkOptions extends StatelessWidget {
                   onChanged: settings.autoRetry ? (v) => update((n) => n.copyWith(exponentialBackoff: v)) : null,
                 ),
                 number(
+                  icon: Icons.av_timer_rounded,
                   title: t('单次等待上限', 'Maximum retry delay'),
                   description: t('限制每次重试前的等待时间', 'Limit the wait before each retry'),
                   value: network.maxRetryDelaySeconds,
@@ -154,9 +182,9 @@ class NetworkOptions extends StatelessWidget {
           ],
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-          child: TextButton.icon(
-            icon: const Icon(Icons.restore_rounded),
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
+          child: OutlinedButton.icon(
+            icon: const Icon(Icons.restore_rounded, size: 18),
             label: Text(t('恢复超时与重试默认设置', 'Reset timeouts and retries')),
             onPressed: () async {
               if (await confirm(

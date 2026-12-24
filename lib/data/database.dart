@@ -1,9 +1,12 @@
 import 'dart:convert';
+import 'dart:io';
 
+import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
 import '../ai/message.dart';
 import '../core/paths.dart';
+import '../core/util.dart';
 import 'conversation.dart';
 import 'models_misc.dart';
 import 'usage_statistics.dart';
@@ -246,6 +249,152 @@ class AppDatabase {
   Future<void> deleteConversation(String id) async {
     await _db.delete('conversations', where: 'id = ?', whereArgs: [id]);
     await _db.delete('favorites', where: 'conversation_id = ?', whereArgs: [id]);
+  }
+
+  /// Deep-copies conversation [id] (or [sourceOverride] when provided) into a
+  /// brand-new unpinned conversation with fresh conversation/node/message IDs
+  /// and isolated copies of any local attachment files stored under
+  /// [AppPaths.files].
+  Future<Conversation?> duplicateConversation(
+    String id, {
+    String? title,
+    String branchLabel = 'Branch',
+    String emptyTitleFallback = '',
+    Conversation? sourceOverride,
+  }) async {
+    final source = sourceOverride ?? await getConversation(id);
+    if (source == null) return null;
+    final cloned = await _cloneConversation(
+      source,
+      title: title,
+      branchLabel: branchLabel,
+      emptyTitleFallback: emptyTitleFallback,
+    );
+    await saveConversation(cloned);
+    return cloned;
+  }
+
+  static Future<Conversation> _cloneConversation(
+    Conversation source, {
+    String? title,
+    required String branchLabel,
+    required String emptyTitleFallback,
+  }) async {
+    final copiedFiles = <String, String>{};
+    final clonedNodes = <MessageNode>[];
+    for (final node in source.nodes) {
+      final clonedMessages = <ChatMessage>[];
+      for (final message in node.messages) {
+        clonedMessages.add(await _cloneMessage(message, copiedFiles));
+      }
+      clonedNodes.add(
+        MessageNode(
+          id: newId(),
+          messages: clonedMessages,
+          selected: clonedMessages.isEmpty ? 0 : node.selected.clamp(0, clonedMessages.length - 1),
+        ),
+      );
+    }
+    final firstPreview = source.currentMessages
+        .map((m) => m.text.trim())
+        .firstWhere((text) => text.isNotEmpty, orElse: () => '');
+    final resolvedTitle =
+        title ??
+        formatBranchTitle(
+          source.title,
+          branchLabel: branchLabel,
+          emptyTitleFallback: firstPreview.isNotEmpty ? firstPreview : emptyTitleFallback,
+        );
+    final now = DateTime.now();
+    final timestamp = now.isAfter(source.updatedAt) ? now : source.updatedAt.add(const Duration(milliseconds: 1));
+    return Conversation(
+      id: newId(),
+      assistantId: source.assistantId,
+      title: resolvedTitle,
+      nodes: clonedNodes,
+      suggestions: [...source.suggestions],
+      pinned: false,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      customSystemPrompt: source.customSystemPrompt,
+      modelId: source.modelId,
+      modeIds: {...source.modeIds},
+      folder: source.folder,
+    );
+  }
+
+  static Future<ChatMessage> _cloneMessage(ChatMessage source, Map<String, String> copiedFiles) async {
+    final clonedParts = <Part>[];
+    for (final part in source.parts) {
+      final json = jsonDecode(jsonEncode(part.toJson())) as Map<String, dynamic>;
+      if (part is ImagePart) {
+        json['url'] = await _cloneLocalAttachment(part.url, copiedFiles);
+      } else if (part is DocumentPart) {
+        json['path'] = await _cloneLocalAttachment(part.path, copiedFiles);
+      }
+      clonedParts.add(Part.fromJson(json) ?? part);
+    }
+    return ChatMessage(
+      id: newId(),
+      role: source.role,
+      parts: clonedParts,
+      createdAt: source.createdAt,
+      modelId: source.modelId,
+      modelName: source.modelName,
+      usage: source.usage == null ? null : TokenUsage.fromJson(source.usage!.toJson()),
+      finishedAt: source.finishedAt,
+      error: source.error,
+      translation: source.translation,
+      interrupted: source.interrupted,
+    );
+  }
+
+  static Future<String> _cloneLocalAttachment(String stored, Map<String, String> copiedFiles) async {
+    if (stored.isEmpty ||
+        stored.startsWith('http://') ||
+        stored.startsWith('https://') ||
+        stored.startsWith('data:') ||
+        stored.startsWith('asset:')) {
+      return stored;
+    }
+    final cached = copiedFiles[stored];
+    if (cached != null) return cached;
+    try {
+      final filesRoot = p.normalize(p.absolute(AppPaths.files.path));
+      final absPath = p.normalize(p.absolute(AppPaths.resolve(stored)));
+      if (!p.isWithin(filesRoot, absPath)) return stored;
+      final sourceFile = File(absPath);
+      if (!await sourceFile.exists()) return stored;
+      final rawExt = p.extension(absPath).replaceFirst('.', '').toLowerCase();
+      final ext = rawExt.isEmpty || rawExt.length > 8 ? 'bin' : rawExt;
+      File dest;
+      do {
+        final name = '${DateTime.now().millisecondsSinceEpoch}_${randomHex(4)}.$ext';
+        dest = File(p.join(AppPaths.files.path, name));
+      } while (await dest.exists());
+      await sourceFile.copy(dest.path);
+      final relative = AppPaths.toRelative(dest.path);
+      copiedFiles[stored] = relative;
+      return relative;
+    } catch (_) {
+      return stored;
+    }
+  }
+
+  /// Formats a clean, non-stacking branched conversation title.
+  static String formatBranchTitle(String originalTitle, {required String branchLabel, String emptyTitleFallback = ''}) {
+    final raw = originalTitle.trim().isNotEmpty ? originalTitle.trim() : emptyTitleFallback.trim();
+    if (raw.isEmpty) return '';
+    final collapsed = raw.replaceAll(RegExp(r'\s+'), ' ');
+    final base = collapsed.length > 60 ? '${collapsed.substring(0, 60).trimRight()}…' : collapsed;
+    final suffixPattern = RegExp(r'^(.*?)\s*\((?:分支|Branch)(?:\s+(\d+))?\)$');
+    final match = suffixPattern.firstMatch(base);
+    if (match != null) {
+      final root = match.group(1)!.trim();
+      final current = int.tryParse(match.group(2) ?? '') ?? 1;
+      return '$root ($branchLabel ${current + 1})';
+    }
+    return '$base ($branchLabel)';
   }
 
   Future<void> deleteConversationsOf(String assistantId) =>

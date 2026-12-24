@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/i18n.dart';
@@ -9,7 +10,11 @@ import '../../data/conversation.dart';
 import '../../data/database.dart';
 import '../../state/app_state.dart';
 import '../../state/settings_store.dart';
+import '../chat/compact_popover.dart';
 import '../widgets/common.dart';
+import '../widgets/motion.dart';
+
+enum _HistoryAction { pin, rename, branch, delete }
 
 class HistoryPage extends StatefulWidget {
   const HistoryPage({super.key});
@@ -20,6 +25,7 @@ class HistoryPage extends StatefulWidget {
 
 class _HistoryPageState extends State<HistoryPage> {
   final Map<String, Conversation> _undoSnapshots = {};
+  String? _menuOpenId;
 
   List<ConversationSummary> _conversations(AppState app, String assistantId) {
     final result = app.conversations.where((item) => item.assistantId == assistantId).toList();
@@ -78,6 +84,70 @@ class _HistoryPageState extends State<HistoryPage> {
     return true;
   }
 
+  Future<void> _branch(AppState app, ConversationSummary item) async {
+    final branched = await app.branchConversation(item.id);
+    if (branched != null && mounted) {
+      toast(context, MewL10n.branchCreated);
+      Navigator.of(context).maybePop();
+    }
+  }
+
+  Future<void> _openRowMenu(BuildContext rowContext, AppState app, ConversationSummary item) async {
+    unawaited(HapticFeedback.mediumImpact());
+    final anchorRect = anchorRectOf(rowContext);
+    setState(() => _menuOpenId = item.id);
+    _HistoryAction? action;
+    try {
+      action = await showAnchoredPopoverMenu<_HistoryAction>(
+        context,
+        anchorRect: anchorRect,
+        menuKey: const ValueKey('history-conv-popover'),
+        actions: [
+          CompactPopoverAction(
+            value: _HistoryAction.pin,
+            icon: item.pinned ? Icons.push_pin_outlined : Icons.push_pin_rounded,
+            label: item.pinned ? MewL10n.unpinAction : MewL10n.pinAction,
+          ),
+          CompactPopoverAction(
+            value: _HistoryAction.rename,
+            icon: Icons.drive_file_rename_outline_rounded,
+            label: MewL10n.renameAction,
+          ),
+          CompactPopoverAction(
+            key: const ValueKey('history-action-branch'),
+            value: _HistoryAction.branch,
+            icon: Icons.call_split_rounded,
+            label: MewL10n.branchConversation,
+          ),
+          CompactPopoverAction(
+            value: _HistoryAction.delete,
+            icon: Icons.delete_outline_rounded,
+            label: MewL10n.deleteAction,
+            destructive: true,
+            dividerBefore: true,
+          ),
+        ],
+      );
+    } finally {
+      if (mounted && _menuOpenId == item.id) {
+        setState(() => _menuOpenId = null);
+      }
+    }
+    if (!mounted || action == null) return;
+    switch (action) {
+      case _HistoryAction.pin:
+        await app.togglePin(item.id, !item.pinned);
+      case _HistoryAction.rename:
+        final v = await promptText(context, t('重命名对话', 'Rename chat'), initial: item.title);
+        if (v != null && mounted) await app.renameConversation(item.id, v.trim());
+      case _HistoryAction.branch:
+        await _branch(app, item);
+      case _HistoryAction.delete:
+        await _captureForUndo(app, item);
+        await _delete(app, item);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
@@ -109,89 +179,113 @@ class _HistoryPageState extends State<HistoryPage> {
               key: const ValueKey('history-conversation-list'),
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
               itemCount: conversations.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 6),
-              itemBuilder: (context, index) => _tile(context, app, conversations[index], scheme),
+              separatorBuilder: (_, _) => const SizedBox(height: 7),
+              itemBuilder: (context, index) => _tile(context, app, conversations[index], scheme, index),
             ),
     );
   }
 
-  Widget _tile(BuildContext context, AppState app, ConversationSummary item, ColorScheme scheme) {
+  Widget _tile(BuildContext context, AppState app, ConversationSummary item, ColorScheme scheme, int index) {
     final title = item.title.trim().isEmpty
         ? (item.preview.trim().isEmpty ? t('新对话', 'New chat') : item.preview.trim())
         : item.title.trim();
-    return Dismissible(
-      key: ValueKey('history-dismiss-${item.id}'),
-      direction: DismissDirection.endToStart,
-      confirmDismiss: (_) => _confirmDelete(app, item),
-      onDismissed: (_) => unawaited(_delete(app, item)),
-      background: Container(
-        alignment: Alignment.centerRight,
-        padding: const EdgeInsets.only(right: 20),
-        decoration: BoxDecoration(color: scheme.errorContainer, borderRadius: BorderRadius.circular(18)),
-        child: Icon(Icons.delete_outline_rounded, color: scheme.onErrorContainer),
-      ),
-      child: Card(
-        key: ValueKey('history-item-${item.id}'),
-        margin: EdgeInsets.zero,
-        color: scheme.surfaceContainerLow,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: () async {
-            await app.openConversation(item.id);
-            if (context.mounted) Navigator.of(context).pop();
-          },
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
+    final highlighted = _menuOpenId == item.id;
+    return EntranceFx(
+      index: index,
+      dy: 8,
+      child: Dismissible(
+        key: ValueKey('history-dismiss-${item.id}'),
+        direction: DismissDirection.endToStart,
+        confirmDismiss: (_) => _confirmDelete(app, item),
+        onDismissed: (_) => unawaited(_delete(app, item)),
+        background: Container(
+          alignment: Alignment.centerRight,
+          padding: const EdgeInsets.only(right: 20),
+          decoration: BoxDecoration(color: scheme.errorContainer, borderRadius: BorderRadius.circular(18)),
+          child: Icon(Icons.delete_outline_rounded, color: scheme.onErrorContainer),
+        ),
+        child: Builder(
+          builder: (rowContext) => Card(
+            key: ValueKey('history-item-${item.id}'),
+            margin: EdgeInsets.zero,
+            color: highlighted ? scheme.primaryContainer.withValues(alpha: 0.6) : scheme.surfaceContainerLow,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+              side: BorderSide(
+                color: highlighted
+                    ? scheme.primary.withValues(alpha: 0.55)
+                    : scheme.outlineVariant.withValues(alpha: 0.72),
+                width: highlighted ? 1.2 : 0.8,
+              ),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () async {
+                await app.openConversation(item.id);
+                if (context.mounted) Navigator.of(context).pop();
+              },
+              onLongPress: () => unawaited(_openRowMenu(rowContext, app, item)),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 8, 6, 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Expanded(
-                            child: Text(
-                              title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
-                            ),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+                                ),
+                              ),
+                              if (app.isGenerating(item.id)) ...[
+                                const SizedBox(width: 8),
+                                SizedBox(
+                                  key: ValueKey('history-generating-${item.id}'),
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(strokeWidth: 2, color: scheme.primary),
+                                ),
+                              ],
+                            ],
                           ),
-                          if (app.isGenerating(item.id)) ...[
-                            const SizedBox(width: 8),
-                            SizedBox(
-                              key: ValueKey('history-generating-${item.id}'),
-                              width: 14,
-                              height: 14,
-                              child: CircularProgressIndicator(strokeWidth: 2, color: scheme.primary),
-                            ),
-                          ],
+                          const SizedBox(height: 3),
+                          Text(
+                            formatDateTime(item.createdAt),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.labelMedium?.copyWith(color: scheme.onSurfaceVariant),
+                          ),
                         ],
                       ),
-                      const SizedBox(height: 3),
-                      Text(
-                        formatDateTime(item.createdAt),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.labelMedium?.copyWith(color: scheme.onSurfaceVariant),
+                    ),
+                    IconButton(
+                      key: ValueKey('history-branch-${item.id}'),
+                      tooltip: t('复制分支', 'Branch chat'),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => unawaited(_branch(app, item)),
+                      icon: Icon(Icons.call_split_rounded, size: 19, color: scheme.onSurfaceVariant),
+                    ),
+                    IconButton(
+                      key: ValueKey('history-pin-${item.id}'),
+                      tooltip: item.pinned ? t('取消置顶', 'Unpin chat') : t('置顶', 'Pin chat'),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => app.togglePin(item.id, !item.pinned),
+                      icon: Icon(
+                        item.pinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
+                        size: 19,
+                        color: item.pinned ? scheme.primary : scheme.onSurfaceVariant,
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-                IconButton(
-                  key: ValueKey('history-pin-${item.id}'),
-                  tooltip: item.pinned ? t('取消置顶', 'Unpin chat') : t('置顶', 'Pin chat'),
-                  visualDensity: VisualDensity.compact,
-                  onPressed: () => app.togglePin(item.id, !item.pinned),
-                  icon: Icon(
-                    item.pinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
-                    color: item.pinned ? scheme.primary : scheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         ),

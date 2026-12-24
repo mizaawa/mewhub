@@ -45,9 +45,10 @@ class _ReasoningCardState extends State<ReasoningCard> {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 300),
+        duration: MewMotion.duration(context, MewMotion.standard),
+        curve: MewMotion.decelerate,
         decoration: BoxDecoration(
-          color: scheme.primary.withValues(alpha: thinking ? 0.07 : 0.045),
+          color: scheme.primary.withValues(alpha: thinking ? 0.08 : 0.05),
           borderRadius: BorderRadius.circular(16),
         ),
         clipBehavior: Clip.antiAlias,
@@ -81,7 +82,8 @@ class _ReasoningCardState extends State<ReasoningCard> {
                       const Spacer(),
                       AnimatedRotation(
                         turns: _expanded ? 0.5 : 0,
-                        duration: const Duration(milliseconds: 250),
+                        duration: MewMotion.duration(context, MewMotion.fast),
+                        curve: MewMotion.decelerate,
                         child: Icon(Icons.expand_more_rounded, size: 20, color: scheme.onSurfaceVariant),
                       ),
                     ],
@@ -89,8 +91,8 @@ class _ReasoningCardState extends State<ReasoningCard> {
                 ),
               ),
               AnimatedSize(
-                duration: const Duration(milliseconds: 280),
-                curve: Curves.easeOutCubic,
+                duration: MewMotion.duration(context, MewMotion.standard),
+                curve: MewMotion.decelerate,
                 alignment: Alignment.topCenter,
                 child: !_expanded || text.isEmpty
                     ? const SizedBox(width: double.infinity)

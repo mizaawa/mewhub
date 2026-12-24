@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/attachments.dart';
@@ -11,8 +14,11 @@ import '../../state/app_state.dart';
 import '../../state/settings_store.dart';
 import '../widgets/common.dart';
 import '../widgets/motion.dart';
+import 'compact_popover.dart';
 import 'profile_header.dart';
 import 'sidebar_widgets.dart';
+
+enum _ConvMenuAction { pin, rename, branch, move, delete }
 
 /// Conversation list + navigation. Used as a Drawer on phones and as a
 /// permanent side panel on tablets ([embedded]).
@@ -27,6 +33,7 @@ class ChatDrawer extends StatefulWidget {
 
 class _ChatDrawerState extends State<ChatDrawer> {
   String? _selectedFolderId;
+  String? _menuOpenId;
   final _historyScroll = ScrollController();
 
   @override
@@ -86,13 +93,37 @@ class _ChatDrawerState extends State<ChatDrawer> {
     if (mounted && _selectedFolderId == folder.id) setState(() => _selectedFolderId = null);
   }
 
-  Future<void> _moveToFolder(AppState app, ConversationSummary conversation) async {
+  Future<void> _moveToFolder(AppState app, ConversationSummary conversation, {Rect? anchorRect}) async {
     final folders = context
         .read<SettingsStore>()
         .value
         .chatFolders
         .where((folder) => folder.assistantId == conversation.assistantId)
         .toList();
+    if (anchorRect != null) {
+      final selected = await showAnchoredPopoverMenu<String>(
+        context,
+        anchorRect: anchorRect,
+        menuKey: const ValueKey('sidebar-move-folder-popover'),
+        actions: [
+          CompactPopoverAction<String>(
+            value: '',
+            icon: conversation.folder == null ? Icons.check_rounded : Icons.chat_bubble_outline_rounded,
+            label: t('聊天', 'Chats'),
+          ),
+          for (final folder in folders)
+            CompactPopoverAction<String>(
+              value: folder.id,
+              icon: conversation.folder == folder.id ? Icons.check_rounded : Icons.folder_outlined,
+              label: folder.name,
+            ),
+        ],
+      );
+      if (selected != null && mounted) {
+        await app.moveConversationToFolder(conversation.id, selected.isEmpty ? null : selected);
+      }
+      return;
+    }
     await showModalBottomSheet<void>(
       context: context,
       builder: (sheet) => SafeArea(
@@ -103,6 +134,7 @@ class _ChatDrawerState extends State<ChatDrawer> {
             ListTile(
               leading: const Icon(Icons.chat_bubble_outline_rounded),
               title: Text(t('聊天', 'Chats')),
+              trailing: conversation.folder == null ? const Icon(Icons.check_rounded, size: 18) : null,
               onTap: () {
                 Navigator.pop(sheet);
                 app.moveConversationToFolder(conversation.id, null);
@@ -112,6 +144,7 @@ class _ChatDrawerState extends State<ChatDrawer> {
               ListTile(
                 leading: const Icon(Icons.folder_outlined),
                 title: Text(folder.name),
+                trailing: conversation.folder == folder.id ? const Icon(Icons.check_rounded, size: 18) : null,
                 onTap: () {
                   Navigator.pop(sheet);
                   app.moveConversationToFolder(conversation.id, folder.id);
@@ -282,7 +315,7 @@ class _ChatDrawerState extends State<ChatDrawer> {
                 ? EmptyState(icon: Icons.forum_outlined, title: t('还没有对话', 'No chats yet'))
                 : ListView(controller: _historyScroll, padding: const EdgeInsets.fromLTRB(8, 0, 8, 8), children: items),
           ),
-          const Divider(height: 1),
+          Divider(height: 1, color: scheme.outlineVariant.withValues(alpha: 0.7)),
           _AssistantHeader(onChanged: () => setState(() {})),
           SidebarBottomActions(onNavigate: _navigate),
         ],
@@ -294,7 +327,14 @@ class _ChatDrawerState extends State<ChatDrawer> {
 
   Widget _tile(BuildContext context, AppState app, ConversationSummary c, bool selected, int index) {
     final scheme = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final highlighted = _menuOpenId == c.id;
     final title = c.title.isEmpty ? (c.preview.isEmpty ? t('新对话', 'New chat') : c.preview) : c.title;
+    final tileColor = highlighted
+        ? scheme.primaryContainer.withValues(alpha: dark ? 0.65 : 0.78)
+        : selected
+        ? scheme.secondaryContainer
+        : Colors.transparent;
     return EntranceFx(
       key: ValueKey('conv-${c.id}'),
       index: index,
@@ -315,41 +355,60 @@ class _ChatDrawerState extends State<ChatDrawer> {
           padding: const EdgeInsets.symmetric(vertical: 1),
           // Keep the ink on the scrolling row, inside the viewport's clip,
           // instead of painting splashes on the shared drawer Material.
-          child: Material(
-            color: selected ? scheme.secondaryContainer : Colors.transparent,
-            borderRadius: BorderRadius.circular(14),
-            clipBehavior: Clip.antiAlias,
-            child: ListTile(
-              dense: true,
-              visualDensity: const VisualDensity(vertical: -2),
-              minVerticalPadding: 2,
-              contentPadding: const EdgeInsets.symmetric(horizontal: 18),
-              title: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontWeight: selected ? FontWeight.w700 : FontWeight.w500, fontSize: 14),
-                    ),
-                  ),
-                  if (app.isGenerating(c.id)) ...[
-                    const SizedBox(width: 8),
-                    SizedBox(
-                      key: ValueKey('conversation-generating-${c.id}'),
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: scheme.primary),
-                    ),
-                  ],
-                ],
+          child: Builder(
+            builder: (rowContext) => Material(
+              color: tileColor,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+                side: highlighted
+                    ? BorderSide(color: scheme.primary.withValues(alpha: 0.55), width: 1.2)
+                    : BorderSide.none,
               ),
-              onTap: () {
-                app.openConversation(c.id);
-                _close();
-              },
-              onLongPress: () => _convMenu(context, app, c),
+              clipBehavior: Clip.antiAlias,
+              child: ListTile(
+                dense: true,
+                visualDensity: const VisualDensity(vertical: -2),
+                minVerticalPadding: 2,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+                title: Row(
+                  children: [
+                    if (selected) ...[
+                      Container(
+                        width: 3,
+                        height: 14,
+                        margin: const EdgeInsets.only(right: 8),
+                        decoration: BoxDecoration(color: scheme.primary, borderRadius: BorderRadius.circular(2)),
+                      ),
+                    ],
+                    Expanded(
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontWeight: (selected || highlighted) ? FontWeight.w700 : FontWeight.w500,
+                          fontSize: 13.8,
+                          color: highlighted ? scheme.onPrimaryContainer : null,
+                        ),
+                      ),
+                    ),
+                    if (app.isGenerating(c.id)) ...[
+                      const SizedBox(width: 8),
+                      SizedBox(
+                        key: ValueKey('conversation-generating-${c.id}'),
+                        width: 15,
+                        height: 15,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: scheme.primary),
+                      ),
+                    ],
+                  ],
+                ),
+                onTap: () {
+                  app.openConversation(c.id);
+                  _close();
+                },
+                onLongPress: () => unawaited(_convMenu(rowContext, app, c)),
+              ),
             ),
           ),
         ),
@@ -357,52 +416,76 @@ class _ChatDrawerState extends State<ChatDrawer> {
     );
   }
 
-  void _convMenu(BuildContext context, AppState app, ConversationSummary c) {
-    showModalBottomSheet<void>(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: Icon(c.pinned ? Icons.push_pin_outlined : Icons.push_pin_rounded),
-              title: Text(c.pinned ? t('取消置顶', 'Unpin') : t('置顶', 'Pin')),
-              onTap: () {
-                Navigator.pop(ctx);
-                app.togglePin(c.id, !c.pinned);
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.drive_file_rename_outline_rounded),
-              title: Text(t('重命名', 'Rename')),
-              onTap: () async {
-                Navigator.pop(ctx);
-                final v = await promptText(context, t('重命名对话', 'Rename chat'), initial: c.title);
-                if (v != null) await app.renameConversation(c.id, v.trim());
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.drive_file_move_outline),
-              title: Text(t('移动到文件夹', 'Move to folder')),
-              onTap: () {
-                Navigator.pop(ctx);
-                _moveToFolder(app, c);
-              },
-            ),
-            ListTile(
-              leading: Icon(Icons.delete_outline_rounded, color: Theme.of(ctx).colorScheme.error),
-              title: Text(t('删除', 'Delete'), style: TextStyle(color: Theme.of(ctx).colorScheme.error)),
-              onTap: () async {
-                Navigator.pop(ctx);
-                if (await confirm(context, t('删除这个对话？', 'Delete this chat?'), destructive: true)) {
-                  await app.deleteConversation(c.id);
-                }
-              },
-            ),
-          ],
-        ),
-      ),
-    );
+  Future<void> _convMenu(BuildContext rowContext, AppState app, ConversationSummary c) async {
+    unawaited(HapticFeedback.mediumImpact());
+    final anchorRect = anchorRectOf(rowContext);
+    setState(() => _menuOpenId = c.id);
+    _ConvMenuAction? action;
+    try {
+      action = await showAnchoredPopoverMenu<_ConvMenuAction>(
+        context,
+        anchorRect: anchorRect,
+        menuKey: const ValueKey('sidebar-conv-popover'),
+        actions: [
+          CompactPopoverAction(
+            key: const ValueKey('conv-action-pin'),
+            value: _ConvMenuAction.pin,
+            icon: c.pinned ? Icons.push_pin_outlined : Icons.push_pin_rounded,
+            label: c.pinned ? MewL10n.unpinAction : MewL10n.pinAction,
+          ),
+          CompactPopoverAction(
+            key: const ValueKey('conv-action-rename'),
+            value: _ConvMenuAction.rename,
+            icon: Icons.drive_file_rename_outline_rounded,
+            label: MewL10n.renameAction,
+          ),
+          CompactPopoverAction(
+            key: const ValueKey('conv-action-branch'),
+            value: _ConvMenuAction.branch,
+            icon: Icons.call_split_rounded,
+            label: MewL10n.branchConversation,
+          ),
+          CompactPopoverAction(
+            key: const ValueKey('conv-action-move'),
+            value: _ConvMenuAction.move,
+            icon: Icons.drive_file_move_outlined,
+            label: MewL10n.moveToFolderAction,
+          ),
+          CompactPopoverAction(
+            key: const ValueKey('conv-action-delete'),
+            value: _ConvMenuAction.delete,
+            icon: Icons.delete_outline_rounded,
+            label: MewL10n.deleteAction,
+            destructive: true,
+            dividerBefore: true,
+          ),
+        ],
+      );
+    } finally {
+      if (mounted && _menuOpenId == c.id) {
+        setState(() => _menuOpenId = null);
+      }
+    }
+    if (!mounted || action == null) return;
+    switch (action) {
+      case _ConvMenuAction.pin:
+        await app.togglePin(c.id, !c.pinned);
+      case _ConvMenuAction.rename:
+        final v = await promptText(context, t('重命名对话', 'Rename chat'), initial: c.title);
+        if (v != null && mounted) await app.renameConversation(c.id, v.trim());
+      case _ConvMenuAction.branch:
+        final branched = await app.branchConversation(c.id);
+        if (branched != null && mounted) {
+          _close();
+          toast(context, MewL10n.branchCreated);
+        }
+      case _ConvMenuAction.move:
+        await _moveToFolder(app, c, anchorRect: anchorRect);
+      case _ConvMenuAction.delete:
+        if (await confirm(context, t('删除这个对话？', 'Delete this chat?'), destructive: true)) {
+          await app.deleteConversation(c.id);
+        }
+    }
   }
 }
 
@@ -414,12 +497,13 @@ class _Section extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final style = Theme.of(context).textTheme.titleSmall?.copyWith(color: scheme.primary, fontWeight: FontWeight.w700);
+    final style = Theme.of(context).textTheme.labelMedium
+        ?.copyWith(color: scheme.primary, fontWeight: FontWeight.w700, letterSpacing: 0.2);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(18, 12, 14, 4),
+      padding: const EdgeInsets.fromLTRB(16, 11, 14, 4),
       child: Row(
         children: [
-          if (icon != null) ...[Icon(icon, size: 14, color: scheme.primary), const SizedBox(width: 5)],
+          if (icon != null) ...[Icon(icon, size: 13, color: scheme.primary), const SizedBox(width: 5)],
           Text(label, style: style),
         ],
       ),
@@ -437,32 +521,47 @@ class _AssistantHeader extends StatelessWidget {
     final app = context.read<AppState>();
     final s = store.value;
     final scheme = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final a = s.currentAssistant;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 8, 14, 2),
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 2),
       child: Material(
-        color: scheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(18),
+        color: Color.alphaBlend(scheme.primary.withValues(alpha: dark ? 0.05 : 0.025), scheme.surfaceContainerLow),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.65), width: 0.8),
+        ),
+        clipBehavior: Clip.antiAlias,
         child: InkWell(
           key: const ValueKey('sidebar-current-assistant'),
-          borderRadius: BorderRadius.circular(18),
           onTap: () => _pick(context, store, app),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 10, 12, 10),
+            padding: const EdgeInsets.fromLTRB(12, 9, 10, 9),
             child: Row(
               children: [
-                Icon(Icons.sentiment_satisfied_alt_outlined, size: 24, color: scheme.onSurfaceVariant),
-                const SizedBox(width: 12),
+                AvatarView(value: a.avatar, fallback: a.name, size: 34),
+                const SizedBox(width: 11),
                 Expanded(
-                  child: Text(
-                    a.name.isEmpty ? 'MewBot' : a.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        a.name.isEmpty ? 'MewBot' : a.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+                      ),
+                      Text(
+                        t('切换助手', 'Switch assistant'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
+                      ),
+                    ],
                   ),
                 ),
-                AvatarView(value: a.avatar, fallback: a.name, size: 38),
-                const SizedBox(width: 8),
+                const SizedBox(width: 6),
                 Icon(Icons.unfold_more_rounded, size: 18, color: scheme.onSurfaceVariant),
               ],
             ),

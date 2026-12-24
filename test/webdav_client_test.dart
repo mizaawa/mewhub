@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:mewhub/core/net.dart';
 import 'package:mewhub/data/backup.dart';
 import 'package:mewhub/data/models_misc.dart';
@@ -26,6 +29,22 @@ class _FakeDav {
   /// When set, the next PUT answers with this status instead of storing.
   int? failPut;
 
+  /// When set, PROPFIND returns this status (e.g. 401 for auth testing).
+  int? failPropfind;
+
+  /// When set, PROPFIND on the `/dav/` root returns this status (e.g. 404/405).
+  int? failRootPropfind;
+
+  /// Recorded headers from the latest PUT request.
+  String? lastPutContentLength;
+  String? lastPutTransferEncoding;
+
+  /// Optional pacing controls for testing streamed uploads & downloads.
+  Duration putReadChunkDelay = Duration.zero;
+  Duration getWriteChunkDelay = Duration.zero;
+  int getChunkSize = 0;
+  bool omitGetContentLength = false;
+
   static Future<_FakeDav> start() async {
     final s = _FakeDav._(await HttpServer.bind(InternetAddress.loopbackIPv4, 0));
     s.server.listen(s._handle);
@@ -37,7 +56,22 @@ class _FakeDav {
   WebDavClient get client => WebDavClient(WebDavConfig(url: url, username: 'u', password: 'p', path: 'mewhub_backups'));
 
   Future<void> _handle(HttpRequest req) async {
-    final body = await req.fold<List<int>>(<int>[], (a, b) => a..addAll(b));
+    final body = <int>[];
+    if (req.method == 'PUT') {
+      lastPutContentLength = req.headers.value(HttpHeaders.contentLengthHeader);
+      lastPutTransferEncoding = req.headers.value(HttpHeaders.transferEncodingHeader);
+    }
+    try {
+      await for (final chunk in req) {
+        body.addAll(chunk);
+        if (req.method == 'PUT' && putReadChunkDelay > Duration.zero) {
+          await Future<void>.delayed(putReadChunkDelay);
+        }
+      }
+    } catch (_) {
+      // Aborted client requests may close the socket mid-stream.
+      return;
+    }
     final path = Uri.decodeComponent(req.uri.path);
     calls.add('${req.method} $path');
     final res = req.response;
@@ -48,6 +82,30 @@ class _FakeDav {
       return;
     }
     if (req.method == 'PROPFIND') {
+      if (failPropfind != null) {
+        res.statusCode = failPropfind!;
+        await res.close();
+        return;
+      }
+      if (path == '/dav/') {
+        if (failRootPropfind != null) {
+          res.statusCode = failRootPropfind!;
+          await res.close();
+          return;
+        }
+        res.statusCode = 207;
+        res.headers.contentType = ContentType('application', 'xml', charset: 'utf-8');
+        res.write(
+          '<?xml version="1.0"?><d:multistatus xmlns:d="DAV:"><d:response><d:href>/dav/</d:href></d:response></d:multistatus>',
+        );
+        await res.close();
+        return;
+      }
+      if (!path.startsWith('/dav/')) {
+        res.statusCode = 404;
+        await res.close();
+        return;
+      }
       res.statusCode = files.isEmpty ? 404 : 207;
       res.headers.contentType = ContentType('application', 'xml', charset: 'utf-8');
       res.write('<?xml version="1.0"?><d:multistatus xmlns:d="DAV:">');
@@ -105,8 +163,23 @@ class _FakeDav {
         res.statusCode = 404;
       } else {
         res.statusCode = 200;
-        res.contentLength = data.length;
-        res.add(data);
+        if (omitGetContentLength) {
+          res.headers.chunkedTransferEncoding = true;
+        } else {
+          res.contentLength = data.length;
+        }
+        if (getChunkSize > 0) {
+          for (var offset = 0; offset < data.length; offset += getChunkSize) {
+            final end = math.min(offset + getChunkSize, data.length);
+            res.add(data.sublist(offset, end));
+            await res.flush();
+            if (getWriteChunkDelay > Duration.zero) {
+              await Future<void>.delayed(getWriteChunkDelay);
+            }
+          }
+        } else {
+          res.add(data);
+        }
       }
       await res.close();
       return;
@@ -202,11 +275,52 @@ void main() {
     expect(fake.files['/dav/mewhub_backups/mewhub_backup_20260102_100000.zip'], bytes);
     expect(fake.files.keys.where((k) => k.endsWith('.part')), isEmpty);
     expect(fake.moveDestinations, ['/dav/mewhub_backups/mewhub_backup_20260102_100000.zip']);
+    expect(fake.lastPutContentLength, '${bytes.length}');
+    expect(fake.lastPutTransferEncoding, isNull);
     expect(progress.first, 0);
     expect(progress.last, bytes.length);
     expect(progress, orderedEquals([...progress]..sort()));
     expect(progress.length, greaterThan(2));
   });
+
+  test(
+    'structured upload progress preserves Content-Length and emits preparing -> uploading -> finalizing -> completed',
+    () async {
+      final bytes = Uint8List.fromList(List<int>.generate(220000, (i) => i % 251));
+      final events = <BackupTransferProgress>[];
+      await _real(() async {
+        await fake.client.upload(
+          'mewhub_backup_20260201_120000.zip',
+          bytes,
+          progressInterval: Duration.zero,
+          chunkSize: 32 * 1024,
+          onTransferProgress: events.add,
+        );
+      });
+
+      expect(fake.lastPutContentLength, '${bytes.length}');
+      expect(fake.lastPutTransferEncoding, isNull);
+      expect(events.first.phase, BackupTransferPhase.preparing);
+      expect(events.last.phase, BackupTransferPhase.completed);
+      expect(events.last.transferredBytes, bytes.length);
+      expect(events.last.totalBytes, bytes.length);
+      expect(events.last.effectiveFraction, 1.0);
+
+      final uploadEvents = events.where((e) => e.phase == BackupTransferPhase.uploading).toList();
+      expect(uploadEvents.length, greaterThan(3));
+      expect(uploadEvents.first.transferredBytes, 0);
+      expect(uploadEvents.last.transferredBytes, bytes.length);
+      final sentSeries = uploadEvents.map((e) => e.transferredBytes).toList();
+      expect(sentSeries, orderedEquals([...sentSeries]..sort()));
+
+      final finalizingIndex = events.indexWhere((e) => e.phase == BackupTransferPhase.finalizing);
+      final lastUploadIndex = events.lastIndexWhere((e) => e.phase == BackupTransferPhase.uploading);
+      final completedIndex = events.indexWhere((e) => e.phase == BackupTransferPhase.completed);
+      expect(finalizingIndex, greaterThan(lastUploadIndex));
+      expect(completedIndex, greaterThan(finalizingIndex));
+      expect(events[finalizingIndex].effectiveFraction, isNull);
+    },
+  );
 
   for (final status in [HttpStatus.badRequest, HttpStatus.badGateway]) {
     test('a server rejecting a path with $status retries MOVE, not PUT, using an absolute URI', () async {
@@ -241,15 +355,17 @@ void main() {
   test('a failed fallback still reports failure and removes only the staged file', () async {
     fake.rejectPathMoveWith = HttpStatus.badRequest;
     fake.rejectAbsoluteMoveWith = HttpStatus.insufficientStorage;
+    final events = <BackupTransferProgress>[];
     await _real(() async {
       await expectLater(
-        fake.client.upload('new.zip', Uint8List.fromList([1])),
+        fake.client.upload('new.zip', Uint8List.fromList([1]), onTransferProgress: events.add),
         throwsA(isA<ApiException>().having((e) => e.status, 'status', HttpStatus.insufficientStorage)),
       );
     });
     expect(fake.moveDestinations, hasLength(2));
     expect(fake.calls.last, 'DELETE /dav/mewhub_backups/new.zip.part');
     expect(fake.files, isEmpty);
+    expect(events.last.phase, BackupTransferPhase.failed);
   });
 
   test('a rejected upload leaves no archive and removes the temp object', () async {
@@ -264,6 +380,21 @@ void main() {
     expect(fake.files, isEmpty);
   });
 
+  test('cancelling an upload aborts the request and removes the staged temp file', () async {
+    fake.putReadChunkDelay = const Duration(milliseconds: 20);
+    final bytes = Uint8List.fromList(List<int>.generate(512 * 1024, (i) => i % 256));
+    final cancel = CancelToken();
+    await _real(() async {
+      unawaited(Future<void>.delayed(const Duration(milliseconds: 25), cancel.cancel));
+      await expectLater(
+        fake.client.upload('cancelled.zip', bytes, cancel: cancel, chunkSize: 16 * 1024),
+        throwsA(isA<http.RequestAbortedException>()),
+      );
+    });
+    expect(fake.files.containsKey('/dav/mewhub_backups/cancelled.zip'), isFalse);
+    expect(fake.calls, contains('DELETE /dav/mewhub_backups/cancelled.zip.part'));
+  });
+
   test('download streams the bytes and reports the content length', () async {
     fake.files['/dav/mewhub_backups/a.zip'] = List<int>.generate(70000, (i) => i % 251);
     final seen = <int>[];
@@ -273,5 +404,166 @@ void main() {
     expect(bytes.length, 70000);
     expect(seen.first, 0);
     expect(seen.last, 70000);
+  });
+
+  test('structured download streams chunks with Content-Length and smoothed transfer speed', () async {
+    final payload = List<int>.generate(120000, (i) => i % 241);
+    fake.files['/dav/mewhub_backups/streamed.zip'] = payload;
+    fake.getChunkSize = 20000;
+    fake.getWriteChunkDelay = const Duration(milliseconds: 15);
+    final events = <BackupTransferProgress>[];
+
+    final bytes = await _real(
+      () => fake.client.download(
+        '/dav/mewhub_backups/streamed.zip',
+        fileName: 'streamed.zip',
+        progressInterval: Duration.zero,
+        onTransferProgress: events.add,
+      ),
+    );
+
+    expect(bytes, payload);
+    expect(events.first.phase, BackupTransferPhase.preparing);
+    expect(events.last.phase, BackupTransferPhase.completed);
+    expect(events.last.transferredBytes, payload.length);
+    expect(events.last.totalBytes, payload.length);
+
+    final downloading = events.where((e) => e.phase == BackupTransferPhase.downloading).toList();
+    expect(downloading.length, greaterThan(3));
+    expect(downloading.first.transferredBytes, 0);
+    expect(downloading.last.transferredBytes, payload.length);
+    final receivedSeries = downloading.map((e) => e.transferredBytes).toList();
+    expect(receivedSeries, orderedEquals([...receivedSeries]..sort()));
+    expect(downloading.any((e) => (e.bytesPerSecond ?? 0) > 0), isTrue);
+  });
+
+  test('download without Content-Length falls back to expectedSize or indeterminate mode', () async {
+    final payload = List<int>.generate(90000, (i) => i % 239);
+    fake.files['/dav/mewhub_backups/chunked.zip'] = payload;
+    fake.omitGetContentLength = true;
+    fake.getChunkSize = 25000;
+    fake.getWriteChunkDelay = const Duration(milliseconds: 10);
+
+    final withFallback = <BackupTransferProgress>[];
+    final bytesWithFallback = await _real(
+      () => fake.client.download(
+        '/dav/mewhub_backups/chunked.zip',
+        expectedSize: payload.length,
+        progressInterval: Duration.zero,
+        onTransferProgress: withFallback.add,
+      ),
+    );
+    expect(bytesWithFallback, payload);
+    final fallbackDownloading = withFallback.where((e) => e.phase == BackupTransferPhase.downloading).toList();
+    expect(fallbackDownloading.every((e) => e.totalBytes == payload.length), isTrue);
+    expect(fallbackDownloading.first.effectiveFraction, 0.0);
+    expect(fallbackDownloading.last.effectiveFraction, 1.0);
+
+    final withoutFallback = <BackupTransferProgress>[];
+    final bytesWithoutFallback = await _real(
+      () => fake.client.download(
+        '/dav/mewhub_backups/chunked.zip',
+        progressInterval: Duration.zero,
+        onTransferProgress: withoutFallback.add,
+      ),
+    );
+    expect(bytesWithoutFallback, payload);
+    final indeterminateDownloads = withoutFallback
+        .where((e) => e.phase == BackupTransferPhase.downloading && e.transferredBytes < payload.length)
+        .toList();
+    expect(indeterminateDownloads, isNotEmpty);
+    expect(indeterminateDownloads.every((e) => e.totalBytes == null && e.effectiveFraction == null), isTrue);
+    expect(withoutFallback.last.phase, BackupTransferPhase.completed);
+    expect(withoutFallback.last.transferredBytes, payload.length);
+    expect(withoutFallback.last.effectiveFraction, 1.0);
+  });
+
+  test('testConnection accepts reachable endpoints and rejects non-WebDAV or unauthorized URLs', () async {
+    await _real(() async {
+      // Missing subfolder (404 on subfolder, 207 on /dav/ root) passes.
+      await fake.client.testConnection();
+      // Existing folder (207) passes.
+      fake.files['/dav/mewhub_backups/ok.zip'] = [1];
+      await fake.client.testConnection();
+
+      // Bogus / non-WebDAV base URL returning 404 or 405 must fail (no false positives).
+      fake.files.clear();
+      for (final status in [HttpStatus.notFound, HttpStatus.methodNotAllowed]) {
+        fake.failRootPropfind = status;
+        await expectLater(
+          fake.client.testConnection(),
+          throwsA(isA<ApiException>().having((e) => e.status, 'status', status)),
+        );
+      }
+      fake.failRootPropfind = null;
+
+      final bogusClient = WebDavClient(
+        WebDavConfig(url: 'http://127.0.0.1:${fake.server.port}/nope', username: 'u', password: 'p'),
+      );
+      await expectLater(
+        bogusClient.testConnection(),
+        throwsA(isA<ApiException>().having((e) => e.status, 'status', HttpStatus.notFound)),
+      );
+
+      // Unauthorized (401) throws ApiException.
+      fake.failPropfind = HttpStatus.unauthorized;
+      await expectLater(
+        fake.client.testConnection(),
+        throwsA(isA<ApiException>().having((e) => e.status, 'status', HttpStatus.unauthorized)),
+      );
+    });
+  });
+
+  group('BackupTransferTracker', () {
+    test('throttles intermediate updates while always emitting phase transitions and completion', () {
+      var now = DateTime(2026, 12, 24, 12, 0, 0);
+      final emitted = <BackupTransferProgress>[];
+      final tracker = BackupTransferTracker(
+        onProgress: emitted.add,
+        minInterval: const Duration(milliseconds: 70),
+        clock: () => now,
+      );
+
+      tracker.emit(phase: BackupTransferPhase.uploading, transferredBytes: 0, totalBytes: 1000, measureSpeed: true);
+      for (var i = 1; i <= 9; i++) {
+        now = now.add(const Duration(milliseconds: 20));
+        tracker.emit(
+          phase: BackupTransferPhase.uploading,
+          transferredBytes: i * 100,
+          totalBytes: 1000,
+          measureSpeed: true,
+        );
+      }
+      // Final byte count always emits immediately even within throttle window.
+      now = now.add(const Duration(milliseconds: 10));
+      tracker.emit(phase: BackupTransferPhase.uploading, transferredBytes: 1000, totalBytes: 1000, measureSpeed: true);
+      tracker.emit(
+        phase: BackupTransferPhase.finalizing,
+        transferredBytes: 1000,
+        totalBytes: 1000,
+        indeterminate: true,
+      );
+
+      // Expected: 0ms (0B), 80ms (400B), 160ms (800B), 190ms (1000B completion), 190ms (finalizing).
+      expect(emitted.map((e) => (e.phase, e.transferredBytes)).toList(), [
+        (BackupTransferPhase.uploading, 0),
+        (BackupTransferPhase.uploading, 400),
+        (BackupTransferPhase.uploading, 800),
+        (BackupTransferPhase.uploading, 1000),
+        (BackupTransferPhase.finalizing, 1000),
+      ]);
+      expect(emitted[1].bytesPerSecond, closeTo(5000, 10));
+      expect(emitted[2].bytesPerSecond, closeTo(5000, 10));
+      expect(emitted.last.effectiveFraction, isNull);
+    });
+
+    test('formatTransferSpeed handles zero, invalid and human-readable rates', () {
+      expect(formatTransferSpeed(0), '');
+      expect(formatTransferSpeed(-5), '');
+      expect(formatTransferSpeed(double.nan), '');
+      expect(formatTransferSpeed(double.infinity), '');
+      expect(formatTransferSpeed(512), '512 B/s');
+      expect(formatTransferSpeed(3355443), '3.2 MB/s');
+    });
   });
 }

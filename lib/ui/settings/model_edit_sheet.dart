@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../ai/model_registry.dart';
 import '../../ai/provider_config.dart';
 import '../../core/i18n.dart';
+import '../widgets/common.dart';
 
 /// Opens the model editor; returns the edited model or null.
 Future<ModelConfig?> editModel(BuildContext context, ModelConfig? model) => showModalBottomSheet<ModelConfig>(
@@ -81,18 +82,51 @@ class _ModelEditSheetState extends State<_ModelEditSheet> {
 
   Set<T> _toggle<T>(Set<T> s, T v, bool on) => on ? {...s, v} : ({...s}..remove(v));
 
+  void _removeKv(List<(TextEditingController, TextEditingController)> list, int index) {
+    final removed = list.removeAt(index);
+    removed.$1.dispose();
+    removed.$2.dispose();
+    setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    Widget section(String s) => Padding(
-      padding: const EdgeInsets.fromLTRB(4, 18, 4, 8),
-      child: Text(
-        s,
-        style: Theme.of(context).textTheme.labelLarge?.copyWith(color: scheme.primary, fontWeight: FontWeight.w700),
+    final tt = Theme.of(context).textTheme;
+
+    Widget sectionCard({required String title, required Widget child}) => Padding(
+      padding: const EdgeInsets.only(top: 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+            child: Text(
+              title,
+              style: tt.labelLarge?.copyWith(color: scheme.primary, fontWeight: FontWeight.w700),
+            ),
+          ),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: scheme.surfaceContainerLowest,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: scheme.outlineVariant),
+            ),
+            child: child,
+          ),
+        ],
       ),
     );
-    Widget chip(String label, bool on, ValueChanged<bool> f) =>
-        FilterChip(label: Text(label), selected: on, onSelected: f);
+
+    Widget chip(IconData icon, String label, bool on, ValueChanged<bool> f) => FilterChip(
+      avatar: Icon(icon, size: 16, color: on ? scheme.onSecondaryContainer : scheme.onSurfaceVariant),
+      label: Text(label),
+      selected: on,
+      onSelected: f,
+    );
+
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SizedBox(
@@ -101,115 +135,176 @@ class _ModelEditSheetState extends State<_ModelEditSheet> {
           children: [
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
                 children: [
-                  Text(
-                    widget.model == null ? t('添加模型', 'Add model') : t('编辑模型', 'Edit model'),
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: _id,
-                    autocorrect: false,
-                    decoration: InputDecoration(
-                      labelText: t('模型 ID', 'Model ID'),
-                      hintText: 'gpt-4.1 / claude-sonnet-4-5 / gemini-2.5-pro',
-                      suffixIcon: IconButton(
-                        tooltip: t('自动识别能力', 'Detect capabilities'),
-                        icon: const Icon(Icons.auto_fix_high_rounded),
-                        onPressed: _guess,
+                  Row(
+                    children: [
+                      const IconBadge(Icons.auto_awesome_outlined),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              widget.model == null ? t('添加模型', 'Add model') : t('编辑模型', 'Edit model'),
+                              style: tt.titleLarge,
+                            ),
+                            if (_id.text.trim().isNotEmpty)
+                              Text(
+                                _id.text.trim(),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: tt.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
+                              ),
+                          ],
+                        ),
                       ),
+                    ],
+                  ),
+                  sectionCard(
+                    title: t('基本信息', 'Identity'),
+                    child: Column(
+                      children: [
+                        TextField(
+                          controller: _id,
+                          autocorrect: false,
+                          decoration: InputDecoration(
+                            labelText: t('模型 ID', 'Model ID'),
+                            hintText: 'gpt-4.1 / claude-sonnet-4-5 / gemini-2.5-pro',
+                            suffixIcon: IconButton(
+                              tooltip: t('自动识别能力', 'Detect capabilities'),
+                              icon: const Icon(Icons.auto_fix_high_rounded),
+                              onPressed: _guess,
+                            ),
+                          ),
+                          onChanged: (_) => setState(() {}),
+                          onSubmitted: (_) => _guess(),
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: _name,
+                          decoration: InputDecoration(labelText: t('显示名称', 'Display name')),
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: _ctx,
+                          keyboardType: TextInputType.number,
+                          decoration: InputDecoration(labelText: t('上下文长度 (tokens)', 'Context length (tokens)')),
+                        ),
+                      ],
                     ),
-                    onSubmitted: (_) => _guess(),
                   ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _name,
-                    decoration: InputDecoration(labelText: t('显示名称', 'Display name')),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _ctx,
-                    keyboardType: TextInputType.number,
-                    decoration: InputDecoration(labelText: t('上下文长度 (tokens)', 'Context length (tokens)')),
-                  ),
-                  section(t('类型', 'Type')),
-                  SegmentedButton<ModelType>(
-                    segments: [
-                      ButtonSegment(value: ModelType.chat, label: Text(t('对话', 'Chat'))),
-                      ButtonSegment(value: ModelType.image, label: Text(t('绘图', 'Image'))),
-                      ButtonSegment(value: ModelType.embedding, label: Text(t('嵌入', 'Embed'))),
-                    ],
-                    selected: {_m.type},
-                    onSelectionChanged: (v) => setState(() => _m = _m.copyWith(type: v.first)),
-                  ),
-                  section(t('能力', 'Capabilities')),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      chip(
-                        t('图片输入', 'Image input'),
-                        _m.vision,
-                        (v) => setState(() => _m = _m.copyWith(input: _toggle(_m.input, Modality.image, v))),
-                      ),
-                      chip(
-                        t('图片输出', 'Image output'),
-                        _m.imageOutput,
-                        (v) => setState(() => _m = _m.copyWith(output: _toggle(_m.output, Modality.image, v))),
-                      ),
-                      chip(
-                        t('工具调用', 'Tool use'),
-                        _m.tools,
-                        (v) => setState(() => _m = _m.copyWith(abilities: _toggle(_m.abilities, ModelAbility.tool, v))),
-                      ),
-                      chip(
-                        t('推理', 'Reasoning'),
-                        _m.reasoning,
-                        (v) => setState(
-                          () => _m = _m.copyWith(abilities: _toggle(_m.abilities, ModelAbility.reasoning, v)),
+                  sectionCard(
+                    title: t('类型与能力', 'Type & capabilities'),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SegmentedButton<ModelType>(
+                          segments: [
+                            ButtonSegment(value: ModelType.chat, label: Text(t('对话', 'Chat'))),
+                            ButtonSegment(value: ModelType.image, label: Text(t('绘图', 'Image'))),
+                            ButtonSegment(value: ModelType.embedding, label: Text(t('嵌入', 'Embed'))),
+                          ],
+                          selected: {_m.type},
+                          onSelectionChanged: (v) => setState(() => _m = _m.copyWith(type: v.first)),
                         ),
-                      ),
-                    ],
-                  ),
-                  section(t('内置工具（服务端执行）', 'Built-in tools (server side)')),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      chip(
-                        t('内置联网搜索', 'Native web search'),
-                        _m.builtInTools.contains(BuiltInTool.search),
-                        (v) => setState(
-                          () => _m = _m.copyWith(builtInTools: _toggle(_m.builtInTools, BuiltInTool.search, v)),
+                        const SizedBox(height: 12),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            chip(
+                              Icons.image_outlined,
+                              t('图片输入', 'Image input'),
+                              _m.vision,
+                              (v) => setState(() => _m = _m.copyWith(input: _toggle(_m.input, Modality.image, v))),
+                            ),
+                            chip(
+                              Icons.brush_outlined,
+                              t('图片输出', 'Image output'),
+                              _m.imageOutput,
+                              (v) => setState(() => _m = _m.copyWith(output: _toggle(_m.output, Modality.image, v))),
+                            ),
+                            chip(
+                              Icons.build_outlined,
+                              t('工具调用', 'Tool use'),
+                              _m.tools,
+                              (v) => setState(
+                                () => _m = _m.copyWith(abilities: _toggle(_m.abilities, ModelAbility.tool, v)),
+                              ),
+                            ),
+                            chip(
+                              Icons.psychology_alt_outlined,
+                              t('推理', 'Reasoning'),
+                              _m.reasoning,
+                              (v) => setState(
+                                () => _m = _m.copyWith(abilities: _toggle(_m.abilities, ModelAbility.reasoning, v)),
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
-                      chip(
-                        t('URL 上下文 (Gemini)', 'URL context (Gemini)'),
-                        _m.builtInTools.contains(BuiltInTool.urlContext),
-                        (v) => setState(
-                          () => _m = _m.copyWith(builtInTools: _toggle(_m.builtInTools, BuiltInTool.urlContext, v)),
+                      ],
+                    ),
+                  ),
+                  sectionCard(
+                    title: t('内置工具（服务端执行）', 'Built-in tools (server side)'),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        chip(
+                          Icons.travel_explore_rounded,
+                          t('内置联网搜索', 'Native web search'),
+                          _m.builtInTools.contains(BuiltInTool.search),
+                          (v) => setState(
+                            () => _m = _m.copyWith(builtInTools: _toggle(_m.builtInTools, BuiltInTool.search, v)),
+                          ),
                         ),
-                      ),
-                    ],
+                        chip(
+                          Icons.link_rounded,
+                          t('URL 上下文 (Gemini)', 'URL context (Gemini)'),
+                          _m.builtInTools.contains(BuiltInTool.urlContext),
+                          (v) => setState(
+                            () => _m = _m.copyWith(builtInTools: _toggle(_m.builtInTools, BuiltInTool.urlContext, v)),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                  section(t('自定义请求头', 'Custom headers')),
-                  ..._kvEditor(_headers, 'X-Header', 'value'),
-                  TextButton.icon(
-                    onPressed: () =>
-                        setState(() => _headers = [..._headers, (TextEditingController(), TextEditingController())]),
-                    icon: const Icon(Icons.add_rounded),
-                    label: Text(t('添加请求头', 'Add header')),
+                  sectionCard(
+                    title: t('自定义请求头', 'Custom headers'),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        ..._kvEditor(_headers, 'X-Header', 'value'),
+                        TextButton.icon(
+                          onPressed: () => setState(
+                            () => _headers = [..._headers, (TextEditingController(), TextEditingController())],
+                          ),
+                          icon: const Icon(Icons.add_rounded, size: 18),
+                          label: Text(t('添加请求头', 'Add header')),
+                        ),
+                      ],
+                    ),
                   ),
-                  section(
-                    t('自定义请求体（JSON 值，支持 a.b 路径，null 表示删除）', 'Custom body (JSON values, a.b paths, null removes)'),
-                  ),
-                  ..._kvEditor(_bodies, 'top_k', '20'),
-                  TextButton.icon(
-                    onPressed: () =>
-                        setState(() => _bodies = [..._bodies, (TextEditingController(), TextEditingController())]),
-                    icon: const Icon(Icons.add_rounded),
-                    label: Text(t('添加字段', 'Add field')),
+                  sectionCard(
+                    title: t(
+                      '自定义请求体（JSON 值，支持 a.b 路径，null 表示删除）',
+                      'Custom body (JSON values, a.b paths, null removes)',
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        ..._kvEditor(_bodies, 'top_k', '20'),
+                        TextButton.icon(
+                          onPressed: () => setState(
+                            () => _bodies = [..._bodies, (TextEditingController(), TextEditingController())],
+                          ),
+                          icon: const Icon(Icons.add_rounded, size: 18),
+                          label: Text(t('添加字段', 'Add field')),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -217,7 +312,7 @@ class _ModelEditSheetState extends State<_ModelEditSheet> {
             SafeArea(
               top: false,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+                padding: const EdgeInsets.fromLTRB(20, 6, 20, 12),
                 child: SizedBox(
                   width: double.infinity,
                   child: FilledButton(onPressed: _done, child: Text(t('保存', 'Save'))),
@@ -249,10 +344,7 @@ class _ModelEditSheetState extends State<_ModelEditSheet> {
                 decoration: InputDecoration(hintText: v),
               ),
             ),
-            IconButton(
-              icon: const Icon(Icons.remove_circle_outline_rounded),
-              onPressed: () => setState(() => list.removeAt(i)),
-            ),
+            IconButton(icon: const Icon(Icons.remove_circle_outline_rounded), onPressed: () => _removeKv(list, i)),
           ],
         ),
       ),

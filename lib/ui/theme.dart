@@ -60,11 +60,21 @@ class MewThemeColors extends ThemeExtension<MewThemeColors> {
     required this.inlineCode,
     required this.toastSurface,
     required this.plotSeries,
+    this.cardSurface = MewColors.milk,
+    this.cardBorder = const Color(0xFFE7DDD0),
+    this.subtleBorder = const Color(0xFFF0E7DB),
+    this.elevatedSurface = const Color(0xFFFFFEFC),
+    this.glassSurface = const Color(0xFFFFFCF7),
+    this.accentSoft = const Color(0xFFF5ECE3),
+    this.success = const Color(0xFF2E8B57),
+    this.warning = const Color(0xFFC47F17),
+    this.shadowColor = const Color(0xFF6B4E33),
   });
 
   factory MewThemeColors.forAccent(Color accent, Brightness brightness) {
     final dark = brightness == Brightness.dark;
     Color tone(Color designed) => mewRetint(designed, accent);
+    final night = tone(MewColors.nightBase);
     return MewThemeColors(
       accentGlow: tone(const Color(0xFFE7B98F)),
       accentPartner: tone(const Color(0xFF7E9C8B)),
@@ -74,6 +84,15 @@ class MewThemeColors extends ThemeExtension<MewThemeColors> {
       inlineCode: tone(dark ? const Color(0xFFF3D9C2) : const Color(0xFF8B4F28)),
       toastSurface: tone(dark ? const Color(0xFF332D26) : MewColors.cocoa),
       plotSeries: _plotSeriesFor(accent, dark),
+      cardSurface: tone(dark ? const Color(0xFF211D18) : MewColors.milk),
+      cardBorder: tone(dark ? MewColors.nightLine : const Color(0xFFE7DDD0)),
+      subtleBorder: tone(dark ? const Color(0xFF2E2822) : const Color(0xFFF0E7DB)),
+      elevatedSurface: tone(dark ? const Color(0xFF2A241E) : const Color(0xFFFFFEFC)),
+      glassSurface: tone(dark ? const Color(0xFF241F1A) : const Color(0xFFFFFCF7)),
+      accentSoft: dark ? Color.lerp(accent, night, 0.78)! : Color.lerp(accent, Colors.white, 0.87)!,
+      success: dark ? const Color(0xFF6BC497) : const Color(0xFF2E8B57),
+      warning: dark ? const Color(0xFFE6B45C) : const Color(0xFFC47F17),
+      shadowColor: dark ? Colors.black : tone(const Color(0xFF6B4E33)),
     );
   }
 
@@ -94,6 +113,27 @@ class MewThemeColors extends ThemeExtension<MewThemeColors> {
   /// Curve colours of the Cartesian plot, in the order functions take them.
   final List<Color> plotSeries;
 
+  /// Refined elevated card fill and hairline border tokens.
+  final Color cardSurface;
+  final Color cardBorder;
+  final Color subtleBorder;
+
+  /// Floating surface tint for popovers, menus, and detached pills.
+  final Color elevatedSurface;
+
+  /// Translucent chrome base for header icon pills and frosted controls.
+  final Color glassSurface;
+
+  /// Whisper-soft accent fill for active rows, tonal chips, and icon halos.
+  final Color accentSoft;
+
+  /// Semantic status tones harmonized with warm light & dark surfaces.
+  final Color success;
+  final Color warning;
+
+  /// Ambient drop shadow base colour.
+  final Color shadowColor;
+
   /// Colours of the surrounding theme; plain themes (tests, previews) get Caramel.
   static MewThemeColors of(BuildContext context) => resolve(Theme.of(context));
 
@@ -110,6 +150,15 @@ class MewThemeColors extends ThemeExtension<MewThemeColors> {
     Color? inlineCode,
     Color? toastSurface,
     List<Color>? plotSeries,
+    Color? cardSurface,
+    Color? cardBorder,
+    Color? subtleBorder,
+    Color? elevatedSurface,
+    Color? glassSurface,
+    Color? accentSoft,
+    Color? success,
+    Color? warning,
+    Color? shadowColor,
   }) => MewThemeColors(
     accentGlow: accentGlow ?? this.accentGlow,
     accentPartner: accentPartner ?? this.accentPartner,
@@ -119,6 +168,15 @@ class MewThemeColors extends ThemeExtension<MewThemeColors> {
     inlineCode: inlineCode ?? this.inlineCode,
     toastSurface: toastSurface ?? this.toastSurface,
     plotSeries: plotSeries ?? this.plotSeries,
+    cardSurface: cardSurface ?? this.cardSurface,
+    cardBorder: cardBorder ?? this.cardBorder,
+    subtleBorder: subtleBorder ?? this.subtleBorder,
+    elevatedSurface: elevatedSurface ?? this.elevatedSurface,
+    glassSurface: glassSurface ?? this.glassSurface,
+    accentSoft: accentSoft ?? this.accentSoft,
+    success: success ?? this.success,
+    warning: warning ?? this.warning,
+    shadowColor: shadowColor ?? this.shadowColor,
   );
 
   @override
@@ -133,6 +191,15 @@ class MewThemeColors extends ThemeExtension<MewThemeColors> {
       inlineCode: Color.lerp(inlineCode, other.inlineCode, t)!,
       toastSurface: Color.lerp(toastSurface, other.toastSurface, t)!,
       plotSeries: [for (var i = 0; i < plotSeries.length; i++) Color.lerp(plotSeries[i], other.plotSeries[i], t)!],
+      cardSurface: Color.lerp(cardSurface, other.cardSurface, t)!,
+      cardBorder: Color.lerp(cardBorder, other.cardBorder, t)!,
+      subtleBorder: Color.lerp(subtleBorder, other.subtleBorder, t)!,
+      elevatedSurface: Color.lerp(elevatedSurface, other.elevatedSurface, t)!,
+      glassSurface: Color.lerp(glassSurface, other.glassSurface, t)!,
+      accentSoft: Color.lerp(accentSoft, other.accentSoft, t)!,
+      success: Color.lerp(success, other.success, t)!,
+      warning: Color.lerp(warning, other.warning, t)!,
+      shadowColor: Color.lerp(shadowColor, other.shadowColor, t)!,
     );
   }
 
@@ -148,7 +215,16 @@ class MewThemeColors extends ThemeExtension<MewThemeColors> {
       other.codeSurface == codeSurface &&
       other.inlineCode == inlineCode &&
       other.toastSurface == toastSurface &&
-      listEquals(other.plotSeries, plotSeries);
+      listEquals(other.plotSeries, plotSeries) &&
+      other.cardSurface == cardSurface &&
+      other.cardBorder == cardBorder &&
+      other.subtleBorder == subtleBorder &&
+      other.elevatedSurface == elevatedSurface &&
+      other.glassSurface == glassSurface &&
+      other.accentSoft == accentSoft &&
+      other.success == success &&
+      other.warning == warning &&
+      other.shadowColor == shadowColor;
 
   @override
   int get hashCode => Object.hash(
@@ -160,7 +236,83 @@ class MewThemeColors extends ThemeExtension<MewThemeColors> {
     inlineCode,
     toastSurface,
     Object.hashAll(plotSeries),
+    cardSurface,
+    cardBorder,
+    subtleBorder,
+    elevatedSurface,
+    glassSurface,
+    accentSoft,
+    success,
+    warning,
+    shadowColor,
   );
+}
+
+/// Consistent corner radii shared across MewHub surfaces and interactive controls.
+class MewRadius {
+  const MewRadius._();
+
+  static const double xs = 8;
+  static const double sm = 12;
+  static const double md = 16;
+  static const double lg = 20;
+  static const double xl = 24;
+  static const double sheet = 28;
+  static const double pill = 999;
+
+  static const BorderRadius rXs = BorderRadius.all(Radius.circular(xs));
+  static const BorderRadius rSm = BorderRadius.all(Radius.circular(sm));
+  static const BorderRadius rMd = BorderRadius.all(Radius.circular(md));
+  static const BorderRadius rLg = BorderRadius.all(Radius.circular(lg));
+  static const BorderRadius rXl = BorderRadius.all(Radius.circular(xl));
+  static const BorderRadius rPill = BorderRadius.all(Radius.circular(pill));
+}
+
+/// Tailored elevation shadows calibrated for both warm milk-white and espresso-night themes.
+class MewShadows {
+  const MewShadows._();
+
+  /// Whisper-soft lift for hairline cards in light mode; clean hairline-only in dark mode.
+  static List<BoxShadow> soft(BuildContext context) {
+    final theme = Theme.of(context);
+    final mew = MewThemeColors.resolve(theme);
+    if (theme.brightness == Brightness.dark) {
+      return [BoxShadow(color: mew.shadowColor.withValues(alpha: 0.22), blurRadius: 12, offset: const Offset(0, 4))];
+    }
+    return [
+      BoxShadow(color: mew.shadowColor.withValues(alpha: 0.055), blurRadius: 14, offset: const Offset(0, 4)),
+      BoxShadow(color: mew.shadowColor.withValues(alpha: 0.025), blurRadius: 3, offset: const Offset(0, 1)),
+    ];
+  }
+
+  /// Crisp layered shadow for compact anchored popovers and floating menus.
+  static List<BoxShadow> popover(BuildContext context) {
+    final theme = Theme.of(context);
+    final mew = MewThemeColors.resolve(theme);
+    if (theme.brightness == Brightness.dark) {
+      return [
+        BoxShadow(color: Colors.black.withValues(alpha: 0.52), blurRadius: 28, offset: const Offset(0, 12)),
+        BoxShadow(color: Colors.black.withValues(alpha: 0.28), blurRadius: 8, offset: const Offset(0, 2)),
+      ];
+    }
+    return [
+      BoxShadow(color: mew.shadowColor.withValues(alpha: 0.14), blurRadius: 26, offset: const Offset(0, 10)),
+      BoxShadow(color: mew.shadowColor.withValues(alpha: 0.06), blurRadius: 6, offset: const Offset(0, 2)),
+    ];
+  }
+
+  /// Gentle floating lift for docked bars, pills, and prominent controls.
+  static List<BoxShadow> floating(BuildContext context) {
+    final theme = Theme.of(context);
+    final mew = MewThemeColors.resolve(theme);
+    if (theme.brightness == Brightness.dark) {
+      return [BoxShadow(color: Colors.black.withValues(alpha: 0.36), blurRadius: 20, offset: const Offset(0, 8))];
+    }
+    return [
+      BoxShadow(color: mew.shadowColor.withValues(alpha: 0.10), blurRadius: 20, offset: const Offset(0, 6)),
+      BoxShadow(color: mew.shadowColor.withValues(alpha: 0.04), blurRadius: 4, offset: const Offset(0, 1)),
+    ];
+  }
 }
 
 /// Plot curve colours per accent, light then dark. Slot 1 is the accent made
@@ -367,6 +519,25 @@ class _ThemedSharedAxisTransitions extends PageTransitionsBuilder {
   );
 }
 
+// Value-equal WidgetStateProperty so MewTheme.light(i) == MewTheme.light(i)
+// always holds and MaterialApp never restarts theme animations unnecessarily.
+@immutable
+class _SelectedColorProperty implements WidgetStateProperty<Color> {
+  const _SelectedColorProperty({required this.selected, required this.unselected});
+  final Color selected;
+  final Color unselected;
+
+  @override
+  Color resolve(Set<WidgetState> states) => states.contains(WidgetState.selected) ? selected : unselected;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _SelectedColorProperty && other.selected == selected && other.unselected == unselected;
+
+  @override
+  int get hashCode => Object.hash(selected, unselected);
+}
+
 class MewTheme {
   static ThemeData light(int accent) => _build(Brightness.light, accentColorAt(accent));
   static ThemeData dark(int accent) => _build(Brightness.dark, accentColorAt(accent));
@@ -401,6 +572,7 @@ class MewTheme {
   static ThemeData _build(Brightness b, Color accent) {
     final dark = b == Brightness.dark;
     final scheme = _scheme(b, accent);
+    final mew = MewThemeColors.forAccent(accent, b);
     final base = ThemeData(
       useMaterial3: true,
       colorScheme: scheme,
@@ -409,21 +581,30 @@ class MewTheme {
       splashFactory: InkSparkle.splashFactory,
       // Press feedback tinted with the accent instead of Material's neutral
       // grey, so ripples and highlights belong to the milk / caramel palette.
-      splashColor: scheme.primary.withValues(alpha: dark ? 0.18 : 0.12),
-      highlightColor: scheme.primary.withValues(alpha: dark ? 0.12 : 0.08),
+      splashColor: scheme.primary.withValues(alpha: dark ? 0.16 : 0.10),
+      highlightColor: scheme.primary.withValues(alpha: dark ? 0.10 : 0.06),
       hoverColor: scheme.primary.withValues(alpha: 0.05),
       focusColor: scheme.primary.withValues(alpha: 0.10),
     );
     final text = base.textTheme.apply(bodyColor: scheme.onSurface, displayColor: scheme.onSurface);
     final r14 = BorderRadius.circular(14);
     final popupBg = mewRetint(dark ? MewColors.nightRaised : MewColors.cocoa, accent);
+    final hairline = BorderSide(color: mew.cardBorder.withValues(alpha: dark ? 0.88 : 0.92), width: 0.85);
     return base.copyWith(
-      extensions: [MewThemeColors.forAccent(accent, b)],
+      extensions: [mew],
       textTheme: text.copyWith(
-        titleLarge: text.titleLarge?.copyWith(fontWeight: FontWeight.w700, letterSpacing: -0.2),
-        titleMedium: text.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+        displaySmall: text.displaySmall?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -0.9, height: 1.12),
+        headlineMedium: text.headlineMedium?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -0.6, height: 1.18),
+        headlineSmall: text.headlineSmall?.copyWith(fontWeight: FontWeight.w700, letterSpacing: -0.45, height: 1.24),
+        titleLarge: text.titleLarge?.copyWith(fontWeight: FontWeight.w700, letterSpacing: -0.35, height: 1.25),
+        titleMedium: text.titleMedium?.copyWith(fontWeight: FontWeight.w600, letterSpacing: -0.15, height: 1.3),
+        titleSmall: text.titleSmall?.copyWith(fontWeight: FontWeight.w600, letterSpacing: -0.05, height: 1.35),
         bodyLarge: text.bodyLarge?.copyWith(height: 1.55),
-        bodyMedium: text.bodyMedium?.copyWith(height: 1.5),
+        bodyMedium: text.bodyMedium?.copyWith(height: 1.48),
+        bodySmall: text.bodySmall?.copyWith(height: 1.42, color: scheme.onSurfaceVariant),
+        labelLarge: text.labelLarge?.copyWith(fontWeight: FontWeight.w600, letterSpacing: 0.05),
+        labelMedium: text.labelMedium?.copyWith(fontWeight: FontWeight.w600, letterSpacing: 0.15),
+        labelSmall: text.labelSmall?.copyWith(fontWeight: FontWeight.w600, letterSpacing: 0.25),
       ),
       pageTransitionsTheme: const PageTransitionsTheme(
         builders: {
@@ -436,71 +617,137 @@ class MewTheme {
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
-        titleTextStyle: text.titleLarge?.copyWith(fontWeight: FontWeight.w700, fontSize: 20),
+        centerTitle: false,
+        titleSpacing: 16,
+        titleTextStyle: text.titleLarge?.copyWith(
+          fontWeight: FontWeight.w700,
+          fontSize: 19,
+          letterSpacing: -0.35,
+          color: scheme.onSurface,
+        ),
+        iconTheme: IconThemeData(color: scheme.onSurface, size: 22),
+        actionsIconTheme: IconThemeData(color: scheme.onSurface, size: 22),
         systemOverlayStyle: mewSystemUiOverlayStyle(b),
       ),
       cardTheme: CardThemeData(
-        color: scheme.surfaceContainerLow,
+        color: mew.cardSurface,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         margin: EdgeInsets.zero,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-          side: BorderSide(color: scheme.outlineVariant),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: MewRadius.rLg, side: hairline),
       ),
-      dividerTheme: DividerThemeData(color: scheme.outlineVariant, thickness: 0.6, space: 1),
+      dividerTheme: DividerThemeData(
+        color: scheme.outlineVariant.withValues(alpha: dark ? 0.76 : 0.80),
+        thickness: 0.6,
+        space: 1,
+      ),
       listTileTheme: ListTileThemeData(
         shape: RoundedRectangleBorder(borderRadius: r14),
         iconColor: scheme.onSurfaceVariant,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+        titleTextStyle: text.bodyLarge?.copyWith(fontWeight: FontWeight.w500, height: 1.32),
+        subtitleTextStyle: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant, height: 1.35),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 3),
+        horizontalTitleGap: 14,
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: scheme.surfaceContainerLow,
         isDense: true,
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        hintStyle: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant.withValues(alpha: 0.72)),
+        labelStyle: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+        floatingLabelStyle: text.labelLarge?.copyWith(color: scheme.primary),
         border: OutlineInputBorder(
           borderRadius: r14,
-          borderSide: BorderSide(color: scheme.outlineVariant),
+          borderSide: BorderSide(color: mew.cardBorder, width: 0.9),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: r14,
-          borderSide: BorderSide(color: scheme.outlineVariant),
+          borderSide: BorderSide(color: mew.cardBorder, width: 0.9),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: r14,
-          borderSide: BorderSide(color: scheme.primary, width: 1.4),
+          borderSide: BorderSide(color: scheme.primary, width: 1.5),
+        ),
+        errorBorder: OutlineInputBorder(
+          borderRadius: r14,
+          borderSide: BorderSide(color: scheme.error, width: 1.1),
+        ),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: r14,
+          borderSide: BorderSide(color: scheme.error, width: 1.5),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
+          elevation: 0,
+          minimumSize: const Size(0, 48),
           shape: RoundedRectangleBorder(borderRadius: r14),
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
+          textStyle: text.labelLarge?.copyWith(fontWeight: FontWeight.w600, letterSpacing: -0.05),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
+          minimumSize: const Size(0, 46),
           shape: RoundedRectangleBorder(borderRadius: r14),
-          side: BorderSide(color: scheme.outline),
+          side: BorderSide(color: mew.cardBorder, width: 1.0),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+          textStyle: text.labelLarge?.copyWith(fontWeight: FontWeight.w600),
         ),
       ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          shape: RoundedRectangleBorder(borderRadius: MewRadius.rSm),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          textStyle: text.labelLarge?.copyWith(fontWeight: FontWeight.w600),
+        ),
+      ),
+      iconButtonTheme: IconButtonThemeData(
+        style: IconButton.styleFrom(shape: const RoundedRectangleBorder(borderRadius: MewRadius.rSm)),
+      ),
+      switchTheme: SwitchThemeData(
+        thumbColor: const _SelectedColorProperty(selected: Colors.white, unselected: Colors.white),
+        trackColor: _SelectedColorProperty(
+          selected: scheme.primary,
+          unselected: scheme.outline.withValues(alpha: dark ? 0.42 : 0.36),
+        ),
+        trackOutlineColor: const WidgetStatePropertyAll<Color>(Colors.transparent),
+        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      progressIndicatorTheme: ProgressIndicatorThemeData(
+        color: scheme.primary,
+        linearTrackColor: scheme.primary.withValues(alpha: dark ? 0.16 : 0.12),
+        circularTrackColor: scheme.primary.withValues(alpha: dark ? 0.16 : 0.12),
+        borderRadius: MewRadius.rPill,
+      ),
       bottomSheetTheme: BottomSheetThemeData(
-        backgroundColor: scheme.surfaceContainerLow,
+        backgroundColor: mew.elevatedSurface,
         surfaceTintColor: Colors.transparent,
         showDragHandle: true,
-        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+        dragHandleColor: scheme.outline.withValues(alpha: 0.45),
+        dragHandleSize: const Size(38, 4),
+        clipBehavior: Clip.antiAlias,
+        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(MewRadius.sheet))),
       ),
       dialogTheme: DialogThemeData(
-        backgroundColor: scheme.surfaceContainerLow,
+        backgroundColor: mew.elevatedSurface,
         surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
+        elevation: dark ? 10 : 6,
+        shadowColor: mew.shadowColor.withValues(alpha: dark ? 0.48 : 0.16),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(26),
+          side: BorderSide(color: mew.cardBorder.withValues(alpha: dark ? 0.85 : 0.65), width: 0.85),
+        ),
+        titleTextStyle: text.titleLarge?.copyWith(fontWeight: FontWeight.w700, fontSize: 19),
+        contentTextStyle: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant, height: 1.5),
       ),
       popupMenuTheme: PopupMenuThemeData(
-        color: scheme.surfaceContainerLow,
+        color: mew.elevatedSurface,
         surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        elevation: 6,
+        shadowColor: mew.shadowColor.withValues(alpha: dark ? 0.45 : 0.18),
+        shape: RoundedRectangleBorder(borderRadius: MewRadius.rMd, side: hairline),
+        elevation: 8,
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
@@ -509,13 +756,23 @@ class MewTheme {
         shape: RoundedRectangleBorder(borderRadius: r14),
       ),
       chipTheme: ChipThemeData(
-        backgroundColor: scheme.surfaceContainerLow,
-        side: BorderSide(color: scheme.outlineVariant),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        backgroundColor: mew.cardSurface,
+        selectedColor: scheme.secondaryContainer,
+        checkmarkColor: scheme.primary,
+        side: BorderSide(color: mew.cardBorder, width: 0.85),
+        shape: const RoundedRectangleBorder(borderRadius: MewRadius.rSm),
+        labelStyle: text.labelMedium?.copyWith(color: scheme.onSurface),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       ),
-      drawerTheme: DrawerThemeData(backgroundColor: scheme.surface, surfaceTintColor: Colors.transparent),
+      drawerTheme: DrawerThemeData(backgroundColor: scheme.surface, surfaceTintColor: Colors.transparent, elevation: 0),
       tooltipTheme: TooltipThemeData(
-        decoration: BoxDecoration(color: popupBg, borderRadius: BorderRadius.circular(8)),
+        decoration: BoxDecoration(
+          color: popupBg,
+          borderRadius: BorderRadius.circular(9),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.08), width: 0.7),
+        ),
+        textStyle: text.labelSmall?.copyWith(color: Colors.white, fontWeight: FontWeight.w500),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       ),
     );
   }

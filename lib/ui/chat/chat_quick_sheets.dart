@@ -14,6 +14,7 @@ import '../../state/settings_store.dart';
 import '../../tools/app_tools.dart';
 import '../../tools/mcp.dart';
 import '../pages/extensions_pages.dart';
+import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/motion.dart';
 
@@ -309,15 +310,19 @@ class _ToggleCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final mew = MewThemeColors.of(context);
     final tt = Theme.of(context).textTheme;
     final on = value ?? false;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
       child: Material(
-        color: on ? scheme.primary.withValues(alpha: 0.09) : scheme.surfaceContainerLowest,
+        color: on ? mew.accentSoft : mew.cardSurface,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(18),
-          side: BorderSide(color: on ? scheme.primary.withValues(alpha: 0.30) : scheme.outlineVariant),
+          side: BorderSide(
+            color: on ? scheme.primary.withValues(alpha: 0.34) : mew.cardBorder.withValues(alpha: 0.85),
+            width: 0.85,
+          ),
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(

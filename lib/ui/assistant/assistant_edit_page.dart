@@ -9,6 +9,7 @@ import '../../data/assistant.dart';
 import '../../state/settings_store.dart';
 import '../chat/composer.dart';
 import '../chat/model_picker.dart';
+import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/motion.dart';
 
@@ -82,12 +83,18 @@ class _AssistantEditPageState extends State<AssistantEditPage> with SingleTicker
           '🧙',
           '🌐',
         ];
+        final scheme = Theme.of(ctx).colorScheme;
         return SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                Text(
+                  t('选择头像', 'Choose avatar'),
+                  style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 12),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
@@ -100,15 +107,16 @@ class _AssistantEditPageState extends State<AssistantEditPage> with SingleTicker
                           height: 48,
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
-                            color: Theme.of(ctx).colorScheme.surfaceContainerHigh,
-                            borderRadius: BorderRadius.circular(14),
+                            color: _a.avatar == e ? scheme.primaryContainer : scheme.surfaceContainerHigh,
+                            borderRadius: MewRadius.rSm,
+                            border: _a.avatar == e ? Border.all(color: scheme.primary, width: 1.4) : null,
                           ),
                           child: Text(e, style: const TextStyle(fontSize: 24)),
                         ),
                       ),
                   ],
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 14),
                 SizedBox(
                   width: double.infinity,
                   child: OutlinedButton.icon(
@@ -134,6 +142,7 @@ class _AssistantEditPageState extends State<AssistantEditPage> with SingleTicker
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return PopScope(
       onPopInvokedWithResult: (didPop, _) => _saveText(),
       child: Scaffold(
@@ -143,6 +152,7 @@ class _AssistantEditPageState extends State<AssistantEditPage> with SingleTicker
             controller: _tabs,
             isScrollable: true,
             tabAlignment: TabAlignment.start,
+            dividerColor: scheme.outlineVariant.withValues(alpha: 0.6),
             tabs: [
               Tab(text: t('基础', 'Basics')),
               Tab(text: t('参数', 'Parameters')),
@@ -161,33 +171,53 @@ class _AssistantEditPageState extends State<AssistantEditPage> with SingleTicker
 
   Widget _basics(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final mew = MewThemeColors.of(context);
     final model = _store.value.findModel(_a.chatModelId);
     return ListView(
       padding: const EdgeInsets.only(bottom: 40),
       children: [
-        const SizedBox(height: 16),
+        const SizedBox(height: 18),
         Center(
           child: Pressable(
             onTap: _avatar,
             child: Stack(
+              alignment: Alignment.center,
               children: [
+                Container(
+                  width: 98,
+                  height: 98,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [mew.accentSoft, scheme.primary.withValues(alpha: 0.14)],
+                    ),
+                    border: Border.all(color: scheme.primary.withValues(alpha: 0.25), width: 1.2),
+                  ),
+                ),
                 Hero(
                   tag: 'assistant-${_a.id}',
-                  child: AvatarView(value: _a.avatar, fallback: _a.name, size: 88),
+                  child: AvatarView(value: _a.avatar, fallback: _a.name, size: 86),
                 ),
                 Positioned(
-                  right: 0,
-                  bottom: 0,
+                  right: 2,
+                  bottom: 2,
                   child: Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(color: scheme.primary, shape: BoxShape.circle),
-                    child: const Icon(Icons.edit_rounded, size: 14, color: Colors.white),
+                    padding: const EdgeInsets.all(6.5),
+                    decoration: BoxDecoration(
+                      color: scheme.primary,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: scheme.surface, width: 2),
+                    ),
+                    child: const Icon(Icons.edit_rounded, size: 13, color: Colors.white),
                   ),
                 ),
               ],
             ),
           ),
         ),
+        const SizedBox(height: 6),
         SettingsGroup(
           children: [
             Padding(
@@ -203,7 +233,7 @@ class _AssistantEditPageState extends State<AssistantEditPage> with SingleTicker
               leading: const IconBadge(Icons.auto_awesome_outlined),
               title: Text(t('使用模型', 'Model')),
               subtitle: Text(model?.model.displayName ?? t('跟随全局默认', 'Use global default')),
-              trailing: const Icon(Icons.chevron_right_rounded),
+              trailing: Icon(Icons.chevron_right_rounded, color: scheme.onSurfaceVariant.withValues(alpha: 0.65)),
               onTap: () async {
                 final id = await pickModel(context, selected: _a.chatModelId, allowNone: true);
                 if (id == null) return;
@@ -281,7 +311,7 @@ class _AssistantEditPageState extends State<AssistantEditPage> with SingleTicker
       children: [
         for (var i = 0; i < msgs.length; i++)
           ListTile(
-            leading: Icon(msgs[i].role == Role.user ? Icons.person_outline_rounded : Icons.smart_toy_outlined),
+            leading: IconBadge(msgs[i].role == Role.user ? Icons.person_outline_rounded : Icons.smart_toy_outlined),
             title: Text(msgs[i].text, maxLines: 2, overflow: TextOverflow.ellipsis),
             trailing: IconButton(
               icon: const Icon(Icons.remove_circle_outline_rounded),
@@ -331,6 +361,7 @@ class _AssistantEditPageState extends State<AssistantEditPage> with SingleTicker
   }
 
   Widget _params(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     String fmt(double? v) => v == null ? t('默认', 'Default') : v.toStringAsFixed(2);
     return ListView(
       padding: const EdgeInsets.only(bottom: 40),
@@ -387,7 +418,7 @@ class _AssistantEditPageState extends State<AssistantEditPage> with SingleTicker
               leading: const IconBadge(Icons.psychology_alt_rounded),
               title: Text(t('思考强度', 'Reasoning effort')),
               subtitle: Text(reasoningLabel(_a.reasoning)),
-              trailing: const Icon(Icons.chevron_right_rounded),
+              trailing: Icon(Icons.chevron_right_rounded, color: scheme.onSurfaceVariant.withValues(alpha: 0.65)),
               onTap: () => showModalBottomSheet<void>(
                 context: context,
                 builder: (ctx) => ReasoningSheet(
@@ -402,7 +433,7 @@ class _AssistantEditPageState extends State<AssistantEditPage> with SingleTicker
             ListTile(
               leading: const IconBadge(Icons.notes_rounded),
               title: Text(t('最大输出 tokens', 'Max output tokens')),
-              subtitle: Text(_a.maxTokens?.toString() ?? t('默认', 'Default')),
+              trailing: MewPillBadge(label: _a.maxTokens?.toString() ?? t('默认', 'Default'), compact: true),
               onTap: () async {
                 final v = await promptText(
                   context,
@@ -417,7 +448,10 @@ class _AssistantEditPageState extends State<AssistantEditPage> with SingleTicker
             ListTile(
               leading: const IconBadge(Icons.history_rounded),
               title: Text(t('上下文消息数', 'Context messages')),
-              subtitle: Text(_a.contextMessages == 0 ? t('不限制', 'Unlimited') : '${_a.contextMessages}'),
+              trailing: MewPillBadge(
+                label: _a.contextMessages == 0 ? t('不限制', 'Unlimited') : '${_a.contextMessages}',
+                compact: true,
+              ),
               onTap: () async {
                 final v = await promptText(
                   context,
@@ -786,19 +820,19 @@ class _SliderTile extends StatelessWidget {
               IconBadge(icon),
               const SizedBox(width: 16),
               Expanded(child: Text(title, style: tt.bodyLarge)),
-              Text(label, style: tt.labelLarge?.copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
-              if (onToggle != null) Switch(value: enabled, onChanged: onToggle),
+              MewPillBadge(label: label, color: enabled ? scheme.primary : scheme.onSurfaceVariant, compact: true),
+              if (onToggle != null) ...[const SizedBox(width: 4), Switch(value: enabled, onChanged: onToggle)],
             ],
           ),
           if (description != null)
             Padding(
               // Lines up with the title, past the icon badge.
-              padding: const EdgeInsets.fromLTRB(50, 2, 8, 2),
+              padding: const EdgeInsets.fromLTRB(52, 2, 8, 2),
               child: Text(description!, style: tt.bodySmall?.copyWith(color: scheme.onSurfaceVariant, height: 1.45)),
             ),
           AnimatedSize(
-            duration: const Duration(milliseconds: 240),
-            curve: Curves.easeOutCubic,
+            duration: MewMotion.duration(context, MewMotion.fast),
+            curve: MewMotion.decelerate,
             alignment: Alignment.topCenter,
             child: enabled
                 ? Slider(

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -7,6 +9,7 @@ import '../../core/release_update.dart';
 import '../../data/chat_folder.dart';
 import '../../data/usage_statistics.dart';
 import '../../state/app_state.dart';
+import 'compact_popover.dart';
 
 /// A compact update card in the gap between the profile and today's usage.
 class SidebarReleaseNotice extends StatefulWidget {
@@ -45,10 +48,14 @@ class _SidebarReleaseNoticeState extends State<SidebarReleaseNotice> {
       final scheme = Theme.of(context).colorScheme;
       final version = update.version.startsWith('v') ? update.version : 'v${update.version}';
       return Padding(
-        padding: const EdgeInsets.fromLTRB(14, 2, 14, 2),
+        padding: const EdgeInsets.fromLTRB(12, 4, 12, 2),
         child: Material(
           color: scheme.secondaryContainer,
-          borderRadius: BorderRadius.circular(16),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(color: scheme.primary.withValues(alpha: 0.22), width: 0.8),
+          ),
+          clipBehavior: Clip.antiAlias,
           child: InkWell(
             key: const ValueKey('release-update-notice'),
             borderRadius: BorderRadius.circular(16),
@@ -65,7 +72,7 @@ class _SidebarReleaseNoticeState extends State<SidebarReleaseNotice> {
                 padding: const EdgeInsets.symmetric(horizontal: 14),
                 child: Row(
                   children: [
-                    Icon(Icons.new_releases_rounded, size: 21, color: scheme.onSecondaryContainer),
+                    Icon(Icons.new_releases_rounded, size: 20, color: scheme.primary),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
@@ -79,10 +86,11 @@ class _SidebarReleaseNoticeState extends State<SidebarReleaseNotice> {
                     const SizedBox(width: 8),
                     Text(
                       t('查看', 'View'),
-                      style: Theme.of(context).textTheme.labelMedium?.copyWith(color: scheme.primary),
+                      style: Theme.of(context).textTheme.labelMedium
+                          ?.copyWith(color: scheme.primary, fontWeight: FontWeight.w600),
                     ),
-                    const SizedBox(width: 3),
-                    Icon(Icons.chevron_right_rounded, size: 18, color: scheme.primary),
+                    const SizedBox(width: 2),
+                    Icon(Icons.chevron_right_rounded, size: 17, color: scheme.primary),
                   ],
                 ),
               ),
@@ -164,8 +172,8 @@ class SidebarQuickLinks extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(14, 6, 8, 6),
             child: Row(
               children: [
-                Icon(icon, size: 23, color: scheme.onSurface),
-                const SizedBox(width: 16),
+                Icon(icon, size: 22, color: scheme.onSurface),
+                const SizedBox(width: 14),
                 Expanded(child: Text(label, style: Theme.of(context).textTheme.titleMedium)),
                 ?trailing,
               ],
@@ -196,17 +204,22 @@ class _SidebarTodayUsageState extends State<SidebarTodayUsage> {
       _future = app.db.usageByDay(days: 1);
     }
     final scheme = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
       child: Material(
-        color: scheme.primaryContainer.withValues(alpha: 0.45),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        color: scheme.primaryContainer.withValues(alpha: dark ? 0.34 : 0.44),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: scheme.primary.withValues(alpha: dark ? 0.2 : 0.16), width: 0.8),
+        ),
+        clipBehavior: Clip.antiAlias,
         child: InkWell(
           key: const ValueKey('sidebar-today-token'),
           borderRadius: BorderRadius.circular(18),
           onTap: () => Navigator.of(context).pushNamed('/settings/stats'),
           child: Padding(
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
             child: FutureBuilder<List<Map<String, Object?>>>(
               future: _future,
               builder: (context, snapshot) {
@@ -226,21 +239,33 @@ class _SidebarTodayUsageState extends State<SidebarTodayUsage> {
                     Row(
                       children: [
                         Expanded(
-                          child: Text(t('今日 Token', 'Today’s tokens'), style: Theme.of(context).textTheme.labelLarge),
-                        ),
-                        Text(
-                          t(
-                            '缓存命中 ${(cacheRate * 100).toStringAsFixed(1)}%',
-                            'Cache hit ${(cacheRate * 100).toStringAsFixed(1)}%',
+                          child: Text(
+                            t('今日 Token', 'Today’s tokens'),
+                            style: Theme.of(context).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600),
                           ),
-                          style: Theme.of(context).textTheme.labelSmall?.copyWith(color: scheme.primary),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: scheme.primary.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            t(
+                              '缓存 ${(cacheRate * 100).toStringAsFixed(1)}%',
+                              'Cache ${(cacheRate * 100).toStringAsFixed(1)}%',
+                            ),
+                            style: Theme.of(context).textTheme.labelSmall
+                                ?.copyWith(color: scheme.primary, fontWeight: FontWeight.w600, fontSize: 10.5),
+                          ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 5),
+                    const SizedBox(height: 4),
                     Text(
                       statisticsNumber(total),
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+                      style: Theme.of(context).textTheme.titleMedium
+                          ?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -0.3),
                     ),
                     const SizedBox(height: 8),
                     ClipRRect(
@@ -249,16 +274,17 @@ class _SidebarTodayUsageState extends State<SidebarTodayUsage> {
                         children: [
                           Expanded(
                             flex: input == 0 ? 1 : input,
-                            child: Container(height: 8, color: scheme.primary),
+                            child: Container(height: 7, color: scheme.primary),
                           ),
+                          const SizedBox(width: 2),
                           Expanded(
                             flex: output == 0 ? 1 : output,
-                            child: Container(height: 8, color: scheme.tertiary),
+                            child: Container(height: 7, color: scheme.tertiary),
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(height: 9),
+                    const SizedBox(height: 8),
                     Row(
                       children: [
                         Expanded(child: _usageLabel(context, scheme.primary, t('输入', 'Input'), input)),
@@ -282,13 +308,15 @@ class _SidebarTodayUsageState extends State<SidebarTodayUsage> {
       Container(
         width: 7,
         height: 7,
-        decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(2)),
+        decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(2.5)),
       ),
       const SizedBox(width: 5),
       Text('$label  ${statisticsNumber(value)}', style: Theme.of(context).textTheme.labelSmall),
     ],
   );
 }
+
+enum _FolderMenuAction { rename, delete }
 
 class SidebarChatToolbar extends StatelessWidget {
   const SidebarChatToolbar({
@@ -315,7 +343,7 @@ class SidebarChatToolbar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 12, 8, 8),
+      padding: const EdgeInsets.fromLTRB(12, 10, 6, 6),
       child: Row(
         children: [
           Expanded(
@@ -327,8 +355,12 @@ class SidebarChatToolbar extends StatelessWidget {
                   for (final folder in folders) _folderChip(context, folder, folder.name),
                   TextButton.icon(
                     key: const ValueKey('sidebar-new-folder'),
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      visualDensity: VisualDensity.compact,
+                    ),
                     onPressed: onNewFolder,
-                    icon: const Icon(Icons.create_new_folder_outlined, size: 20),
+                    icon: const Icon(Icons.create_new_folder_outlined, size: 18),
                     label: Text(t('新建', 'New')),
                   ),
                 ],
@@ -339,7 +371,7 @@ class SidebarChatToolbar extends StatelessWidget {
             key: const ValueKey('sidebar-sort'),
             tooltip: t('聊天记录排序', 'Sort conversations'),
             onSelected: onSortChanged,
-            icon: const Icon(Icons.sort_rounded),
+            icon: const Icon(Icons.sort_rounded, size: 21),
             itemBuilder: (context) => [
               PopupMenuItem(
                 value: false,
@@ -369,24 +401,34 @@ class SidebarChatToolbar extends StatelessWidget {
   Widget _folderChip(BuildContext context, ChatFolder? folder, String label) {
     final scheme = Theme.of(context).colorScheme;
     final selected = selectedFolderId == folder?.id;
+    final disableAnim = MediaQuery.disableAnimationsOf(context);
     return Padding(
       padding: const EdgeInsets.only(right: 5),
-      child: InkWell(
-        key: folder == null ? const ValueKey('sidebar-chat-tab') : ValueKey('sidebar-folder-${folder.id}'),
-        borderRadius: BorderRadius.circular(30),
-        onTap: () => onSelectFolder(folder?.id),
-        onLongPress: folder == null ? null : () => _folderMenu(context, folder),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-          decoration: BoxDecoration(
-            color: selected ? scheme.secondaryContainer : Colors.transparent,
-            borderRadius: BorderRadius.circular(30),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              color: selected ? scheme.onSecondaryContainer : scheme.onSurface,
-              fontWeight: FontWeight.w600,
+      child: Builder(
+        builder: (chipContext) => InkWell(
+          key: folder == null ? const ValueKey('sidebar-chat-tab') : ValueKey('sidebar-folder-${folder.id}'),
+          borderRadius: BorderRadius.circular(30),
+          onTap: () => onSelectFolder(folder?.id),
+          onLongPress: folder == null ? null : () => unawaited(_folderMenu(chipContext, folder)),
+          child: AnimatedContainer(
+            duration: disableAnim ? Duration.zero : const Duration(milliseconds: 180),
+            curve: Curves.easeOutCubic,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            decoration: BoxDecoration(
+              color: selected ? scheme.secondaryContainer : Colors.transparent,
+              borderRadius: BorderRadius.circular(30),
+              border: Border.all(
+                color: selected ? scheme.primary.withValues(alpha: 0.25) : Colors.transparent,
+                width: 0.8,
+              ),
+            ),
+            child: Text(
+              label,
+              style: TextStyle(
+                color: selected ? scheme.onSecondaryContainer : scheme.onSurfaceVariant,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                fontSize: 13.5,
+              ),
             ),
           ),
         ),
@@ -394,32 +436,32 @@ class SidebarChatToolbar extends StatelessWidget {
     );
   }
 
-  void _folderMenu(BuildContext context, ChatFolder folder) => showModalBottomSheet<void>(
-    context: context,
-    builder: (sheet) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ListTile(
-            leading: const Icon(Icons.edit_outlined),
-            title: Text(t('重命名文件夹', 'Rename folder')),
-            onTap: () {
-              Navigator.pop(sheet);
-              onRenameFolder(folder);
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.delete_outline_rounded),
-            title: Text(t('删除文件夹', 'Delete folder')),
-            onTap: () {
-              Navigator.pop(sheet);
-              onDeleteFolder(folder);
-            },
-          ),
-        ],
-      ),
-    ),
-  );
+  Future<void> _folderMenu(BuildContext chipContext, ChatFolder folder) async {
+    final action = await showAnchoredPopoverMenu<_FolderMenuAction>(
+      chipContext,
+      anchorRect: anchorRectOf(chipContext),
+      menuKey: const ValueKey('sidebar-folder-popover'),
+      actions: [
+        CompactPopoverAction(
+          value: _FolderMenuAction.rename,
+          icon: Icons.edit_outlined,
+          label: t('重命名文件夹', 'Rename folder'),
+        ),
+        CompactPopoverAction(
+          value: _FolderMenuAction.delete,
+          icon: Icons.delete_outline_rounded,
+          label: t('删除文件夹', 'Delete folder'),
+          destructive: true,
+          dividerBefore: true,
+        ),
+      ],
+    );
+    if (action == _FolderMenuAction.rename) {
+      onRenameFolder(folder);
+    } else if (action == _FolderMenuAction.delete) {
+      onDeleteFolder(folder);
+    }
+  }
 }
 
 class SidebarBottomActions extends StatelessWidget {
@@ -430,6 +472,7 @@ class SidebarBottomActions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final entries = [
       (Icons.translate_rounded, t('翻译', 'Translate'), '/translator', 'translator'),
       (Icons.auto_awesome_rounded, t('绘图', 'Images'), '/imagegen', 'images'),
@@ -440,7 +483,7 @@ class SidebarBottomActions extends StatelessWidget {
     return SafeArea(
       top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
+        padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
         child: Row(
           children: [
             for (final entry in entries)
@@ -450,11 +493,17 @@ class SidebarBottomActions extends StatelessWidget {
                     key: ValueKey('sidebar-nav-${entry.$4}'),
                     tooltip: entry.$2,
                     style: IconButton.styleFrom(
-                      shape: const CircleBorder(),
-                      backgroundColor: scheme.secondaryContainer,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        side: BorderSide(
+                          color: scheme.outlineVariant.withValues(alpha: dark ? 0.55 : 0.45),
+                          width: 0.7,
+                        ),
+                      ),
+                      backgroundColor: scheme.secondaryContainer.withValues(alpha: dark ? 0.85 : 0.92),
                     ),
                     onPressed: () => onNavigate(entry.$3),
-                    icon: Icon(entry.$1, size: 22),
+                    icon: Icon(entry.$1, size: 20.5),
                   ),
                 ),
               ),

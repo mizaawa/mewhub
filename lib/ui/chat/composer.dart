@@ -231,11 +231,11 @@ class ComposerState extends State<Composer> {
           canSend: !widget.generating,
         ),
         transitionsBuilder: (context, a, b, child) {
-          final c = CurvedAnimation(parent: a, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
+          final c = a.drive(CurveTween(curve: MewMotion.decelerate));
           return FadeTransition(
             opacity: c,
             child: SlideTransition(
-              position: Tween(begin: const Offset(0, 0.06), end: Offset.zero).animate(c),
+              position: c.drive(Tween(begin: const Offset(0, 0.06), end: Offset.zero)),
               child: child,
             ),
           );
@@ -260,6 +260,7 @@ class ComposerState extends State<Composer> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final mew = MewThemeColors.of(context);
     final s = widget.settings;
     final bottom = MediaQuery.paddingOf(context).bottom;
     final focused = _focus.hasFocus;
@@ -275,32 +276,29 @@ class ComposerState extends State<Composer> {
           mainAxisSize: MainAxisSize.min,
           children: [
             AnimatedSize(
-              duration: const Duration(milliseconds: 280),
-              curve: Curves.easeOutCubic,
+              duration: MewMotion.duration(context, MewMotion.standard),
+              curve: MewMotion.decelerate,
               child: _toolsOpen ? _toolsPanel(context) : const SizedBox(width: double.infinity),
             ),
             AnimatedContainer(
               key: const ValueKey('composer-input'),
-              duration: const Duration(milliseconds: 220),
-              curve: Curves.easeOutCubic,
+              duration: MewMotion.duration(context, MewMotion.fast),
+              curve: MewMotion.decelerate,
               decoration: BoxDecoration(
-                color: scheme.surfaceContainerLowest,
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: focused ? scheme.primary.withValues(alpha: 0.45) : scheme.outlineVariant),
-                boxShadow: [
-                  BoxShadow(
-                    color: scheme.shadow.withValues(alpha: focused ? 0.09 : 0.06),
-                    blurRadius: 20,
-                    offset: const Offset(0, 6),
-                  ),
-                ],
+                color: mew.elevatedSurface,
+                borderRadius: MewRadius.rXl,
+                border: Border.all(
+                  color: focused ? scheme.primary.withValues(alpha: 0.48) : mew.cardBorder.withValues(alpha: 0.92),
+                  width: focused ? 1.1 : 0.9,
+                ),
+                boxShadow: focused ? MewShadows.floating(context) : MewShadows.soft(context),
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   AnimatedSize(
-                    duration: const Duration(milliseconds: 260),
-                    curve: Curves.easeOutCubic,
+                    duration: MewMotion.duration(context, MewMotion.standard),
+                    curve: MewMotion.decelerate,
                     alignment: Alignment.topCenter,
                     child: _attachments.isEmpty ? const SizedBox(width: double.infinity) : _attachmentTray(context),
                   ),
@@ -470,7 +468,6 @@ class ComposerState extends State<Composer> {
 
   /// "+" panel: drawer entries and attachment actions. Plotting is invoked by the model.
   Widget _toolsPanel(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final entries = <Widget>[
       if (widget.onOpenMcp != null)
         _EntryCard(
@@ -529,14 +526,16 @@ class ComposerState extends State<Composer> {
         ),
       ],
     ];
+    final mew = MewThemeColors.of(context);
     return Container(
       key: const ValueKey('composer-tools-panel'),
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
-        color: scheme.surfaceContainerLowest,
+        color: mew.elevatedSurface,
         borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: scheme.outlineVariant),
+        border: Border.all(color: mew.cardBorder.withValues(alpha: 0.9), width: 0.9),
+        boxShadow: MewShadows.soft(context),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -596,8 +595,8 @@ class _RoundIcon extends StatelessWidget {
       onTap: onTap,
       scale: 0.88,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 240),
-        curve: Curves.easeOutCubic,
+        duration: MewMotion.duration(context, MewMotion.fast),
+        curve: MewMotion.decelerate,
         width: 36,
         height: 36,
         decoration: BoxDecoration(
@@ -607,9 +606,10 @@ class _RoundIcon extends StatelessWidget {
         ),
         child: AnimatedRotation(
           turns: rotate ? 0.125 : 0,
-          duration: const Duration(milliseconds: 260),
+          duration: MewMotion.duration(context, MewMotion.standard),
+          curve: MewMotion.decelerate,
           child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 200),
+            duration: MewMotion.duration(context, MewMotion.fast),
             transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
             child: Icon(icon, key: ValueKey(icon), size: 21, color: active ? scheme.primary : scheme.onSurfaceVariant),
           ),
@@ -632,6 +632,7 @@ class _ModelChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final mew = MewThemeColors.of(context);
     final tt = Theme.of(context).textTheme;
     return Semantics(
       button: true,
@@ -643,7 +644,11 @@ class _ModelChip extends StatelessWidget {
           key: const ValueKey('composer-model-chip'),
           height: 32,
           padding: const EdgeInsets.fromLTRB(4, 0, 5, 0),
-          decoration: BoxDecoration(color: scheme.surfaceContainerHigh, borderRadius: BorderRadius.circular(16)),
+          decoration: BoxDecoration(
+            color: scheme.surfaceContainerHigh.withValues(alpha: 0.85),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: mew.subtleBorder, width: 0.75),
+          ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -651,7 +656,7 @@ class _ModelChip extends StatelessWidget {
               const SizedBox(width: 6),
               Flexible(
                 child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 220),
+                  duration: MewMotion.duration(context, MewMotion.fast),
                   child: LayoutBuilder(
                     key: ValueKey('$model|$provider'),
                     builder: (context, box) {
@@ -713,7 +718,11 @@ class _ReasoningChip extends StatelessWidget {
         child: Container(
           height: 32,
           padding: const EdgeInsets.fromLTRB(7, 0, 10, 0),
-          decoration: BoxDecoration(color: scheme.secondaryContainer, borderRadius: BorderRadius.circular(16)),
+          decoration: BoxDecoration(
+            color: scheme.secondaryContainer,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: scheme.primary.withValues(alpha: 0.2), width: 0.75),
+          ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -721,10 +730,10 @@ class _ReasoningChip extends StatelessWidget {
               const SizedBox(width: 4),
               // The pill eases to the new label's width while the labels fade.
               AnimatedSize(
-                duration: const Duration(milliseconds: 200),
-                curve: Curves.easeOutCubic,
+                duration: MewMotion.duration(context, MewMotion.fast),
+                curve: MewMotion.decelerate,
                 child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 200),
+                  duration: MewMotion.duration(context, MewMotion.fast),
                   child: Text(
                     reasoningLabel(level),
                     key: ValueKey(level),

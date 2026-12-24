@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mewhub/core/accent_colors.dart';
+import 'package:mewhub/core/i18n.dart';
 import 'package:mewhub/ui/theme.dart';
 import 'package:mewhub/ui/widgets/code_block.dart';
 import 'package:mewhub/ui/widgets/common.dart';
@@ -40,7 +41,9 @@ void main() {
     expect(extra.codeSurface, const Color(0xFFF7F2EB));
     expect(extra.inlineCode, const Color(0xFF8B4F28));
     expect(extra.toastSurface, MewColors.cocoa);
+    expect(extra.cardSurface, MewColors.milk);
     expect(dark.extension<MewThemeColors>()!.codeSurface, const Color(0xFF1C1915));
+    expect(dark.extension<MewThemeColors>()!.cardBorder, MewColors.nightLine);
   });
 
   test('other accents re-tint every neutral and extra colour of the theme', () {
@@ -90,6 +93,37 @@ void main() {
     final a = MewTheme.light(0).extension<MewThemeColors>()!;
     final b = MewTheme.light(4).extension<MewThemeColors>()!;
     expect(mid.codeSurface, Color.lerp(a.codeSurface, b.codeSurface, 0.5));
+    expect(mid.cardSurface, Color.lerp(a.cardSurface, b.cardSurface, 0.5));
+    expect(mid.elevatedSurface, Color.lerp(a.elevatedSurface, b.elevatedSurface, 0.5));
+    expect(mid.accentSoft, Color.lerp(a.accentSoft, b.accentSoft, 0.5));
+  });
+
+  test('MewL10n provides bilingual strings and clean transfer formatters', () {
+    final prev = I18n.isZh;
+    addTearDown(() => I18n.isZh = prev);
+
+    I18n.isZh = true;
+    expect(MewL10n.branchAction, '创建分支');
+    expect(MewL10n.branchedTitle('聊天记录'), '聊天记录（分支）');
+    expect(MewL10n.branchedTitle('   '), '新对话（分支）');
+    expect(MewL10n.modelsCount(3), '3 个模型');
+    expect(MewL10n.backupPhaseUploading, contains('上传'));
+
+    I18n.isZh = false;
+    expect(MewL10n.branchAction, 'Branch');
+    expect(MewL10n.branchedTitle('Planning'), 'Planning (Branch)');
+    expect(MewL10n.branchedTitle(''), 'New chat (Branch)');
+    expect(MewL10n.modelsCount(1), '1 model');
+    expect(MewL10n.modelsCount(4), '4 models');
+    expect(MewL10n.backupPhaseUploading, contains('Uploading'));
+
+    expect(MewL10n.formatBytes(0), '0 B');
+    expect(MewL10n.formatBytes(512), '512 B');
+    expect(MewL10n.formatBytes(1536), '1.50 KB');
+    expect(MewL10n.formatBytes(12 * 1024 * 1024), '12.0 MB');
+    expect(MewL10n.formatTransferSpeed(0), '—');
+    expect(MewL10n.formatTransferSpeed(2 * 1024 * 1024), '2.00 MB/s');
+    expect(MewL10n.formatElapsed(const Duration(seconds: 65)), '1:05');
   });
 
   testWidgets('code blocks, inline code and toasts use the accent palette', (tester) async {

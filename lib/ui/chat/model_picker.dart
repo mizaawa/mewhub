@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../ai/provider_config.dart';
 import '../../core/i18n.dart';
 import '../../state/settings_store.dart';
+import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/motion.dart';
 
@@ -69,25 +70,28 @@ class _ModelPickerState extends State<_ModelPicker> {
     var i = 0;
     if (widget.allowNone) {
       items.add(
-        ListTile(
-          leading: const Icon(Icons.block_rounded),
-          title: Text(t('跟随默认', 'Use default')),
-          selected: widget.selected == null,
-          onTap: () => Navigator.pop(context, ''),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          child: ListTile(
+            leading: const Icon(Icons.block_rounded),
+            title: Text(t('跟随默认', 'Use default')),
+            selected: widget.selected == null,
+            onTap: () => Navigator.pop(context, ''),
+          ),
         ),
       );
     }
     if (favs.isNotEmpty) {
       items.add(_header(context, t('收藏', 'Favorites'), Icons.star_rounded));
       for (final e in favs) {
-        items.add(EntranceFx(index: i++, child: _tile(context, store, e.provider, e.model)));
+        items.add(EntranceFx(index: i++, dy: 8, child: _tile(context, store, e.provider, e.model)));
       }
     }
     for (final g in groups.entries) {
       final p = g.value.first.provider;
       items.add(_header(context, p.name, Icons.hub_outlined));
       for (final e in g.value) {
-        items.add(EntranceFx(index: i++, child: _tile(context, store, p, e.model)));
+        items.add(EntranceFx(index: i++, dy: 8, child: _tile(context, store, p, e.model)));
       }
     }
 
@@ -120,14 +124,20 @@ class _ModelPickerState extends State<_ModelPicker> {
   Widget _header(BuildContext context, String label, IconData icon) {
     final scheme = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 14, 20, 6),
+      padding: const EdgeInsets.fromLTRB(18, 14, 18, 6),
       child: Row(
         children: [
-          Icon(icon, size: 15, color: scheme.primary),
-          const SizedBox(width: 6),
+          Container(
+            width: 22,
+            height: 22,
+            decoration: BoxDecoration(color: scheme.primary.withValues(alpha: 0.12), borderRadius: MewRadius.rXs),
+            child: Icon(icon, size: 13.5, color: scheme.primary),
+          ),
+          const SizedBox(width: 8),
           Text(
             label,
-            style: Theme.of(context).textTheme.labelLarge?.copyWith(color: scheme.primary, fontWeight: FontWeight.w700),
+            style: Theme.of(context).textTheme.labelLarge
+                ?.copyWith(color: scheme.primary, fontWeight: FontWeight.w700, letterSpacing: 0.15),
           ),
         ],
       ),
@@ -136,42 +146,58 @@ class _ModelPickerState extends State<_ModelPicker> {
 
   Widget _tile(BuildContext context, SettingsStore store, ProviderConfig p, ModelConfig m) {
     final scheme = Theme.of(context).colorScheme;
+    final mew = MewThemeColors.of(context);
     final fav = store.value.favoriteModelIds.contains(m.id);
     final selected = m.id == widget.selected;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      child: ListTile(
-        selected: selected,
-        selectedTileColor: scheme.primary.withValues(alpha: 0.08),
-        leading: AvatarView(value: '', fallback: m.modelId, size: 34),
-        title: Text(m.displayName, maxLines: 1, overflow: TextOverflow.ellipsis),
-        subtitle: Wrap(
-          spacing: 4,
-          runSpacing: 2,
-          children: [
-            if (m.vision) _Cap(Icons.image_outlined, t('视觉', 'Vision')),
-            if (m.tools) _Cap(Icons.build_outlined, t('工具', 'Tools')),
-            if (m.reasoning) _Cap(Icons.psychology_alt_outlined, t('推理', 'Reasoning')),
-            if (m.imageOutput) _Cap(Icons.brush_outlined, t('生图', 'Image')),
-          ],
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+      child: Material(
+        color: selected ? mew.accentSoft : Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: selected ? BorderSide(color: scheme.primary.withValues(alpha: 0.32), width: 0.9) : BorderSide.none,
         ),
-        trailing: IconButton(
-          icon: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 220),
-            transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
-            child: Icon(
-              fav ? Icons.star_rounded : Icons.star_outline_rounded,
-              key: ValueKey(fav),
-              color: fav ? const Color(0xFFE6B450) : null,
+        clipBehavior: Clip.antiAlias,
+        child: ListTile(
+          selected: selected,
+          leading: AvatarView(value: '', fallback: m.modelId, size: 34),
+          title: Text(
+            m.displayName,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontWeight: selected ? FontWeight.w700 : FontWeight.w500),
+          ),
+          subtitle: Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Wrap(
+              spacing: 4,
+              runSpacing: 3,
+              children: [
+                if (m.vision) _Cap(Icons.image_outlined, t('视觉', 'Vision')),
+                if (m.tools) _Cap(Icons.build_outlined, t('工具', 'Tools')),
+                if (m.reasoning) _Cap(Icons.psychology_alt_outlined, t('推理', 'Reasoning')),
+                if (m.imageOutput) _Cap(Icons.brush_outlined, t('生图', 'Image')),
+              ],
             ),
           ),
-          onPressed: () => store.update((s) {
-            final list = [...s.favoriteModelIds];
-            if (!list.remove(m.id)) list.add(m.id);
-            return s.copyWith(favoriteModelIds: list);
-          }),
+          trailing: IconButton(
+            icon: AnimatedSwitcher(
+              duration: MewMotion.duration(context, MewMotion.fast),
+              transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
+              child: Icon(
+                fav ? Icons.star_rounded : Icons.star_outline_rounded,
+                key: ValueKey(fav),
+                color: fav ? const Color(0xFFE6B450) : null,
+              ),
+            ),
+            onPressed: () => store.update((s) {
+              final list = [...s.favoriteModelIds];
+              if (!list.remove(m.id)) list.add(m.id);
+              return s.copyWith(favoriteModelIds: list);
+            }),
+          ),
+          onTap: () => Navigator.pop(context, m.id),
         ),
-        onTap: () => Navigator.pop(context, m.id),
       ),
     );
   }
@@ -185,15 +211,23 @@ class _Cap extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final mew = MewThemeColors.of(context);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-      decoration: BoxDecoration(color: scheme.surfaceContainerHigh, borderRadius: BorderRadius.circular(6)),
+      padding: const EdgeInsets.symmetric(horizontal: 6.5, vertical: 1.5),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHigh.withValues(alpha: 0.78),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: mew.subtleBorder, width: 0.6),
+      ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(icon, size: 11, color: scheme.onSurfaceVariant),
           const SizedBox(width: 3),
-          Text(label, style: TextStyle(fontSize: 10.5, color: scheme.onSurfaceVariant)),
+          Text(
+            label,
+            style: TextStyle(fontSize: 10.5, color: scheme.onSurfaceVariant, fontWeight: FontWeight.w500),
+          ),
         ],
       ),
     );

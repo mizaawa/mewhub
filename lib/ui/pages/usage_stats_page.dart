@@ -9,6 +9,7 @@ import '../../data/usage_statistics.dart';
 import '../../state/app_state.dart';
 import '../export.dart';
 import '../widgets/common.dart';
+import '../widgets/motion.dart';
 
 class StatsPage extends StatefulWidget {
   const StatsPage({super.key, this.statistics});
@@ -67,159 +68,224 @@ class _StatsPageState extends State<StatsPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: Text(t('用量统计', 'Usage stats')),
-      actions: [
-        IconButton(
-          tooltip: t('导出当前时段 CSV', 'Export selected period as CSV'),
-          onPressed: _export,
-          icon: const Icon(Icons.ios_share_rounded),
-        ),
-        IconButton(
-          tooltip: t('刷新统计', 'Refresh statistics'),
-          onPressed: _refresh,
-          icon: const Icon(Icons.refresh_rounded),
-        ),
-      ],
-    ),
-    body: FutureBuilder<UsageStatistics>(
-      future: _future,
-      builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          return Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    Color tint(Color light, Color night) => dark ? night : light;
+    final cPrimary = Theme.of(context).colorScheme.primary;
+    final cIndigo = tint(const Color(0xFF5369C8), const Color(0xFF8CA0F2));
+    final cTeal = tint(const Color(0xFF2D8C7D), const Color(0xFF63BEA9));
+    final cAmber = tint(const Color(0xFFC47D2C), const Color(0xFFE5A95E));
+    final cEmerald = tint(const Color(0xFF3A9462), const Color(0xFF6AD096));
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(t('用量统计', 'Usage stats')),
+        actions: [
+          IconButton(
+            tooltip: t('导出当前时段 CSV', 'Export selected period as CSV'),
+            onPressed: _export,
+            icon: const Icon(Icons.ios_share_rounded),
+          ),
+          IconButton(
+            tooltip: t('刷新统计', 'Refresh statistics'),
+            onPressed: _refresh,
+            icon: const Icon(Icons.refresh_rounded),
+          ),
+        ],
+      ),
+      body: FutureBuilder<UsageStatistics>(
+        future: _future,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(t('统计加载失败', 'Could not load statistics')),
+                  TextButton(onPressed: _refresh, child: Text(t('重试', 'Retry'))),
+                ],
+              ),
+            );
+          }
+          if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+          final data = snapshot.data!;
+          final period = _period(data);
+          return RefreshIndicator(
+            onRefresh: _refresh,
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
               children: [
-                Text(t('统计加载失败', 'Could not load statistics')),
-                TextButton(onPressed: _refresh, child: Text(t('重试', 'Retry'))),
+                Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 720),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        EntranceFx(
+                          index: 0,
+                          child: _Heatmap(
+                            data: data,
+                            selected: _selectedDay,
+                            onSelect: (day) => setState(() => _selectedDay = day),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        EntranceFx(
+                          index: 1,
+                          child: _metricGrid([
+                            _Metric(
+                              Icons.forum_outlined,
+                              t('总对话数', 'Conversations'),
+                              data.conversations.toString(),
+                              cPrimary,
+                            ),
+                            _Metric(
+                              Icons.chat_bubble_outline_rounded,
+                              t('总消息数', 'Messages'),
+                              data.messages.toString(),
+                              cIndigo,
+                            ),
+                            _Metric(
+                              Icons.rocket_launch_outlined,
+                              t('应用启动次数', 'App launches'),
+                              data.launches.toString(),
+                              cTeal,
+                            ),
+                          ]),
+                        ),
+                        const SizedBox(height: 22),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: Text(t('Token 用量', 'Token usage'), style: Theme.of(context).textTheme.titleLarge),
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: [
+                            for (final item in <(int?, String)>[
+                              (7, t('7 天', '7 days')),
+                              (30, t('30 天', '30 days')),
+                              (90, t('90 天', '90 days')),
+                              (null, t('全部', 'All')),
+                            ])
+                              ChoiceChip(
+                                label: Text(item.$2),
+                                selected: _range == null && _days == item.$1,
+                                onSelected: (_) => setState(() {
+                                  _days = item.$1;
+                                  _range = null;
+                                }),
+                              ),
+                            ActionChip(
+                              avatar: const Icon(Icons.date_range_outlined, size: 18),
+                              label: Text(
+                                _range == null
+                                    ? t('自定义', 'Custom')
+                                    : '${statisticsDate(_range!.start).substring(5)}–${statisticsDate(_range!.end).substring(5)}',
+                              ),
+                              onPressed: _selectRange,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        EntranceFx(
+                          index: 2,
+                          child: _metricGrid([
+                            _Metric(
+                              Icons.north_rounded,
+                              t('输入 Token', 'Input tokens'),
+                              statisticsNumber(period.totals.input),
+                              cIndigo,
+                            ),
+                            _Metric(
+                              Icons.south_rounded,
+                              t('输出 Token', 'Output tokens'),
+                              statisticsNumber(period.totals.output),
+                              cPrimary,
+                            ),
+                            _Metric(
+                              Icons.bolt_outlined,
+                              t('缓存节省 Token', 'Cached tokens'),
+                              statisticsNumber(period.totals.cached),
+                              cAmber,
+                            ),
+                            _Metric(
+                              Icons.percent_rounded,
+                              t('缓存命中率', 'Cache hit rate'),
+                              '${(period.totals.cacheRate * 100).toStringAsFixed(1)}%',
+                              cEmerald,
+                            ),
+                          ]),
+                        ),
+                        const SizedBox(height: 10),
+                        EntranceFx(index: 3, child: _UsageChart(period: period)),
+                        const SizedBox(height: 10),
+                        EntranceFx(
+                          index: 4,
+                          child: _Ranking(title: t('按模型', 'By model'), rows: period.models),
+                        ),
+                        const SizedBox(height: 10),
+                        EntranceFx(
+                          index: 5,
+                          child: _Ranking(title: t('按来源', 'By source'), rows: period.sources, source: true),
+                        ),
+                        const SizedBox(height: 10),
+                        EntranceFx(index: 6, child: _DailyDetails(period: period)),
+                      ],
+                    ),
+                  ),
+                ),
               ],
             ),
           );
-        }
-        if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
-        final data = snapshot.data!;
-        final period = _period(data);
-        return RefreshIndicator(
-          onRefresh: _refresh,
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
-            children: [
-              Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 720),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _Heatmap(
-                        data: data,
-                        selected: _selectedDay,
-                        onSelect: (day) => setState(() => _selectedDay = day),
-                      ),
-                      const SizedBox(height: 10),
-                      _metricGrid([
-                        _Metric(Icons.forum_outlined, t('总对话数', 'Conversations'), data.conversations.toString()),
-                        _Metric(Icons.chat_bubble_outline_rounded, t('总消息数', 'Messages'), data.messages.toString()),
-                        _Metric(Icons.rocket_launch_outlined, t('应用启动次数', 'App launches'), data.launches.toString()),
-                      ]),
-                      const SizedBox(height: 24),
-                      Text(t('Token 用量', 'Token usage'), style: Theme.of(context).textTheme.titleLarge),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 2,
-                        children: [
-                          for (final item in <(int?, String)>[
-                            (7, t('7 天', '7 days')),
-                            (30, t('30 天', '30 days')),
-                            (90, t('90 天', '90 days')),
-                            (null, t('全部', 'All')),
-                          ])
-                            ChoiceChip(
-                              label: Text(item.$2),
-                              selected: _range == null && _days == item.$1,
-                              onSelected: (_) => setState(() {
-                                _days = item.$1;
-                                _range = null;
-                              }),
-                            ),
-                          ActionChip(
-                            avatar: const Icon(Icons.date_range_outlined, size: 18),
-                            label: Text(
-                              _range == null
-                                  ? t('自定义', 'Custom')
-                                  : '${statisticsDate(_range!.start).substring(5)}–${statisticsDate(_range!.end).substring(5)}',
-                            ),
-                            onPressed: _selectRange,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      _metricGrid([
-                        _Metric(
-                          Icons.north_rounded,
-                          t('输入 Token', 'Input tokens'),
-                          statisticsNumber(period.totals.input),
-                        ),
-                        _Metric(
-                          Icons.south_rounded,
-                          t('输出 Token', 'Output tokens'),
-                          statisticsNumber(period.totals.output),
-                        ),
-                        _Metric(
-                          Icons.bolt_outlined,
-                          t('缓存节省 Token', 'Cached tokens'),
-                          statisticsNumber(period.totals.cached),
-                        ),
-                        _Metric(
-                          Icons.percent_rounded,
-                          t('缓存命中率', 'Cache hit rate'),
-                          '${(period.totals.cacheRate * 100).toStringAsFixed(1)}%',
-                        ),
-                      ]),
-                      const SizedBox(height: 10),
-                      _UsageChart(period: period),
-                      const SizedBox(height: 10),
-                      _Ranking(title: t('按模型', 'By model'), rows: period.models),
-                      const SizedBox(height: 10),
-                      _Ranking(title: t('按来源', 'By source'), rows: period.sources, source: true),
-                      const SizedBox(height: 10),
-                      _DailyDetails(period: period),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    ),
-  );
+        },
+      ),
+    );
+  }
 }
 
 class _Panel extends StatelessWidget {
-  const _Panel({required this.child});
+  const _Panel({required this.child, this.tint});
   final Widget child;
+  final Color? tint;
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Material(
-      color: scheme.surfaceContainerLow,
-      shape: RoundedRectangleBorder(
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      padding: const EdgeInsets.all(15),
+      decoration: BoxDecoration(
+        gradient: tint == null
+            ? null
+            : LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  tint!.withValues(alpha: dark ? 0.13 : 0.08),
+                  scheme.surfaceContainerLow,
+                ],
+              ),
+        color: tint == null ? scheme.surfaceContainerLow : null,
         borderRadius: BorderRadius.circular(20),
-        side: BorderSide(color: scheme.outlineVariant),
+        border: Border.all(
+          color: tint == null ? scheme.outlineVariant : tint!.withValues(alpha: dark ? 0.24 : 0.18),
+          width: 0.9,
+        ),
       ),
-      child: Padding(padding: const EdgeInsets.all(16), child: child),
+      child: child,
     );
   }
 }
 
 class _Metric {
-  const _Metric(this.icon, this.label, this.value);
+  const _Metric(this.icon, this.label, this.value, this.tint);
   final IconData icon;
   final String label;
   final String value;
+  final Color tint;
 }
 
 Widget _metricGrid(List<_Metric> metrics) => LayoutBuilder(
@@ -233,16 +299,28 @@ Widget _metricGrid(List<_Metric> metrics) => LayoutBuilder(
           SizedBox(
             width: metrics.length == 3 && index == 2 ? constraints.maxWidth : half,
             child: _Panel(
+              tint: metrics[index].tint,
               child: SizedBox(
-                height: 108,
+                height: 102,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Icon(metrics[index].icon, size: 20, color: Theme.of(context).colorScheme.primary),
+                    Container(
+                      width: 30,
+                      height: 30,
+                      decoration: BoxDecoration(
+                        color: metrics[index].tint.withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(9),
+                      ),
+                      child: Icon(metrics[index].icon, size: 17, color: metrics[index].tint),
+                    ),
                     Text(
                       metrics[index].value,
-                      style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.headlineSmall
+                          ?.copyWith(fontWeight: FontWeight.w800, fontFeatures: const [FontFeature.tabularFigures()]),
                     ),
                     Text(
                       metrics[index].label,
@@ -278,7 +356,14 @@ class _Heatmap extends StatelessWidget {
           Row(
             children: [
               Expanded(child: Text(t('聊天热力图', 'Chat activity'), style: Theme.of(context).textTheme.titleMedium)),
-              Text(t('近 26 周', '26 weeks'), style: Theme.of(context).textTheme.labelSmall),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
+                decoration: BoxDecoration(color: scheme.surfaceContainerHigh, borderRadius: BorderRadius.circular(8)),
+                child: Text(
+                  t('近 26 周', '26 weeks'),
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 14),
@@ -367,21 +452,37 @@ class _Heatmap extends StatelessWidget {
               const Spacer(),
               Text(
                 '${data.activeDays} ${t('活跃天', 'active days')}',
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(color: scheme.primary),
+                style: Theme.of(context).textTheme.labelSmall
+                    ?.copyWith(color: scheme.primary, fontWeight: FontWeight.w600),
               ),
             ],
           ),
           if (selected != null) ...[
-            const SizedBox(height: 7),
-            Text(
-              '${statisticsDate(selected!)} · ${data.activity[selected] ?? 0} ${t('条消息', 'messages')}',
-              style: Theme.of(context).textTheme.bodySmall,
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: scheme.primaryContainer.withValues(alpha: 0.55),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                '${statisticsDate(selected!)} · ${data.activity[selected] ?? 0} ${t('条消息', 'messages')}',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(color: scheme.onPrimaryContainer),
+              ),
             ),
           ] else if (data.currentStreak > 0) ...[
-            const SizedBox(height: 7),
-            Text(
-              '${data.currentStreak} ${t('天连续活跃', 'day streak')}',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: scheme.primary),
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: scheme.primary.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                '${data.currentStreak} ${t('天连续活跃', 'day streak')}',
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: scheme.primary, fontWeight: FontWeight.w600),
+              ),
             ),
           ],
         ],
@@ -444,7 +545,8 @@ class _UsageChart extends StatelessWidget {
           ),
           Text(
             statisticsNumber(period.totals.total),
-            style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
+            style: Theme.of(context).textTheme.headlineSmall
+                ?.copyWith(fontWeight: FontWeight.w800, fontFeatures: const [FontFeature.tabularFigures()]),
           ),
           Text(
             '${t('输入', 'Input')} ${statisticsNumber(period.totals.input)}  ·  ${t('缓存', 'Cache')} ${statisticsNumber(period.totals.cached)}  ·  ${t('输出', 'Output')} ${statisticsNumber(period.totals.output)}',
@@ -527,13 +629,13 @@ class _UsageChart extends StatelessWidget {
                                     : days.length > 30
                                     ? 5
                                     : 9,
-                                borderRadius: BorderRadius.circular(2),
+                                borderRadius: BorderRadius.circular(3),
                                 color: scheme.primary,
                                 rodStackItems: [
                                   BarChartRodStackItem(
                                     0,
                                     days[index].usage.input.toDouble(),
-                                    scheme.primary.withValues(alpha: 0.48),
+                                    scheme.primary.withValues(alpha: 0.45),
                                   ),
                                   BarChartRodStackItem(
                                     days[index].usage.input.toDouble(),
@@ -548,10 +650,10 @@ class _UsageChart extends StatelessWidget {
                     ),
                   ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           Wrap(
-            spacing: 14,
-            runSpacing: 4,
+            spacing: 12,
+            runSpacing: 6,
             children: [
               _SmallFact(t('请求', 'Requests'), period.totals.requests.toString()),
               _SmallFact(t('活跃天', 'Active days'), period.activeDays.toString()),
@@ -570,10 +672,21 @@ class _SmallFact extends StatelessWidget {
   final String label;
   final String value;
   @override
-  Widget build(BuildContext context) => Text(
-    '$label  $value',
-    style: Theme.of(context).textTheme.labelSmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
-  );
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHigh.withValues(alpha: 0.75),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        '$label  $value',
+        style: Theme.of(context).textTheme.labelSmall
+            ?.copyWith(color: scheme.onSurfaceVariant, fontFeatures: const [FontFeature.tabularFigures()]),
+      ),
+    );
+  }
 }
 
 class _Ranking extends StatelessWidget {
@@ -598,6 +711,7 @@ class _Ranking extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final reduce = MediaQuery.of(context).disableAnimations;
     final total = rows.fold<int>(0, (sum, row) => sum + row.usage.total);
     return _Panel(
       child: Column(
@@ -609,31 +723,44 @@ class _Ranking extends StatelessWidget {
               padding: const EdgeInsets.only(top: 16),
               child: Text(t('暂无数据', 'No data'), style: TextStyle(color: scheme.onSurfaceVariant)),
             ),
-          for (final row in rows) ...[
-            const SizedBox(height: 16),
+          for (var i = 0; i < rows.length; i++) ...[
+            const SizedBox(height: 15),
             Row(
               children: [
-                Expanded(child: Text(_name(row), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                Expanded(
+                  child: Text(
+                    _name(rows[i]),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ),
                 const SizedBox(width: 8),
                 Text(
-                  '${statisticsNumber(row.usage.total)} · ${total == 0 ? '0' : (row.usage.total * 100 / total).round().toString()}%',
-                  style: Theme.of(context).textTheme.labelMedium?.copyWith(color: scheme.onSurfaceVariant),
+                  '${statisticsNumber(rows[i].usage.total)} · ${total == 0 ? '0' : (rows[i].usage.total * 100 / total).round().toString()}%',
+                  style: Theme.of(context).textTheme.labelMedium
+                      ?.copyWith(color: scheme.onSurfaceVariant, fontFeatures: const [FontFeature.tabularFigures()]),
                 ),
               ],
             ),
             const SizedBox(height: 6),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(6),
-              child: LinearProgressIndicator(
-                value: total == 0 ? 0 : row.usage.total / total,
-                minHeight: 7,
-                color: scheme.primary,
-                backgroundColor: scheme.surfaceContainerHighest,
+            TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0, end: total == 0 ? 0 : rows[i].usage.total / total),
+              duration: reduce ? Duration.zero : const Duration(milliseconds: 420),
+              curve: Curves.easeOutCubic,
+              builder: (context, v, _) => ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: LinearProgressIndicator(
+                  value: v,
+                  minHeight: 7,
+                  color: scheme.primary,
+                  backgroundColor: scheme.surfaceContainerHighest,
+                ),
               ),
             ),
             const SizedBox(height: 4),
             Text(
-              '${row.usage.requests} ${t('次请求', 'requests')}  ·  ↑${statisticsNumber(row.usage.input)}  ↓${statisticsNumber(row.usage.output)}  ${t('缓存', 'cache')} ${statisticsNumber(row.usage.cached)}',
+              '${rows[i].usage.requests} ${t('次请求', 'requests')}  ·  ↑${statisticsNumber(rows[i].usage.input)}  ↓${statisticsNumber(rows[i].usage.output)}  ${t('缓存', 'cache')} ${statisticsNumber(rows[i].usage.cached)}',
               style: Theme.of(context).textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
             ),
           ],
@@ -651,6 +778,8 @@ class _DailyDetails extends StatelessWidget {
     child: ExpansionTile(
       tilePadding: EdgeInsets.zero,
       childrenPadding: EdgeInsets.zero,
+      shape: const Border(),
+      collapsedShape: const Border(),
       title: Text(t('最近每日明细', 'Recent daily details'), style: Theme.of(context).textTheme.titleMedium),
       subtitle: Text(
         t('展开查看最近 7 天，导出可获取完整明细', 'Latest 7 days; export for full details'),
@@ -663,7 +792,10 @@ class _DailyDetails extends StatelessWidget {
             child: Row(
               children: [
                 Expanded(child: Text(statisticsDate(day.date).substring(5))),
-                Text('${statisticsNumber(day.usage.total)} Token'),
+                Text(
+                  '${statisticsNumber(day.usage.total)} Token',
+                  style: const TextStyle(fontFeatures: [FontFeature.tabularFigures()]),
+                ),
               ],
             ),
           ),

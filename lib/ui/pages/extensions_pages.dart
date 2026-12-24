@@ -13,6 +13,7 @@ import '../../data/models_misc.dart';
 import '../../state/app_state.dart';
 import '../../state/settings_store.dart';
 import '../../tools/mcp.dart';
+import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/motion.dart';
 
@@ -190,22 +191,25 @@ class _McpTileState extends State<_McpTile> {
     final client = mcp.client(widget.cfg.id);
     final status = client?.status ?? McpStatus.idle;
     final scheme = Theme.of(context).colorScheme;
+    final mew = MewThemeColors.of(context);
     final dot = switch (status) {
-      McpStatus.connected => const Color(0xFF5E9E6E),
+      McpStatus.connected => mew.success,
       McpStatus.error => scheme.error,
       McpStatus.connecting => scheme.primary,
       McpStatus.idle => scheme.outline,
     };
     final used = store.value.assistants.where((a) => a.mcpServerIds.contains(widget.cfg.id)).length;
     final detail = switch (status) {
-      McpStatus.connected => '${client!.tools.length} tools',
+      McpStatus.connected => t('${client!.tools.length} 个工具', '${client.tools.length} tools'),
       McpStatus.connecting => t('连接中…', 'Connecting…'),
       McpStatus.error => client?.error ?? t('连接失败', 'Connection failed'),
       McpStatus.idle => t('$used 个助手使用', 'Used by $used'),
     };
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
-      child: Card(
+      child: MewCard(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+        borderColor: status == McpStatus.connected ? mew.success.withValues(alpha: 0.4) : null,
         child: ListTile(
           leading: Stack(
             clipBehavior: Clip.none,
@@ -215,16 +219,37 @@ class _McpTileState extends State<_McpTile> {
                 right: -2,
                 bottom: -2,
                 child: Container(
-                  width: 10,
-                  height: 10,
-                  decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+                  width: 11,
+                  height: 11,
+                  decoration: BoxDecoration(
+                    color: dot,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: mew.cardSurface, width: 1.8),
+                  ),
                 ),
               ),
             ],
           ),
-          title: Text(widget.cfg.name.isEmpty ? widget.cfg.url : widget.cfg.name),
+          title: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  widget.cfg.name.isEmpty ? widget.cfg.url : widget.cfg.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+              const SizedBox(width: 6),
+              MewPillBadge(
+                label: widget.cfg.transport == McpTransport.sse ? 'SSE' : 'HTTP',
+                color: scheme.onSurfaceVariant,
+                compact: true,
+              ),
+            ],
+          ),
           subtitle: Text(
-            '${widget.cfg.transport == McpTransport.sse ? 'SSE' : 'HTTP'} · $detail',
+            detail,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: status == McpStatus.error ? TextStyle(color: scheme.error) : null,
@@ -277,6 +302,7 @@ class McpToolsSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final store = context.watch<SettingsStore>();
+    final mew = MewThemeColors.of(context);
     final cur = store.value.mcpServers.firstWhere((e) => e.id == cfg.id, orElse: () => cfg);
     return SizedBox(
       height: MediaQuery.sizeOf(context).height * 0.7,
@@ -286,10 +312,13 @@ class McpToolsSheet extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
             child: Row(
               children: [
-                const Icon(Icons.check_circle_rounded, color: Color(0xFF5E9E6E)),
+                Icon(Icons.check_circle_rounded, color: mew.success),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Text('$server · ${tools.length} tools', style: Theme.of(context).textTheme.titleMedium),
+                  child: Text(
+                    t('$server · ${tools.length} 个工具', '$server · ${tools.length} tools'),
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
                 ),
               ],
             ),
@@ -372,6 +401,7 @@ class PromptsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final store = context.watch<SettingsStore>();
     final s = store.value;
+    final scheme = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(
         title: Text(t('世界书 / 模式', 'Lorebooks & modes')),
@@ -388,6 +418,7 @@ class PromptsPage extends StatelessWidget {
         children: [
           SettingsGroup(
             title: t('模式', 'Modes'),
+            trailing: MewPillBadge(label: '${s.modes.length}', compact: true),
             footer: t(
               '在聊天输入框「+」→ 扩展 中开关，或在助手中设为常开',
               'Toggle from the composer "+" → Extensions, or make always-on per assistant',
@@ -415,13 +446,14 @@ class PromptsPage extends StatelessWidget {
           SettingsGroup(
             index: 1,
             title: t('世界书', 'Lorebooks'),
+            trailing: MewPillBadge(label: '${s.lorebooks.length}', compact: true),
             children: [
               for (final b in s.lorebooks)
                 ListTile(
                   leading: const IconBadge(Icons.menu_book_outlined),
                   title: Text(b.name.isEmpty ? t('未命名', 'Untitled') : b.name),
                   subtitle: Text(t('${b.entries.length} 条', '${b.entries.length} entries')),
-                  trailing: const Icon(Icons.chevron_right_rounded),
+                  trailing: Icon(Icons.chevron_right_rounded, color: scheme.onSurfaceVariant.withValues(alpha: 0.65)),
                   onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => LorebookPage(id: b.id))),
                 ),
               ListTile(
@@ -505,35 +537,43 @@ class LorebookPage extends StatelessWidget {
               subtitle: t('条目在最近消息中出现关键词时注入提示词', 'Entries are injected when their keywords appear in recent messages'),
             )
           : ListView(
-              padding: const EdgeInsets.fromLTRB(0, 8, 0, 100),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
               children: [
                 for (var i = 0; i < book.entries.length; i++)
-                  EntranceFx(
-                    index: i,
-                    child: SwitchListTile(
-                      title: Text(
-                        book.entries[i].name.isEmpty ? book.entries[i].keywords.join(', ') : book.entries[i].name,
-                      ),
-                      subtitle: Text(
-                        book.entries[i].constant ? t('常驻', 'Always on') : book.entries[i].keywords.join(', '),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      value: book.entries[i].enabled,
-                      onChanged: (v) {
-                        final l = [...book.entries];
-                        l[i] = l[i].copyWith(enabled: v);
-                        save(book.copyWith(entries: l));
-                      },
-                      secondary: IconButton(
-                        icon: const Icon(Icons.edit_outlined),
-                        onPressed: () async {
-                          final e = await _editEntry(context, book.entries[i]);
-                          if (e == null) return;
-                          final l = [...book.entries];
-                          l[i] = e;
-                          save(book.copyWith(entries: l));
-                        },
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: EntranceFx(
+                      index: i,
+                      child: MewCard(
+                        padding: EdgeInsets.zero,
+                        child: SwitchListTile(
+                          title: Text(
+                            book.entries[i].name.isEmpty ? book.entries[i].keywords.join(', ') : book.entries[i].name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: Text(
+                            book.entries[i].constant ? t('常驻', 'Always on') : book.entries[i].keywords.join(', '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          value: book.entries[i].enabled,
+                          onChanged: (v) {
+                            final l = [...book.entries];
+                            l[i] = l[i].copyWith(enabled: v);
+                            save(book.copyWith(entries: l));
+                          },
+                          secondary: IconButton(
+                            icon: const Icon(Icons.edit_outlined),
+                            onPressed: () async {
+                              final e = await _editEntry(context, book.entries[i]);
+                              if (e == null) return;
+                              final l = [...book.entries];
+                              l[i] = e;
+                              save(book.copyWith(entries: l));
+                            },
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -663,20 +703,27 @@ class QuickMessagesPage extends StatelessWidget {
               ),
             )
           : ListView(
-              padding: const EdgeInsets.fromLTRB(0, 8, 0, 100),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
               children: [
                 for (var i = 0; i < list.length; i++)
-                  EntranceFx(
-                    index: i,
-                    child: ListTile(
-                      leading: const IconBadge(Icons.short_text_rounded),
-                      title: Text(list[i].title.isEmpty ? list[i].content : list[i].title, maxLines: 1),
-                      subtitle: Text(list[i].content, maxLines: 2, overflow: TextOverflow.ellipsis),
-                      onTap: () => edit(list[i]),
-                      trailing: IconButton(
-                        icon: const Icon(Icons.delete_outline_rounded),
-                        onPressed: () => store.update(
-                          (s) => s.copyWith(quickMessages: s.quickMessages.where((e) => e.id != list[i].id).toList()),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: EntranceFx(
+                      index: i,
+                      child: MewCard(
+                        padding: EdgeInsets.zero,
+                        child: ListTile(
+                          leading: const IconBadge(Icons.short_text_rounded),
+                          title: Text(list[i].title.isEmpty ? list[i].content : list[i].title, maxLines: 1),
+                          subtitle: Text(list[i].content, maxLines: 2, overflow: TextOverflow.ellipsis),
+                          onTap: () => edit(list[i]),
+                          trailing: IconButton(
+                            icon: const Icon(Icons.delete_outline_rounded),
+                            onPressed: () => store.update(
+                              (s) =>
+                                  s.copyWith(quickMessages: s.quickMessages.where((e) => e.id != list[i].id).toList()),
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -748,6 +795,7 @@ class _MemoryPageState extends State<MemoryPage> {
                     title: g.key == null
                         ? t('全局', 'Global')
                         : (s.assistantById(g.key!)?.name ?? t('已删除的助手', 'Deleted assistant')),
+                    trailing: MewPillBadge(label: '${g.value.length}', compact: true),
                     children: [
                       for (final m in g.value)
                         ListTile(
@@ -823,7 +871,8 @@ class _FavoritesPageState extends State<FavoritesPage> {
                 final msg = ChatMessage.fromJson(asMap(snap['message']));
                 return EntranceFx(
                   index: i,
-                  child: Card(
+                  child: MewCard(
+                    padding: EdgeInsets.zero,
                     child: ListTile(
                       contentPadding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
                       title: Text(msg.text, maxLines: 5, overflow: TextOverflow.ellipsis),
