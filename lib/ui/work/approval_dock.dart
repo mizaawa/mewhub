@@ -633,12 +633,8 @@ class _ApprovalDockState extends State<ApprovalDock> {
     final isL3 = req.requiresSlideToApprove;
     final accent = isL3 ? scheme.error : scheme.primary;
     final parsed = _parseApproval(req);
-    final statusIcon = isL3
-        ? Icons.gpp_maybe_rounded
-        : (req.isUserInput ? Icons.quiz_outlined : Icons.shield_outlined);
-    final statusLabel = isL3
-        ? t('高危待审', 'Critical')
-        : (req.isUserInput ? t('待回答', 'Input') : t('待审批', 'Approval'));
+    final statusIcon = isL3 ? Icons.gpp_maybe_rounded : (req.isUserInput ? Icons.quiz_outlined : Icons.shield_outlined);
+    final statusLabel = isL3 ? t('高危待审', 'Critical') : (req.isUserInput ? t('待回答', 'Input') : t('待审批', 'Approval'));
     final badgeLabel = widget.approvals.length > 1 ? '${widget.approvals.length}' : req.riskLevel.wire;
     final contextChip = parsed.serverChip ?? (req.isUserInput ? req.title.trim() : parsed.headline.trim());
 
@@ -655,15 +651,9 @@ class _ApprovalDockState extends State<ApprovalDock> {
             child: Container(
               height: 38,
               decoration: BoxDecoration(
-                color: Color.alphaBlend(
-                  accent.withValues(alpha: dark ? 0.08 : 0.045),
-                  mew.elevatedSurface,
-                ),
+                color: Color.alphaBlend(accent.withValues(alpha: dark ? 0.08 : 0.045), mew.elevatedSurface),
                 borderRadius: BorderRadius.circular(999),
-                border: Border.all(
-                  color: accent.withValues(alpha: dark ? 0.45 : 0.30),
-                  width: 0.95,
-                ),
+                border: Border.all(color: accent.withValues(alpha: dark ? 0.45 : 0.30), width: 0.95),
                 boxShadow: [
                   BoxShadow(
                     color: Color(dark ? 0x33000000 : 0x14000000),
@@ -696,11 +686,7 @@ class _ApprovalDockState extends State<ApprovalDock> {
                           ),
                         ),
                         const SizedBox(width: 6),
-                        MewPillBadge(
-                          label: badgeLabel,
-                          color: accent,
-                          compact: true,
-                        ),
+                        MewPillBadge(label: badgeLabel, color: accent, compact: true),
                         if (contextChip.isNotEmpty) ...[
                           const SizedBox(width: 6),
                           Flexible(

@@ -296,10 +296,7 @@ class WorkSessionController extends ChangeNotifier {
     }
     final pendingTier = _executionTierOverride;
     final nextExecutionTier = pendingTier ?? remote.executionTier;
-    if (pendingTier != null &&
-        !_patchDrainActive &&
-        _pendingPatchTier == null &&
-        remote.executionTier == pendingTier) {
+    if (pendingTier != null && !_patchDrainActive && _pendingPatchTier == null && remote.executionTier == pendingTier) {
       _executionTierOverride = null;
       _lastCommittedTier = remote.executionTier;
     } else if (pendingTier == null) {
@@ -1098,14 +1095,8 @@ class WorkSessionController extends ChangeNotifier {
     }
     _rebuildStateFromAccumulator();
     _lastError = null;
-    _staleApprovalNotice = t(
-      '该审批已自动处理或已过期，状态已同步',
-      'Approval already handled or expired; state synced',
-    );
-    _session = _session.copyWith(
-      state: _state.sessionState,
-      unreadApprovals: _state.pendingApprovals.length,
-    );
+    _staleApprovalNotice = t('该审批已自动处理或已过期，状态已同步', 'Approval already handled or expired; state synced');
+    _session = _session.copyWith(state: _state.sessionState, unreadApprovals: _state.pendingApprovals.length);
     _syncBackgroundTask();
     _onSessionChanged?.call(_session);
     _notifyImmediate();

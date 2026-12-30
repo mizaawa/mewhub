@@ -1335,10 +1335,7 @@ class _WorkPageState extends State<WorkPage> {
       ..showSnackBar(
         SnackBar(
           content: Text(message),
-          action: SnackBarAction(
-            label: t('立即中断', 'Interrupt'),
-            onPressed: () => unawaited(controller.interruptTurn()),
-          ),
+          action: SnackBarAction(label: t('立即中断', 'Interrupt'), onPressed: () => unawaited(controller.interruptTurn())),
         ),
       );
   }
@@ -1366,15 +1363,9 @@ class _WorkPageState extends State<WorkPage> {
     }
 
     if (nextPolicy == WorkApprovalPolicy.fullBypass && hadPending) {
-      toast(
-        context,
-        t('已切换为「$label」，当前待审批项已立即放行', 'Switched to $label; pending approvals auto-approved'),
-      );
+      toast(context, t('已切换为「$label」，当前待审批项已立即放行', 'Switched to $label; pending approvals auto-approved'));
     } else if (nextPolicy == WorkApprovalPolicy.sandboxAuto && hadPending) {
-      toast(
-        context,
-        t('已切换为「$label」，低风险待审批项将自动放行', 'Switched to $label; eligible pending approvals auto-approved'),
-      );
+      toast(context, t('已切换为「$label」，低风险待审批项将自动放行', 'Switched to $label; eligible pending approvals auto-approved'));
     } else if (prevPolicy == WorkApprovalPolicy.fullBypass &&
         _policyStrictnessRank(nextPolicy) > _policyStrictnessRank(prevPolicy) &&
         wasRunning &&
@@ -2733,9 +2724,8 @@ class _WorkPageState extends State<WorkPage> {
               gitBranch: gitBranch,
               showGitPill: isGitWorkspace,
               showFilesPill: !hasPermanentInspector,
-              onPolicyChanged: (policy) => unawaited(
-                _handleApprovalPolicyChanged(work, controller, activeNode, policy, silentIfIdle: true),
-              ),
+              onPolicyChanged: (policy) =>
+                  unawaited(_handleApprovalPolicyChanged(work, controller, activeNode, policy, silentIfIdle: true)),
               onOpenAgents: () => unawaited(showAgentsInspectorSheet(context, work: work, controller: controller)),
               onOpenSkills: () => unawaited(_openSkillsManager(work, workspacePath)),
               onOpenDiff: () => unawaited(

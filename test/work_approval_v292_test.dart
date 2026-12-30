@@ -12,13 +12,7 @@ import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 class _PatchCall {
-  _PatchCall({
-    required this.seq,
-    this.modelRef,
-    this.approvalPolicy,
-    this.reasoningEffort,
-    this.executionTier,
-  });
+  _PatchCall({required this.seq, this.modelRef, this.approvalPolicy, this.reasoningEffort, this.executionTier});
 
   final int seq;
   final String? modelRef;
@@ -41,11 +35,7 @@ class _V292FakeTransport extends Fake implements WorkTransportClient {
   bool useManualPatchCompleters = false;
   int listSessionsCalls = 0;
 
-  WorkSession _lastSessionState = WorkSession(
-    id: 's1',
-    nodeId: 'n1',
-    workspacePath: '/srv/app',
-  );
+  WorkSession _lastSessionState = WorkSession(id: 's1', nodeId: 'n1', workspacePath: '/srv/app');
 
   @override
   bool get isConnected => connected;
@@ -54,11 +44,7 @@ class _V292FakeTransport extends Fake implements WorkTransportClient {
   Stream<WorkEvent> get events => const Stream<WorkEvent>.empty();
 
   @override
-  Future<Map<String, dynamic>> sendRpc(
-    String method,
-    Map<String, dynamic> params, {
-    String? clientMsgId,
-  }) async {
+  Future<Map<String, dynamic>> sendRpc(String method, Map<String, dynamic> params, {String? clientMsgId}) async {
     rpcCalls.add((method: method, params: params));
     if (rpcError != null) throw rpcError!;
     return const {'ok': true};
@@ -99,10 +85,7 @@ class _V292FakeTransport extends Fake implements WorkTransportClient {
   }
 
   @override
-  Future<List<WorkSession>> listRemoteSessions({
-    String? workspaceId,
-    bool includeArchived = false,
-  }) async {
+  Future<List<WorkSession>> listRemoteSessions({String? workspaceId, bool includeArchived = false}) async {
     listSessionsCalls++;
     return [_lastSessionState];
   }
@@ -130,67 +113,74 @@ void main() {
   });
 
   group('WorkEventReducer v2.9.2 approval invariants', () {
-    test('out-of-order approval.resolved before approval.requested never leaves pending approval or waitingApproval', () {
-      final events = [
-        const WorkEvent(
-          eventId: 'ev-1',
-          sessionId: 's1',
-          turnId: 't1',
-          seq: 1,
-          type: 'turn.started',
-          tsMs: 100,
-          payload: {},
-        ),
-        const WorkEvent(
-          eventId: 'ev-2',
-          sessionId: 's1',
-          turnId: 't1',
-          seq: 2,
-          type: 'approval.resolved',
-          tsMs: 110,
-          payload: {
-            'approval_id': 'apr_ooo_1',
-            'decision': 'allow_session',
-            'resolved_by': 'policy_auto',
-          },
-        ),
-        const WorkEvent(
-          eventId: 'ev-3',
-          sessionId: 's1',
-          turnId: 't1',
-          seq: 3,
-          type: 'approval.requested',
-          tsMs: 120,
-          payload: {
-            'approval_id': 'apr_ooo_1',
-            'kind': 'mcp_tool',
-            'risk_level': 'L2',
-            'title': 'mewhub_web: Allow the mewhub_web MCP server to run tool "web_fetch"?',
-          },
-        ),
-      ];
+    test(
+      'out-of-order approval.resolved before approval.requested never leaves pending approval or waitingApproval',
+      () {
+        final events = [
+          const WorkEvent(
+            eventId: 'ev-1',
+            sessionId: 's1',
+            turnId: 't1',
+            seq: 1,
+            type: 'turn.started',
+            tsMs: 100,
+            payload: {},
+          ),
+          const WorkEvent(
+            eventId: 'ev-2',
+            sessionId: 's1',
+            turnId: 't1',
+            seq: 2,
+            type: 'approval.resolved',
+            tsMs: 110,
+            payload: {'approval_id': 'apr_ooo_1', 'decision': 'allow_session', 'resolved_by': 'policy_auto'},
+          ),
+          const WorkEvent(
+            eventId: 'ev-3',
+            sessionId: 's1',
+            turnId: 't1',
+            seq: 3,
+            type: 'approval.requested',
+            tsMs: 120,
+            payload: {
+              'approval_id': 'apr_ooo_1',
+              'kind': 'mcp_tool',
+              'risk_level': 'L2',
+              'title': 'mewhub_web: Allow the mewhub_web MCP server to run tool "web_fetch"?',
+            },
+          ),
+        ];
 
-      final reduced = WorkEventReducer.reduce(events);
-      expect(reduced.pendingApprovals, isEmpty);
-      expect(reduced.sessionState, isNot(WorkSessionState.waitingApproval));
-      expect(reduced.sessionState, WorkSessionState.running);
+        final reduced = WorkEventReducer.reduce(events);
+        expect(reduced.pendingApprovals, isEmpty);
+        expect(reduced.sessionState, isNot(WorkSessionState.waitingApproval));
+        expect(reduced.sessionState, WorkSessionState.running);
 
-      // Incremental accumulator produces identical invariant.
-      final acc = WorkEventReducerAccumulator();
-      for (final ev in events) {
-        expect(acc.tryApplyIncremental([ev]), isTrue);
-      }
-      final inc = acc.build();
-      expect(inc.pendingApprovals, isEmpty);
-      expect(inc.sessionState, WorkSessionState.running);
-    });
+        // Incremental accumulator produces identical invariant.
+        final acc = WorkEventReducerAccumulator();
+        for (final ev in events) {
+          expect(acc.tryApplyIncremental([ev]), isTrue);
+        }
+        final inc = acc.build();
+        expect(inc.pendingApprovals, isEmpty);
+        expect(inc.sessionState, WorkSessionState.running);
+      },
+    );
 
     test('turn.completed and session.state_changed(idle) expire lingering pending approvals', () {
       // 1. turn.completed expires pending approval from that turn.
       final acc1 = WorkEventReducerAccumulator();
       expect(
         acc1.tryApplyIncremental(const [
-          WorkEvent(eventId: 'ev-11', sessionId: 's1', turnId: 't1', seq: 1, type: 'turn.started', tsMs: 100, payload: {}),
+          WorkEvent(
+            eventId: 'ev-11',
+            sessionId: 's1',
+            turnId: 't1',
+            seq: 1,
+            type: 'turn.started',
+            tsMs: 100,
+            payload: {},
+          ),
           WorkEvent(
             eventId: 'ev-12',
             sessionId: 's1',
@@ -231,7 +221,15 @@ void main() {
       final acc2 = WorkEventReducerAccumulator();
       expect(
         acc2.tryApplyIncremental(const [
-          WorkEvent(eventId: 'ev-21', sessionId: 's1', turnId: 't2', seq: 1, type: 'turn.started', tsMs: 100, payload: {}),
+          WorkEvent(
+            eventId: 'ev-21',
+            sessionId: 's1',
+            turnId: 't2',
+            seq: 1,
+            type: 'turn.started',
+            tsMs: 100,
+            payload: {},
+          ),
           WorkEvent(
             eventId: 'ev-22',
             sessionId: 's1',
@@ -253,12 +251,7 @@ void main() {
             seq: 3,
             type: 'approval.requested',
             tsMs: 115,
-            payload: {
-              'approval_id': 'apr_idle_2',
-              'kind': 'user_input',
-              'risk_level': 'L1',
-              'title': 'Pick one',
-            },
+            payload: {'approval_id': 'apr_idle_2', 'kind': 'user_input', 'risk_level': 'L1', 'title': 'Pick one'},
           ),
         ]),
         isTrue,
