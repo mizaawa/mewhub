@@ -92,6 +92,7 @@ class _WorkPageState extends State<WorkPage> {
   bool _branchSwitching = false;
   int _attachmentSeq = 0;
   WorkReasoningEffort? _effortBeforeUltra;
+  final Set<String> _minimizedApprovalSessions = <String>{};
 
   @override
   void dispose() {
@@ -240,6 +241,10 @@ class _WorkPageState extends State<WorkPage> {
 
   void _onControllerChanged() {
     if (!mounted) return;
+    final bound = _boundController;
+    if (bound != null && bound.pendingApprovals.isEmpty) {
+      _minimizedApprovalSessions.remove(bound.session.id);
+    }
     if (_timelineScroll.hasClients && _timelineScroll.position.extentAfter < 120) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || !_timelineScroll.hasClients) return;
@@ -1120,12 +1125,12 @@ class _WorkPageState extends State<WorkPage> {
         if (engine.supportsMultiAgentSwitch) {
           final currentTier = controller?.session.executionTier ?? node.defaultExecutionTier;
           _effortBeforeUltra = effort;
-          await _updateReasoningAndTier(work, controller, node, effort, currentTier);
+          await _updateReasoningAndTier(work, controller, node, effort, currentTier, summaryLabel: effort.label);
         } else {
           if (!effort.isUltra) _effortBeforeUltra = effort;
-          await _updateReasoningEffort(work, controller, node, effort);
+          await _updateReasoningEffort(work, controller, node, effort, summaryLabel: effort.label);
         }
-        if (controller == null || (controller.lastError?.isEmpty ?? true)) {
+        if (controller == null || (!(controller.lastError?.isNotEmpty ?? false) && !controller.isRunning)) {
           if (mounted) toast(context, effort.label);
         }
       case WorkVisualCompatTarget.approvalPolicy:
@@ -1163,15 +1168,7 @@ class _WorkPageState extends State<WorkPage> {
           );
           if (!ok || !mounted) return;
         }
-        if (controller != null) {
-          await controller.updateApprovalPolicy(policy);
-          final hasErr = controller.lastError?.isNotEmpty ?? false;
-          _toastControllerError(controller);
-          if (!hasErr && mounted) toast(context, policy.wire);
-        } else {
-          await work.saveNode(node.copyWith(defaultApprovalPolicy: policy));
-          if (mounted) toast(context, policy.wire);
-        }
+        await _handleApprovalPolicyChanged(work, controller, node, policy);
       case WorkVisualCompatTarget.executionTier:
         if (node == null) return;
         final engine = _resolveActiveEngine(node, controller?.session ?? work.activeSession);
@@ -1185,10 +1182,11 @@ class _WorkPageState extends State<WorkPage> {
             engine.id,
           );
           final nextTier = turnOff ? WorkExecutionTier.standard : WorkExecutionTier.ultra;
-          await _updateReasoningAndTier(work, controller, node, currentEffort, nextTier);
-          if (controller == null || (controller.lastError?.isEmpty ?? true)) {
+          final summary = '${engine.multiAgentModeName}: ${turnOff ? t('已关闭', 'Off') : t('已开启', 'On')}';
+          await _updateReasoningAndTier(work, controller, node, currentEffort, nextTier, summaryLabel: summary);
+          if (controller == null || (!(controller.lastError?.isNotEmpty ?? false) && !controller.isRunning)) {
             if (mounted) {
-              toast(context, '${engine.multiAgentModeName}: ${turnOff ? t('已关闭', 'Off') : t('已开启', 'On')}');
+              toast(context, summary);
             }
           }
           return;
@@ -1198,8 +1196,8 @@ class _WorkPageState extends State<WorkPage> {
           _effortBeforeUltra = currentEffort;
         }
         final nextEffort = turnOff ? (_effortBeforeUltra ?? WorkReasoningEffort.high) : WorkReasoningEffort.ultra;
-        await _updateReasoningEffort(work, controller, node, nextEffort);
-        if (controller == null || (controller.lastError?.isEmpty ?? true)) {
+        await _updateReasoningEffort(work, controller, node, nextEffort, summaryLabel: nextEffort.label);
+        if (controller == null || (!(controller.lastError?.isNotEmpty ?? false) && !controller.isRunning)) {
           if (mounted) toast(context, nextEffort.label);
         }
       case WorkVisualCompatTarget.skills:
@@ -1307,19 +1305,123 @@ class _WorkPageState extends State<WorkPage> {
     );
   }
 
+  String _approvalPolicyLabel(WorkApprovalPolicy policy) => switch (policy) {
+    WorkApprovalPolicy.plan => t('规划', 'Plan'),
+    WorkApprovalPolicy.ask => t('审批', 'Ask'),
+    WorkApprovalPolicy.sandboxAuto => t('自动', 'Auto'),
+    WorkApprovalPolicy.fullBypass => t('完全放行', 'Full Bypass'),
+  };
+
+  int _policyStrictnessRank(WorkApprovalPolicy policy) => switch (policy) {
+    WorkApprovalPolicy.plan => 3,
+    WorkApprovalPolicy.ask => 2,
+    WorkApprovalPolicy.sandboxAuto => 1,
+    WorkApprovalPolicy.fullBypass => 0,
+  };
+
+  WorkReasoningEffort _nearestSupportedEffort(WorkReasoningEffort current, List<WorkReasoningEffort> allowed) {
+    if (current.index >= WorkReasoningEffort.high.index && allowed.contains(WorkReasoningEffort.high)) {
+      return WorkReasoningEffort.high;
+    }
+    final lowerOrEqual = allowed.where((e) => e.index <= current.index).toList();
+    if (lowerOrEqual.isNotEmpty) return lowerOrEqual.last;
+    return allowed.last;
+  }
+
+  void _showMidRunInterruptSnackBar(WorkSessionController controller, String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..removeCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          action: SnackBarAction(
+            label: t('立即中断', 'Interrupt'),
+            onPressed: () => unawaited(controller.interruptTurn()),
+          ),
+        ),
+      );
+  }
+
+  Future<void> _handleApprovalPolicyChanged(
+    WorkAppState work,
+    WorkSessionController? controller,
+    WorkNode activeNode,
+    WorkApprovalPolicy nextPolicy, {
+    bool silentIfIdle = false,
+  }) async {
+    final wasRunning = controller?.isRunning ?? false;
+    final hadPending = controller?.pendingApprovals.where((a) => !a.isUserInput).isNotEmpty ?? false;
+    final prevPolicy = controller?.session.approvalPolicy ?? activeNode.defaultApprovalPolicy;
+    final label = _approvalPolicyLabel(nextPolicy);
+
+    if (controller != null) {
+      await controller.updateApprovalPolicy(nextPolicy);
+      final hasErr = controller.lastError?.isNotEmpty ?? false;
+      _toastControllerError(controller);
+      if (hasErr || !mounted) return;
+    } else {
+      await work.saveNode(activeNode.copyWith(defaultApprovalPolicy: nextPolicy));
+      if (!mounted) return;
+    }
+
+    if (nextPolicy == WorkApprovalPolicy.fullBypass && hadPending) {
+      toast(
+        context,
+        t('已切换为「$label」，当前待审批项已立即放行', 'Switched to $label; pending approvals auto-approved'),
+      );
+    } else if (nextPolicy == WorkApprovalPolicy.sandboxAuto && hadPending) {
+      toast(
+        context,
+        t('已切换为「$label」，低风险待审批项将自动放行', 'Switched to $label; eligible pending approvals auto-approved'),
+      );
+    } else if (prevPolicy == WorkApprovalPolicy.fullBypass &&
+        _policyStrictnessRank(nextPolicy) > _policyStrictnessRank(prevPolicy) &&
+        wasRunning &&
+        controller != null) {
+      _showMidRunInterruptSnackBar(
+        controller,
+        t(
+          '已切换为「$label」。本轮已启动的子进程可能继续沿用原权限，如需立即强制生效可点击中断。',
+          'Switched to $label. Active subprocesses may retain prior permissions until interrupted.',
+        ),
+      );
+    } else if (!silentIfIdle) {
+      toast(context, nextPolicy.wire);
+    }
+  }
+
   Future<void> _updateReasoningAndTier(
     WorkAppState work,
     WorkSessionController? controller,
     WorkNode activeNode,
     WorkReasoningEffort effort,
-    WorkExecutionTier tier,
-  ) async {
+    WorkExecutionTier tier, {
+    String? summaryLabel,
+  }) async {
     if (!effort.isUltra) {
       _effortBeforeUltra = effort;
     }
     if (controller != null) {
+      final wasRunning = controller.isRunning;
       await controller.updateReasoningEffortAndTier(reasoningEffort: effort, executionTier: tier);
+      final hasErr = controller.lastError?.isNotEmpty ?? false;
       _toastControllerError(controller);
+      if (!hasErr && wasRunning && mounted) {
+        final engine = _resolveActiveEngine(activeNode, controller.session);
+        final label =
+            summaryLabel ??
+            (engine.supportsMultiAgentSwitch
+                ? '${effort.label} · ${tier == WorkExecutionTier.ultra ? engine.multiAgentModeName : t('标准', 'Standard')}'
+                : effort.label);
+        _showMidRunInterruptSnackBar(
+          controller,
+          t(
+            '已切换至 $label，将在下一轮（含排队消息）生效；如需本轮立即应用请点击中断后继续。',
+            'Switched to $label for the next turn (and queued messages). Interrupt to apply immediately.',
+          ),
+        );
+      }
     } else {
       await work.saveNode(activeNode.copyWith(defaultReasoningEffort: effort, defaultExecutionTier: tier));
     }
@@ -1329,8 +1431,16 @@ class _WorkPageState extends State<WorkPage> {
     WorkAppState work,
     WorkSessionController? controller,
     WorkNode activeNode,
-    WorkReasoningEffort effort,
-  ) => _updateReasoningAndTier(work, controller, activeNode, effort, effort.impliedExecutionTier);
+    WorkReasoningEffort effort, {
+    String? summaryLabel,
+  }) => _updateReasoningAndTier(
+    work,
+    controller,
+    activeNode,
+    effort,
+    effort.impliedExecutionTier,
+    summaryLabel: summaryLabel,
+  );
 
   Future<void> _openSkillsManager(WorkAppState work, String workspacePath) async {
     _dismissFocus();
@@ -2013,11 +2123,71 @@ class _WorkPageState extends State<WorkPage> {
       }
     }
     final canonical = canonicalWorkModelRef(settings, normalizedPicked);
+    final nextSpec = resolveWorkModelReasoningSpec(
+      settings: settings,
+      modelRef: canonical,
+      syncStatus: activeNode == null ? null : work.syncStatusFor(activeNode.id),
+      syncedProviderIds: imported.allowedProviderIds,
+    );
+    final activeEngine = _resolveActiveEngine(activeNode, controller?.session ?? work.activeSession);
+    final allowedEfforts = WorkReasoningEffort.availableEffortsFor(
+      engineId: activeEngine.id,
+      modelId: nextSpec.modelId,
+      modelDisplayName: nextSpec.displayName,
+      configuredModelLevels: nextSpec.reasoningLevels,
+    );
+    final currentSession = controller?.session;
+    final currentEffort =
+        currentSession?.reasoningEffort ?? activeNode?.defaultReasoningEffort ?? WorkReasoningEffort.high;
+    final currentTier = currentSession?.executionTier ?? activeNode?.defaultExecutionTier ?? WorkExecutionTier.standard;
+    final nonUltraAllowed = allowedEfforts.where((e) => !e.isUltra).toList();
+    final WorkReasoningEffort? adjustedEffort =
+        (!currentEffort.isUltra && nonUltraAllowed.isNotEmpty && !allowedEfforts.contains(currentEffort))
+        ? _nearestSupportedEffort(currentEffort, nonUltraAllowed)
+        : null;
+    final wasRunning = controller?.isRunning ?? false;
+
     if (controller != null) {
       await controller.updateModelRef(canonical);
+      final hasModelErr = controller.lastError?.isNotEmpty ?? false;
+      _toastControllerError(controller);
+      if (!mounted) return;
+      if (!hasModelErr && adjustedEffort != null) {
+        final nextTier = activeEngine.supportsMultiAgentSwitch ? currentTier : adjustedEffort.impliedExecutionTier;
+        if (!adjustedEffort.isUltra) _effortBeforeUltra = adjustedEffort;
+        await controller.updateReasoningEffortAndTier(reasoningEffort: adjustedEffort, executionTier: nextTier);
+        _toastControllerError(controller);
+      }
+      if (!hasModelErr && wasRunning && mounted) {
+        final modelLabel = formatWorkModelLabel(settings, canonical);
+        final summaryLabel = adjustedEffort != null ? '$modelLabel (${adjustedEffort.label})' : modelLabel;
+        _showMidRunInterruptSnackBar(
+          controller,
+          t(
+            '已切换至 $summaryLabel，将在下一轮（含排队消息）生效；如需本轮立即应用请点击中断后继续。',
+            'Switched to $summaryLabel for the next turn (and queued messages). Interrupt to apply immediately.',
+          ),
+        );
+      } else if (!hasModelErr && adjustedEffort != null && mounted) {
+        toast(
+          context,
+          t(
+            '当前模型不支持 ${currentEffort.label}，已自动调整为 ${adjustedEffort.label}',
+            '${currentEffort.label} is not supported on this model; adjusted to ${adjustedEffort.label}',
+          ),
+        );
+      }
     }
-    if (activeNode != null && activeNode.defaultModelRef != canonical) {
-      await work.saveNode(activeNode.copyWith(defaultModelRef: canonical));
+    if (activeNode != null &&
+        (activeNode.defaultModelRef != canonical || (controller == null && adjustedEffort != null))) {
+      await work.saveNode(
+        activeNode.copyWith(
+          defaultModelRef: canonical,
+          defaultReasoningEffort: controller == null && adjustedEffort != null
+              ? adjustedEffort
+              : activeNode.defaultReasoningEffort,
+        ),
+      );
     }
   }
 
@@ -2196,6 +2366,17 @@ class _WorkPageState extends State<WorkPage> {
         final entries = controller?.entries ?? const <WorkTimelineEntry>[];
         final planSteps = controller?.planSteps ?? const <WorkPlanStep>[];
         final pendingApprovals = controller?.pendingApprovals ?? const <WorkApprovalRequest>[];
+        final activeSessionId = controller?.session.id;
+        if (activeSessionId != null &&
+            pendingApprovals.isEmpty &&
+            _minimizedApprovalSessions.contains(activeSessionId)) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            if (controller?.pendingApprovals.isEmpty ?? true) {
+              _minimizedApprovalSessions.remove(activeSessionId);
+            }
+          });
+        }
         final diffs = controller?.diffs ?? const <WorkDiffFile>[];
         final outbox = controller?.pendingOutbox ?? const <WorkOutboxItem>[];
         final sessionState = controller?.sessionState ?? session?.state ?? WorkSessionState.idle;
@@ -2552,13 +2733,9 @@ class _WorkPageState extends State<WorkPage> {
               gitBranch: gitBranch,
               showGitPill: isGitWorkspace,
               showFilesPill: !hasPermanentInspector,
-              onPolicyChanged: (policy) {
-                if (controller != null) {
-                  unawaited(controller.updateApprovalPolicy(policy));
-                } else {
-                  unawaited(work.saveNode(activeNode.copyWith(defaultApprovalPolicy: policy)));
-                }
-              },
+              onPolicyChanged: (policy) => unawaited(
+                _handleApprovalPolicyChanged(work, controller, activeNode, policy, silentIfIdle: true),
+              ),
               onOpenAgents: () => unawaited(showAgentsInspectorSheet(context, work: work, controller: controller)),
               onOpenSkills: () => unawaited(_openSkillsManager(work, workspacePath)),
               onOpenDiff: () => unawaited(
@@ -2678,6 +2855,17 @@ class _WorkPageState extends State<WorkPage> {
                 approvals: pendingApprovals,
                 onRespond: controller.respondApproval,
                 errorLookup: () => controller.lastError,
+                infoNoticeLookup: controller.consumeStaleApprovalNotice,
+                minimized: _minimizedApprovalSessions.contains(controller.session.id),
+                onMinimizedChanged: (next) {
+                  setState(() {
+                    if (next) {
+                      _minimizedApprovalSessions.add(controller.session.id);
+                    } else {
+                      _minimizedApprovalSessions.remove(controller.session.id);
+                    }
+                  });
+                },
               ),
             ),
           MewReadableColumn(

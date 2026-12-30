@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -228,10 +229,11 @@ func (t *claudeActiveTurn) closeStdin() {
 }
 
 type claudeApprovalOutcome struct {
-	decision  string
-	steerText string
-	answers   map[string][]string
-	cancelled bool
+	decision   string
+	steerText  string
+	answers    map[string][]string
+	cancelled  bool
+	resolvedBy string
 }
 
 type claudePendingApproval struct {
@@ -242,13 +244,14 @@ type claudePendingApproval struct {
 	kind       string
 	ch         chan claudeApprovalOutcome
 	once       sync.Once
-	resolved   bool
+	notifyOnce sync.Once
+	resolved   atomic.Bool
 }
 
 func (a *claudePendingApproval) deliver(out claudeApprovalOutcome) bool {
 	delivered := false
 	a.once.Do(func() {
-		a.resolved = true
+		a.resolved.Store(true)
 		a.ch <- out
 		delivered = true
 	})
@@ -1898,8 +1901,12 @@ func (w *claudeCodeWorker) handleControlRequest(turn *claudeActiveTurn, attemptD
 		}
 	}
 
+	approvalTimeout := w.cfg.ApprovalTimeout
+	if approvalTimeout <= 0 {
+		approvalTimeout = DefaultApprovalTimeout
+	}
 	approvalID := "apr_" + uuid.NewString()
-	expiresAt := time.Now().Add(w.cfg.ApprovalTimeout).UnixMilli()
+	expiresAt := time.Now().Add(approvalTimeout).UnixMilli()
 	pending := &claudePendingApproval{
 		approvalID: approvalID,
 		requestID:  requestID,
@@ -1932,34 +1939,52 @@ func (w *claudeCodeWorker) handleControlRequest(turn *claudeActiveTurn, attemptD
 		})
 	}
 
-	evPayload := map[string]any{
-		"approval_id":  approvalID,
-		"kind":         kind,
-		"method":       toolName,
-		"title":        title,
-		"risk_level":   string(risk.Level),
-		"risk_reasons": risk.Reasons,
-		"command":      cmdStr,
-		"diff_preview": diffPreview,
-		"expires_at":   expiresAt,
+	// Do not emit EventApprovalRequested if OnApprovalRequest synchronously resolved it.
+	w.apprMu.Lock()
+	curPending, stillPending := w.pendingApprovals[approvalID]
+	alreadyResolved := !stillPending || curPending.resolved.Load()
+	w.apprMu.Unlock()
+	if !alreadyResolved {
+		evPayload := map[string]any{
+			"approval_id":  approvalID,
+			"kind":         kind,
+			"method":       toolName,
+			"title":        title,
+			"risk_level":   string(risk.Level),
+			"risk_reasons": risk.Reasons,
+			"command":      cmdStr,
+			"diff_preview": diffPreview,
+			"expires_at":   expiresAt,
+		}
+		if len(questions) > 0 {
+			evPayload["questions"] = questions
+		}
+		w.emit(protocol.EventApprovalRequested, turn.turnID, "", evPayload)
 	}
-	if len(questions) > 0 {
-		evPayload["questions"] = questions
-	}
-	w.emit(protocol.EventApprovalRequested, turn.turnID, "", evPayload)
 
-	timer := time.NewTimer(w.cfg.ApprovalTimeout)
+	timer := time.NewTimer(approvalTimeout)
 	defer timer.Stop()
 
 	var (
 		outcome    claudeApprovalOutcome
 		resolvedBy = "user"
 	)
+	notifyCancelled := func(out claudeApprovalOutcome) {
+		dec := strings.TrimSpace(out.decision)
+		if dec == "" {
+			dec = "deny"
+		}
+		rb := strings.TrimSpace(out.resolvedBy)
+		if rb == "" {
+			rb = "cancelled"
+		}
+		w.notifyPendingApprovalResolved(pending, dec, rb)
+	}
 	select {
 	case outcome = <-pending.ch:
 		if outcome.cancelled {
 			w.deletePendingApproval(approvalID)
-			w.notifyApprovalResolved(approvalID, turn.turnID, "deny", "cancelled")
+			notifyCancelled(outcome)
 			return
 		}
 	case <-timer.C:
@@ -1968,31 +1993,31 @@ func (w *claudeCodeWorker) handleControlRequest(turn *claudeActiveTurn, attemptD
 		if !pending.deliver(timeoutOutcome) {
 			outcome = <-pending.ch
 			if outcome.cancelled {
-				w.notifyApprovalResolved(approvalID, turn.turnID, "deny", "cancelled")
+				notifyCancelled(outcome)
 				return
 			}
 			break
 		}
 		outcome = <-pending.ch
 		resolvedBy = "timeout"
-		w.notifyApprovalResolved(approvalID, turn.turnID, "deny", resolvedBy)
+		w.notifyPendingApprovalResolved(pending, "deny", resolvedBy)
 	case <-attemptDone:
 		w.deletePendingApproval(approvalID)
 		if !pending.deliver(claudeApprovalOutcome{cancelled: true}) {
 			outcome = <-pending.ch
 			if outcome.cancelled {
-				w.notifyApprovalResolved(approvalID, turn.turnID, "deny", "cancelled")
+				notifyCancelled(outcome)
 			}
 			return
 		}
-		w.notifyApprovalResolved(approvalID, turn.turnID, "deny", "turn_ended")
+		w.notifyPendingApprovalResolved(pending, "deny", "turn_ended")
 		return
 	case <-turn.done:
 		w.deletePendingApproval(approvalID)
 		if !pending.deliver(claudeApprovalOutcome{cancelled: true}) {
 			outcome = <-pending.ch
 			if outcome.cancelled {
-				w.notifyApprovalResolved(approvalID, turn.turnID, "deny", "cancelled")
+				notifyCancelled(outcome)
 			}
 			return
 		}
@@ -2003,7 +2028,7 @@ func (w *claudeCodeWorker) handleControlRequest(turn *claudeActiveTurn, attemptD
 		if interrupted {
 			reason = "turn_interrupted"
 		}
-		w.notifyApprovalResolved(approvalID, turn.turnID, "deny", reason)
+		w.notifyPendingApprovalResolved(pending, "deny", reason)
 		return
 	}
 	w.deletePendingApproval(approvalID)
@@ -2059,6 +2084,33 @@ func (w *claudeCodeWorker) notifyApprovalResolved(approvalID, turnID, decision, 
 		"decision":    decision,
 		"resolved_by": resolvedBy,
 	})
+}
+
+func (w *claudeCodeWorker) notifyPendingApprovalResolved(p *claudePendingApproval, decision, resolvedBy string) {
+	p.notifyOnce.Do(func() {
+		w.notifyApprovalResolved(p.approvalID, p.turnID, decision, resolvedBy)
+	})
+}
+
+func (w *claudeCodeWorker) CancelPendingApprovals(turnID, reason string) {
+	if strings.TrimSpace(reason) == "" {
+		reason = "cancelled"
+	}
+	var targets []*claudePendingApproval
+	w.apprMu.Lock()
+	for id, p := range w.pendingApprovals {
+		if turnID != "" && p.turnID != "" && p.turnID != turnID {
+			continue
+		}
+		targets = append(targets, p)
+		delete(w.pendingApprovals, id)
+	}
+	w.apprMu.Unlock()
+	for _, p := range targets {
+		if p.deliver(claudeApprovalOutcome{decision: "cancel", cancelled: true, resolvedBy: reason}) {
+			w.notifyPendingApprovalResolved(p, "cancel", reason)
+		}
+	}
 }
 
 func (w *claudeCodeWorker) deletePendingApproval(approvalID string) {
@@ -2157,7 +2209,15 @@ func (w *claudeCodeWorker) ResolveApproval(ctx context.Context, approvalID, deci
 	return w.ResolveApprovalWithAnswers(ctx, approvalID, decision, steerText, nil)
 }
 
-func (w *claudeCodeWorker) ResolveApprovalWithAnswers(_ context.Context, approvalID, decision, steerText string, answers map[string][]string) error {
+func (w *claudeCodeWorker) ResolveApprovalWithAnswers(ctx context.Context, approvalID, decision, steerText string, answers map[string][]string) error {
+	return w.ResolveApprovalWithAnswersBy(ctx, approvalID, decision, steerText, answers, "user")
+}
+
+func (w *claudeCodeWorker) ResolveApprovalWithAnswersBy(_ context.Context, approvalID, decision, steerText string, answers map[string][]string, resolvedBy string) error {
+	resolvedBy = strings.TrimSpace(resolvedBy)
+	if resolvedBy == "" {
+		resolvedBy = "user"
+	}
 	w.apprMu.Lock()
 	pending, ok := w.pendingApprovals[approvalID]
 	if ok {
@@ -2168,14 +2228,15 @@ func (w *claudeCodeWorker) ResolveApprovalWithAnswers(_ context.Context, approva
 		return fmt.Errorf("approval %s not pending", approvalID)
 	}
 	delivered := pending.deliver(claudeApprovalOutcome{
-		decision:  decision,
-		steerText: steerText,
-		answers:   answers,
+		decision:   decision,
+		steerText:  steerText,
+		answers:    answers,
+		resolvedBy: resolvedBy,
 	})
 	if !delivered {
 		return fmt.Errorf("approval %s already resolved", approvalID)
 	}
-	w.notifyApprovalResolved(approvalID, pending.turnID, decision, "user")
+	w.notifyPendingApprovalResolved(pending, decision, resolvedBy)
 	return nil
 }
 
@@ -2498,6 +2559,7 @@ func (w *claudeCodeWorker) Close() error {
 	w.mu.Lock()
 	w.closed = true
 	w.mu.Unlock()
+	w.CancelPendingApprovals("", "worker_closed")
 	err := w.InterruptTurn(context.Background(), "")
 	if w.ownedTempDir && w.configDir != "" {
 		_ = os.RemoveAll(w.configDir)

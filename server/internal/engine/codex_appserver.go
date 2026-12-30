@@ -338,7 +338,7 @@ func (w *codexAppServerWorker) ensureStarted(ctx context.Context) error {
 	initParams := map[string]any{
 		"clientInfo": map[string]any{
 			"name":    "mewhub-daemon",
-			"version": "2.9.1",
+			"version": "2.9.2",
 		},
 		"capabilities": map[string]any{
 			"experimentalApi": true,
@@ -443,15 +443,7 @@ func (w *codexAppServerWorker) Close() error {
 	w.closed = true
 	w.procMu.Unlock()
 
-	// Cancel approval timeout timers.
-	w.apprMu.Lock()
-	for id, a := range w.pendingApproval {
-		if a.timer != nil {
-			a.timer.Stop()
-		}
-		delete(w.pendingApproval, id)
-	}
-	w.apprMu.Unlock()
+	w.CancelPendingApprovals("", "worker_closed")
 
 	return w.stopProcess()
 }
@@ -1119,6 +1111,7 @@ func (w *codexAppServerWorker) InterruptTurn(ctx context.Context, turnID string)
 	w.activeTurnID = ""
 	w.procMu.Unlock()
 
+	w.CancelPendingApprovals(turnID, "turn_interrupted")
 	if !running {
 		return nil
 	}
@@ -1133,11 +1126,55 @@ func (w *codexAppServerWorker) InterruptTurn(ctx context.Context, turnID string)
 	return err
 }
 
+func (w *codexAppServerWorker) CancelPendingApprovals(turnID, reason string) {
+	if strings.TrimSpace(reason) == "" {
+		reason = "cancelled"
+	}
+	var cancelled []*activeApproval
+	w.apprMu.Lock()
+	for id, appr := range w.pendingApproval {
+		if turnID != "" && appr.turnID != "" && appr.turnID != turnID {
+			continue
+		}
+		if appr.resolved {
+			delete(w.pendingApproval, id)
+			continue
+		}
+		appr.resolved = true
+		if appr.timer != nil {
+			appr.timer.Stop()
+		}
+		delete(w.pendingApproval, id)
+		cancelled = append(cancelled, appr)
+	}
+	w.apprMu.Unlock()
+
+	for _, appr := range cancelled {
+		_ = w.sendJSONRPCResponse(appr.rpcID, buildServerRequestResponse(appr.method, appr.rawParams, "cancel", nil))
+		if w.cb.OnApprovalResolved != nil {
+			w.cb.OnApprovalResolved(appr.approvalID, "cancel", reason)
+		}
+		w.emit(protocol.EventApprovalResolved, appr.turnID, "", map[string]any{
+			"approval_id": appr.approvalID,
+			"decision":    "cancel",
+			"resolved_by": reason,
+		})
+	}
+}
+
 func (w *codexAppServerWorker) ResolveApproval(ctx context.Context, approvalID, decision, steerText string) error {
 	return w.ResolveApprovalWithAnswers(ctx, approvalID, decision, steerText, nil)
 }
 
 func (w *codexAppServerWorker) ResolveApprovalWithAnswers(ctx context.Context, approvalID, decision, steerText string, answers map[string][]string) error {
+	return w.ResolveApprovalWithAnswersBy(ctx, approvalID, decision, steerText, answers, "user")
+}
+
+func (w *codexAppServerWorker) ResolveApprovalWithAnswersBy(ctx context.Context, approvalID, decision, steerText string, answers map[string][]string, resolvedBy string) error {
+	resolvedBy = strings.TrimSpace(resolvedBy)
+	if resolvedBy == "" {
+		resolvedBy = "user"
+	}
 	w.apprMu.Lock()
 	appr, ok := w.pendingApproval[approvalID]
 	if !ok || appr.resolved {
@@ -1156,12 +1193,12 @@ func (w *codexAppServerWorker) ResolveApprovalWithAnswers(ctx context.Context, a
 		return err
 	}
 	if w.cb.OnApprovalResolved != nil {
-		w.cb.OnApprovalResolved(approvalID, decision, "user")
+		w.cb.OnApprovalResolved(approvalID, decision, resolvedBy)
 	}
 	w.emit(protocol.EventApprovalResolved, appr.turnID, "", map[string]any{
 		"approval_id": approvalID,
 		"decision":    decision,
-		"resolved_by": "user",
+		"resolved_by": resolvedBy,
 	})
 	if decision == "deny_and_steer" && strings.TrimSpace(steerText) != "" {
 		_ = w.SteerTurn(ctx, appr.turnID, steerText)
@@ -1612,9 +1649,10 @@ func (w *codexAppServerWorker) handleServerRequest(msg incomingJSONRPC) {
 	}
 
 	// Enforce approval policy (user_input NEVER auto-approves, and mcpServer/elicitation/request
-	// only auto-approves when requestedSchema == nil).
+	// only skips auto-approval when it has schema-derived questions or URL mode).
 	curPolicy := w.currentApprovalPolicy()
-	elicitationInteractive := msg.Method == "mcpServer/elicitation/request" && params != nil && (params["requestedSchema"] != nil || params["requested_schema"] != nil)
+	mode := strings.ToLower(strings.TrimSpace(firstString(params, "mode")))
+	elicitationInteractive := msg.Method == "mcpServer/elicitation/request" && (len(questions) > 0 || mode == "url")
 	if kind != "user_input" && !elicitationInteractive {
 		if curPolicy == "plan" && risk.Level != sandbox.RiskL0 {
 			_ = w.sendJSONRPCResponse(msg.ID, buildServerRequestResponse(msg.Method, params, "deny", nil))
@@ -1646,8 +1684,12 @@ func (w *codexAppServerWorker) handleServerRequest(msg incomingJSONRPC) {
 		}
 	}
 
+	approvalTimeout := w.cfg.ApprovalTimeout
+	if approvalTimeout <= 0 {
+		approvalTimeout = DefaultApprovalTimeout
+	}
 	approvalID := "apr_" + uuid.NewString()
-	expiresAt := time.Now().Add(w.cfg.ApprovalTimeout).UnixMilli()
+	expiresAt := time.Now().Add(approvalTimeout).UnixMilli()
 
 	appr := &activeApproval{
 		approvalID: approvalID,
@@ -1657,7 +1699,9 @@ func (w *codexAppServerWorker) handleServerRequest(msg incomingJSONRPC) {
 		rawParams:  params,
 	}
 	// Anti-zombie 30-minute timeout automatically replies with schema-appropriate decline if unanswered.
-	appr.timer = time.AfterFunc(w.cfg.ApprovalTimeout, func() {
+	w.apprMu.Lock()
+	w.pendingApproval[approvalID] = appr
+	appr.timer = time.AfterFunc(approvalTimeout, func() {
 		w.apprMu.Lock()
 		if appr.resolved {
 			w.apprMu.Unlock()
@@ -1677,9 +1721,6 @@ func (w *codexAppServerWorker) handleServerRequest(msg incomingJSONRPC) {
 			"resolved_by": "timeout",
 		})
 	})
-
-	w.apprMu.Lock()
-	w.pendingApproval[approvalID] = appr
 	w.apprMu.Unlock()
 
 	if w.cb.OnApprovalRequest != nil {
@@ -1699,6 +1740,15 @@ func (w *codexAppServerWorker) handleServerRequest(msg incomingJSONRPC) {
 			RawParams:   params,
 			ExpiresAt:   expiresAt,
 		})
+	}
+
+	// Do not emit EventApprovalRequested if OnApprovalRequest synchronously auto-resolved it.
+	w.apprMu.Lock()
+	curAppr, stillPending := w.pendingApproval[approvalID]
+	alreadyResolved := !stillPending || curAppr.resolved
+	w.apprMu.Unlock()
+	if alreadyResolved {
+		return
 	}
 
 	evPayload := map[string]any{

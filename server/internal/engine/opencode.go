@@ -726,20 +726,22 @@ type openCodePendingApproval struct {
 	toolKey    string
 	ch         chan openCodeApprovalOutcome
 	once       sync.Once
-	resolved   bool
+	notifyOnce sync.Once
+	resolved   atomic.Bool
 }
 
 type openCodeApprovalOutcome struct {
-	decision  string
-	steerText string
-	answers   map[string][]string
-	cancelled bool
+	decision   string
+	steerText  string
+	answers    map[string][]string
+	cancelled  bool
+	resolvedBy string
 }
 
 func (a *openCodePendingApproval) deliver(out openCodeApprovalOutcome) bool {
 	delivered := false
 	a.once.Do(func() {
-		a.resolved = true
+		a.resolved.Store(true)
 		a.ch <- out
 		delivered = true
 	})
@@ -2225,6 +2227,10 @@ func (w *openCodeWorker) handleACPServerRequest(client *openCodeACPClient, msg o
 		}
 	}
 
+	approvalTimeout := w.cfg.ApprovalTimeout
+	if approvalTimeout <= 0 {
+		approvalTimeout = DefaultApprovalTimeout
+	}
 	approvalID := "apr_" + uuid.NewString()
 	pending := &openCodePendingApproval{
 		approvalID: approvalID,
@@ -2237,7 +2243,7 @@ func (w *openCodeWorker) handleACPServerRequest(client *openCodeACPClient, msg o
 	w.apprMu.Unlock()
 	defer w.deletePendingApproval(approvalID)
 
-	expiresAt := time.Now().Add(w.cfg.ApprovalTimeout).UnixMilli()
+	expiresAt := time.Now().Add(approvalTimeout).UnixMilli()
 	notice := ApprovalNotice{
 		ApprovalID:  approvalID,
 		SessionID:   w.cfg.SessionID,
@@ -2256,22 +2262,29 @@ func (w *openCodeWorker) handleACPServerRequest(client *openCodeACPClient, msg o
 	if w.cb.OnApprovalRequest != nil {
 		w.cb.OnApprovalRequest(notice)
 	}
-	evPayload := map[string]any{
-		"approval_id":  approvalID,
-		"kind":         kind,
-		"method":       notice.Method,
-		"title":        title,
-		"command":      argsPreview,
-		"diff_preview": diffPreview,
-		"risk_level":   riskLevel,
-		"expires_at":   expiresAt,
+	// Do not emit EventApprovalRequested if OnApprovalRequest synchronously resolved it.
+	w.apprMu.Lock()
+	curPending, stillPending := w.pendingApprovals[approvalID]
+	alreadyResolved := !stillPending || curPending.resolved.Load()
+	w.apprMu.Unlock()
+	if !alreadyResolved {
+		evPayload := map[string]any{
+			"approval_id":  approvalID,
+			"kind":         kind,
+			"method":       notice.Method,
+			"title":        title,
+			"command":      argsPreview,
+			"diff_preview": diffPreview,
+			"risk_level":   riskLevel,
+			"expires_at":   expiresAt,
+		}
+		if len(questions) > 0 {
+			evPayload["questions"] = questions
+		}
+		w.emit(protocol.EventApprovalRequested, turn.turnID, "", evPayload)
 	}
-	if len(questions) > 0 {
-		evPayload["questions"] = questions
-	}
-	w.emit(protocol.EventApprovalRequested, turn.turnID, "", evPayload)
 
-	timeout := time.NewTimer(w.cfg.ApprovalTimeout)
+	timeout := time.NewTimer(approvalTimeout)
 	defer timeout.Stop()
 
 	var (
@@ -2304,7 +2317,17 @@ func (w *openCodeWorker) handleACPServerRequest(client *openCodeACPClient, msg o
 		resolvedBy = "timeout"
 	}
 	if resolvedBy != "" {
-		w.notifyApprovalResolved(approvalID, turn.turnID, "deny", resolvedBy)
+		w.notifyPendingApprovalResolved(pending, "deny", resolvedBy)
+	} else if out.cancelled {
+		dec := strings.TrimSpace(out.decision)
+		if dec == "" {
+			dec = "deny"
+		}
+		rb := strings.TrimSpace(out.resolvedBy)
+		if rb == "" {
+			rb = "cancelled"
+		}
+		w.notifyPendingApprovalResolved(pending, dec, rb)
 	}
 
 	if out.cancelled {
@@ -2901,7 +2924,42 @@ func (w *openCodeWorker) notifyApprovalResolved(approvalID, turnID, decision, re
 	})
 }
 
-func (w *openCodeWorker) ResolveApprovalWithAnswers(_ context.Context, approvalID, decision, steerText string, answers map[string][]string) error {
+func (w *openCodeWorker) notifyPendingApprovalResolved(p *openCodePendingApproval, decision, resolvedBy string) {
+	p.notifyOnce.Do(func() {
+		w.notifyApprovalResolved(p.approvalID, p.turnID, decision, resolvedBy)
+	})
+}
+
+func (w *openCodeWorker) CancelPendingApprovals(turnID, reason string) {
+	if strings.TrimSpace(reason) == "" {
+		reason = "cancelled"
+	}
+	var targets []*openCodePendingApproval
+	w.apprMu.Lock()
+	for id, p := range w.pendingApprovals {
+		if turnID != "" && p.turnID != "" && p.turnID != turnID {
+			continue
+		}
+		targets = append(targets, p)
+		delete(w.pendingApprovals, id)
+	}
+	w.apprMu.Unlock()
+	for _, p := range targets {
+		if p.deliver(openCodeApprovalOutcome{decision: "cancel", cancelled: true, resolvedBy: reason}) {
+			w.notifyPendingApprovalResolved(p, "cancel", reason)
+		}
+	}
+}
+
+func (w *openCodeWorker) ResolveApprovalWithAnswers(ctx context.Context, approvalID, decision, steerText string, answers map[string][]string) error {
+	return w.ResolveApprovalWithAnswersBy(ctx, approvalID, decision, steerText, answers, "user")
+}
+
+func (w *openCodeWorker) ResolveApprovalWithAnswersBy(_ context.Context, approvalID, decision, steerText string, answers map[string][]string, resolvedBy string) error {
+	resolvedBy = strings.TrimSpace(resolvedBy)
+	if resolvedBy == "" {
+		resolvedBy = "user"
+	}
 	w.apprMu.Lock()
 	pending, ok := w.pendingApprovals[approvalID]
 	if ok {
@@ -2912,14 +2970,15 @@ func (w *openCodeWorker) ResolveApprovalWithAnswers(_ context.Context, approvalI
 		return fmt.Errorf("approval %q not pending", approvalID)
 	}
 	delivered := pending.deliver(openCodeApprovalOutcome{
-		decision:  decision,
-		steerText: steerText,
-		answers:   answers,
+		decision:   decision,
+		steerText:  steerText,
+		answers:    answers,
+		resolvedBy: resolvedBy,
 	})
 	if !delivered {
 		return fmt.Errorf("approval %q already resolved", approvalID)
 	}
-	w.notifyApprovalResolved(approvalID, pending.turnID, decision, "user")
+	w.notifyPendingApprovalResolved(pending, decision, resolvedBy)
 	return nil
 }
 
@@ -3275,6 +3334,7 @@ func (w *openCodeWorker) Close() error {
 	w.mu.Lock()
 	w.closed = true
 	w.mu.Unlock()
+	w.CancelPendingApprovals("", "worker_closed")
 	err := w.InterruptTurn(context.Background(), "")
 	w.acpMu.Lock()
 	w.stopACPLocked()

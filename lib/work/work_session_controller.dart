@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import '../ai/provider_config.dart';
+import '../core/i18n.dart';
 import '../core/net.dart';
 import '../core/util.dart';
 import '../data/database.dart';
@@ -114,6 +115,22 @@ class WorkSessionController extends ChangeNotifier {
   WorkExecutionTier? _executionTierOverride;
   String? _modelRefOverride;
   WorkApprovalPolicy? _approvalPolicyOverride;
+  WorkApprovalPolicy? _lastCommittedPolicy;
+  WorkReasoningEffort? _lastCommittedEffort;
+  WorkExecutionTier? _lastCommittedTier;
+  String? _lastCommittedModelRef;
+  int _policyGen = 0;
+  int _effortTierGen = 0;
+  int _modelGen = 0;
+  WorkApprovalPolicy? _pendingPatchPolicy;
+  WorkReasoningEffort? _pendingPatchEffort;
+  bool _pendingPatchSyncEffort = false;
+  WorkExecutionTier? _pendingPatchTier;
+  String? _pendingPatchModelRef;
+  bool _patchDrainActive = false;
+  final List<({int modelGen, Completer<void> completer})> _modelPatchWaiters = [];
+  final Set<String> _locallyEvictedApprovalIds = {};
+  String? _staleApprovalNotice;
   int? _activeTurnStartedAtMs;
   int _diffRefreshSeq = 0;
   String? _lastError;
@@ -134,6 +151,15 @@ class WorkSessionController extends ChangeNotifier {
   List<WorkQueuedMessage> get cloudQueue => List<WorkQueuedMessage>.unmodifiable(_cloudQueue);
   WorkReducedState get state => _state;
   String? get lastError => _lastError;
+
+  /// Consumes a one-shot non-error notice raised when a stale approval was
+  /// reconciled locally after the daemon reported it was no longer pending.
+  String? consumeStaleApprovalNotice() {
+    final notice = _staleApprovalNotice;
+    _staleApprovalNotice = null;
+    return notice;
+  }
+
   bool get isLoaded => _loaded;
   bool get isHydrating => _hydratingState;
   DateTime? get activeTurnStartedAt =>
@@ -248,23 +274,47 @@ class WorkSessionController extends ChangeNotifier {
     final nextQueuedCount = _hasLoadedCloudQueue ? _cloudQueue.length : remote.queuedCount;
     final pendingPolicy = _approvalPolicyOverride;
     final nextApprovalPolicy = pendingPolicy ?? remote.approvalPolicy;
-    if (pendingPolicy != null && remote.approvalPolicy == pendingPolicy) {
+    if (pendingPolicy != null &&
+        !_patchDrainActive &&
+        _pendingPatchPolicy == null &&
+        remote.approvalPolicy == pendingPolicy) {
       _approvalPolicyOverride = null;
+      _lastCommittedPolicy = remote.approvalPolicy;
+    } else if (pendingPolicy == null) {
+      _lastCommittedPolicy = remote.approvalPolicy;
     }
     final pendingEffort = _reasoningEffortOverride;
     final nextReasoningEffort = pendingEffort ?? remote.reasoningEffort;
-    if (pendingEffort != null && remote.reasoningEffort == pendingEffort) {
+    if (pendingEffort != null &&
+        !_patchDrainActive &&
+        _pendingPatchEffort == null &&
+        remote.reasoningEffort == pendingEffort) {
       _reasoningEffortOverride = null;
+      _lastCommittedEffort = remote.reasoningEffort;
+    } else if (pendingEffort == null) {
+      _lastCommittedEffort = remote.reasoningEffort;
     }
     final pendingTier = _executionTierOverride;
     final nextExecutionTier = pendingTier ?? remote.executionTier;
-    if (pendingTier != null && remote.executionTier == pendingTier) {
+    if (pendingTier != null &&
+        !_patchDrainActive &&
+        _pendingPatchTier == null &&
+        remote.executionTier == pendingTier) {
       _executionTierOverride = null;
+      _lastCommittedTier = remote.executionTier;
+    } else if (pendingTier == null) {
+      _lastCommittedTier = remote.executionTier;
     }
     final pendingModel = _modelRefOverride;
     final nextModelRef = pendingModel ?? remote.modelRef;
-    if (pendingModel != null && remote.modelRef == pendingModel) {
+    if (pendingModel != null &&
+        !_patchDrainActive &&
+        _pendingPatchModelRef == null &&
+        remote.modelRef == pendingModel) {
       _modelRefOverride = null;
+      _lastCommittedModelRef = remote.modelRef;
+    } else if (pendingModel == null) {
+      _lastCommittedModelRef = remote.modelRef;
     }
     final nextWorkspaceName = (remote.isNoProject || remote.workspacePath != _session.workspacePath)
         ? remote.workspaceName
@@ -470,6 +520,7 @@ class WorkSessionController extends ChangeNotifier {
 
     if (replacedEvents != null) {
       _activeTurnStartedAtMs = null;
+      _locallyEvictedApprovalIds.clear();
     }
     for (final event in newEvents) {
       applyQueueEvent(event);
@@ -486,8 +537,12 @@ class WorkSessionController extends ChangeNotifier {
         final evEffort = asStr(event.payload['reasoning_effort'] ?? event.payload['reasoningEffort']).trim();
         if (evEffort.isNotEmpty) {
           final pendingEffort = _reasoningEffortOverride;
-          if (pendingEffort == null || WorkReasoningEffort.fromWire(evEffort, pendingEffort) == pendingEffort) {
+          if (pendingEffort != null &&
+              !_patchDrainActive &&
+              _pendingPatchEffort == null &&
+              WorkReasoningEffort.fromWire(evEffort, pendingEffort) == pendingEffort) {
             _reasoningEffortOverride = null;
+            _lastCommittedEffort = pendingEffort;
           }
         }
       }
@@ -961,8 +1016,19 @@ class WorkSessionController extends ChangeNotifier {
     }
   }
 
+  static bool _isStaleApprovalError(Object error) {
+    final lower = error.toString().toLowerCase();
+    return lower.contains('not pending') ||
+        lower.contains('already resolved') ||
+        lower.contains('no active worker') ||
+        lower.contains('not found') ||
+        lower.contains('expired');
+  }
+
   /// Responds to a pending approval request. Enforces the red-team invariant
-  /// that L3 critical operations can never be approved via `allow_rule`.
+  /// that L3 critical operations can never be approved via `allow_rule`, and
+  /// self-heals stale approval cards when the daemon reports they are no longer
+  /// pending without corrupting `lastSeq`.
   Future<void> respondApproval(
     String approvalId,
     WorkApprovalDecision decision, {
@@ -987,7 +1053,76 @@ class WorkSessionController extends ChangeNotifier {
       if (cleanFeedback.isNotEmpty) 'feedback': cleanFeedback,
       if (answers != null && answers.isNotEmpty) 'answers': answers,
     };
-    await _sendOrEnqueue(kind: 'approval.respond', clientMsgId: clientMsgId, params: params);
+
+    final transport = _transportProvider();
+    if (transport != null && transport.isConnected) {
+      try {
+        await transport.sendRpc('approval.respond', params, clientMsgId: clientMsgId);
+        return;
+      } catch (e) {
+        if (_disposed) return;
+        if (_isStaleApprovalError(e)) {
+          final noWorker = e.toString().toLowerCase().contains('no active worker');
+          await _reconcileStaleApproval(approvalId, transport: transport, sessionIdle: noWorker);
+          return;
+        }
+        if (isTransportDisconnectError(e, transportConnected: transport.isConnected)) {
+          _lastError = e.toString();
+          await _enqueueOutbox(kind: 'approval.respond', clientMsgId: clientMsgId, params: params);
+          return;
+        }
+        _lastError = e.toString();
+        _notifyImmediate();
+        return;
+      }
+    }
+
+    await _enqueueOutbox(kind: 'approval.respond', clientMsgId: clientMsgId, params: params);
+  }
+
+  Future<void> _reconcileStaleApproval(
+    String approvalId, {
+    required WorkTransportClient transport,
+    required bool sessionIdle,
+  }) async {
+    final trimmed = approvalId.trim();
+    if (trimmed.isNotEmpty) {
+      _locallyEvictedApprovalIds.add(trimmed);
+      _reducerAccumulator.evictStaleApproval(
+        trimmed,
+        decision: WorkApprovalDecision.deny,
+        resolvedBy: 'stale_reconcile',
+        note: 'Approval already handled or expired',
+        sessionIdle: sessionIdle,
+      );
+    }
+    _rebuildStateFromAccumulator();
+    _lastError = null;
+    _staleApprovalNotice = t(
+      '该审批已自动处理或已过期，状态已同步',
+      'Approval already handled or expired; state synced',
+    );
+    _session = _session.copyWith(
+      state: _state.sessionState,
+      unreadApprovals: _state.pendingApprovals.length,
+    );
+    _syncBackgroundTask();
+    _onSessionChanged?.call(_session);
+    _notifyImmediate();
+    await _persistSessionNow();
+
+    unawaited(
+      transport
+          .listRemoteSessions()
+          .then((sessions) {
+            if (_disposed) return;
+            final match = sessions.where((s) => s.id == _session.id).firstOrNull;
+            if (match != null) {
+              mergeRemoteMetadata(match);
+            }
+          })
+          .catchError((Object _) {}),
+    );
   }
 
   /// Triggers the three-level Kill Switch (`soft`, `hard`, or `panic`).
@@ -1016,42 +1151,50 @@ class WorkSessionController extends ChangeNotifier {
     });
   }
 
-  /// Updates the session's default approval policy and persists it.
+  void _updateCloudQueueSettings({
+    String? modelRef,
+    String? reasoningEffort,
+    String? executionTier,
+    String? approvalPolicy,
+  }) {
+    if (_cloudQueue.isEmpty) return;
+    _cloudQueue = List<WorkQueuedMessage>.unmodifiable([
+      for (final item in _cloudQueue)
+        item.copyWith(
+          modelRef: modelRef,
+          reasoningEffort: reasoningEffort,
+          executionTier: executionTier,
+          approvalPolicy: approvalPolicy,
+        ),
+    ]);
+  }
+
+  /// Updates the session's default approval policy and persists it via the
+  /// serialized coalescing patch queue.
   Future<void> updateApprovalPolicy(WorkApprovalPolicy policy) async {
-    final previousPolicy = _session.approvalPolicy;
+    if (_disposed) return;
+    if (_approvalPolicyOverride == null) {
+      _lastCommittedPolicy = _session.approvalPolicy;
+    }
     _lastError = null;
+    _policyGen++;
     _approvalPolicyOverride = policy;
     _session = _session.copyWith(approvalPolicy: policy, updatedAt: DateTime.now());
-    await _persistSessionNow();
+    _updateCloudQueueSettings(approvalPolicy: policy.wire);
     _onSessionChanged?.call(_session);
     notifyListeners();
+
+    final persistFuture = _persistSessionNow();
     final transport = _transportProvider();
     final params = <String, dynamic>{'session_id': _session.id, 'approval_policy': policy.wire};
     if (transport != null && transport.isConnected) {
-      try {
-        final updated = await transport.updateRemoteSession(_session.id, approvalPolicy: policy);
-        if (_disposed) return;
-        if (_approvalPolicyOverride == policy && (updated == null || updated.approvalPolicy == policy)) {
-          _approvalPolicyOverride = null;
-        }
-      } catch (e) {
-        if (_disposed) return;
-        _lastError = e.toString();
-        if (_isTransportDisconnectError(e, transportConnected: transport.isConnected)) {
-          await _sendOrEnqueue(kind: 'session.update', clientMsgId: newUuidV7(), params: params);
-        } else {
-          if (_approvalPolicyOverride == policy) {
-            _approvalPolicyOverride = null;
-            _session = _session.copyWith(approvalPolicy: previousPolicy, updatedAt: DateTime.now());
-            await _persistSessionNow();
-            _onSessionChanged?.call(_session);
-          }
-          _notifyImmediate();
-        }
-      }
+      _pendingPatchPolicy = policy;
+      _kickPatchDrain();
+      await persistFuture;
       return;
     }
-    await _sendOrEnqueue(kind: 'session.update', clientMsgId: newUuidV7(), params: params);
+    await persistFuture;
+    await _enqueueOutbox(kind: 'session.update', clientMsgId: newUuidV7(), params: params);
   }
 
   /// Updates the session's reasoning effort (and implied execution tier) atomically.
@@ -1071,15 +1214,22 @@ class WorkSessionController extends ChangeNotifier {
     );
   }
 
-  /// Atomically updates both reasoning effort and execution tier with optimistic override guards and rollback.
+  /// Atomically updates both reasoning effort and execution tier with optimistic
+  /// generation guards, cloud-queue badge updates, and coalesced remote patching.
   Future<void> updateReasoningEffortAndTier({
     required WorkReasoningEffort reasoningEffort,
     required WorkExecutionTier executionTier,
     bool syncEffort = true,
   }) async {
-    final previousEffort = _session.reasoningEffort;
-    final previousTier = _session.executionTier;
+    if (_disposed) return;
+    if (_reasoningEffortOverride == null) {
+      _lastCommittedEffort = _session.reasoningEffort;
+    }
+    if (_executionTierOverride == null) {
+      _lastCommittedTier = _session.executionTier;
+    }
     _lastError = null;
+    _effortTierGen++;
     if (syncEffort) {
       _reasoningEffortOverride = reasoningEffort;
     }
@@ -1089,95 +1239,269 @@ class WorkSessionController extends ChangeNotifier {
       executionTier: executionTier,
       updatedAt: DateTime.now(),
     );
-    await _persistSessionNow();
+    _updateCloudQueueSettings(
+      reasoningEffort: syncEffort ? reasoningEffort.wire : null,
+      executionTier: executionTier.wire,
+    );
     _onSessionChanged?.call(_session);
     notifyListeners();
+
+    final persistFuture = _persistSessionNow();
     final transport = _transportProvider();
     if (transport != null && transport.isConnected) {
-      try {
-        final updated = await transport.updateRemoteSession(
-          _session.id,
-          reasoningEffort: syncEffort ? reasoningEffort : null,
-          executionTier: executionTier,
-        );
-        if (_disposed) return;
-        if (updated != null) {
-          if (_reasoningEffortOverride == reasoningEffort && updated.reasoningEffort == reasoningEffort) {
-            _reasoningEffortOverride = null;
-          }
-          if (_executionTierOverride == executionTier && updated.executionTier == executionTier) {
-            _executionTierOverride = null;
-          }
-        } else {
-          if (_reasoningEffortOverride == reasoningEffort) _reasoningEffortOverride = null;
-          if (_executionTierOverride == executionTier) _executionTierOverride = null;
-        }
-      } catch (e) {
-        if (_disposed) return;
-        _lastError = e.toString();
-        if (!isTransportDisconnectError(e, transportConnected: transport.isConnected)) {
-          if (_reasoningEffortOverride == reasoningEffort || _executionTierOverride == executionTier) {
-            if (_reasoningEffortOverride == reasoningEffort) _reasoningEffortOverride = null;
-            if (_executionTierOverride == executionTier) _executionTierOverride = null;
-            _session = _session.copyWith(
-              reasoningEffort: previousEffort,
-              executionTier: previousTier,
-              updatedAt: DateTime.now(),
-            );
-            await _persistSessionNow();
-            _onSessionChanged?.call(_session);
-          }
-        }
-        _notifyImmediate();
+      if (syncEffort) {
+        _pendingPatchEffort = reasoningEffort;
+        _pendingPatchSyncEffort = true;
       }
+      _pendingPatchTier = executionTier;
+      _kickPatchDrain();
     }
+    await persistFuture;
   }
 
-  /// Updates the session's model reference and persists it with override guard and rollback.
+  /// Updates the session's model reference and persists it with optimistic
+  /// generation guards and coalesced remote patching.
   Future<void> updateModelRef(String modelRef, {bool awaitRemote = true}) async {
+    if (_disposed) return;
     final canonical = _normalizeModelRef(modelRef);
-    final previousModel = _session.modelRef;
+    if (_modelRefOverride == null) {
+      _lastCommittedModelRef = _session.modelRef;
+    }
     _lastError = null;
     if (canonical.isNotEmpty) {
       _onModelUsed?.call(canonical);
     }
+    final myGen = ++_modelGen;
     _modelRefOverride = canonical;
     _session = _session.copyWith(modelRef: canonical, updatedAt: DateTime.now());
-    await _persistSessionNow();
-    if (_disposed) return;
+    _updateCloudQueueSettings(modelRef: canonical);
     _onSessionChanged?.call(_session);
     notifyListeners();
+
+    final persistFuture = _persistSessionNow();
     final transport = _transportProvider();
+    Completer<void>? waiter;
     if (transport != null && transport.isConnected) {
-      final remoteSync = _syncModelRefRemote(transport, canonical, previousModel);
+      _pendingPatchModelRef = canonical;
       if (awaitRemote) {
-        await remoteSync;
-      } else {
-        unawaited(remoteSync);
+        waiter = Completer<void>();
+        _modelPatchWaiters.add((modelGen: myGen, completer: waiter));
+      }
+      _kickPatchDrain();
+    }
+    await persistFuture;
+    if (waiter != null && !_disposed) {
+      await waiter.future;
+    }
+  }
+
+  void _kickPatchDrain() {
+    if (_patchDrainActive || _disposed) return;
+    _patchDrainActive = true;
+    unawaited(_drainPendingSessionPatches());
+  }
+
+  bool get _hasPendingSessionPatches =>
+      _pendingPatchPolicy != null ||
+      _pendingPatchEffort != null ||
+      _pendingPatchTier != null ||
+      _pendingPatchModelRef != null;
+
+  void _completeModelWaitersUpTo(int completedGen) {
+    for (var i = _modelPatchWaiters.length - 1; i >= 0; i--) {
+      final entry = _modelPatchWaiters[i];
+      if (entry.modelGen <= completedGen) {
+        _modelPatchWaiters.removeAt(i);
+        if (!entry.completer.isCompleted) {
+          entry.completer.complete();
+        }
       }
     }
   }
 
-  Future<void> _syncModelRefRemote(WorkTransportClient transport, String canonical, String previousModel) async {
-    try {
-      final updated = await transport.updateRemoteSession(_session.id, modelRef: canonical);
-      if (_disposed) return;
-      if (_modelRefOverride == canonical && (updated == null || updated.modelRef == canonical)) {
-        _modelRefOverride = null;
+  void _completeAllModelWaiters() {
+    for (final entry in _modelPatchWaiters) {
+      if (!entry.completer.isCompleted) {
+        entry.completer.complete();
       }
-    } catch (e) {
-      if (_disposed) return;
-      _lastError = e.toString();
-      if (!isTransportDisconnectError(e, transportConnected: transport.isConnected)) {
-        if (_modelRefOverride == canonical) {
-          _modelRefOverride = null;
-          _session = _session.copyWith(modelRef: previousModel, updatedAt: DateTime.now());
-          await _persistSessionNow();
-          if (_disposed) return;
-          _onSessionChanged?.call(_session);
+    }
+    _modelPatchWaiters.clear();
+  }
+
+  Future<void> _drainPendingSessionPatches() async {
+    try {
+      // Yield one microtask so synchronous bursts coalesce into a single PATCH.
+      await Future<void>.value();
+      while (!_disposed && _hasPendingSessionPatches) {
+        final policy = _pendingPatchPolicy;
+        final syncEffort = _pendingPatchSyncEffort;
+        final effort = syncEffort ? _pendingPatchEffort : null;
+        final tier = _pendingPatchTier;
+        final modelRef = _pendingPatchModelRef;
+
+        final capturedPolicyGen = _policyGen;
+        final capturedEffortTierGen = _effortTierGen;
+        final capturedModelGen = _modelGen;
+
+        _pendingPatchPolicy = null;
+        _pendingPatchEffort = null;
+        _pendingPatchSyncEffort = false;
+        _pendingPatchTier = null;
+        _pendingPatchModelRef = null;
+
+        final transport = _transportProvider();
+        if (transport == null || !transport.isConnected) {
+          if (policy != null) {
+            await _enqueueOutbox(
+              kind: 'session.update',
+              clientMsgId: newUuidV7(),
+              params: <String, dynamic>{'session_id': _session.id, 'approval_policy': policy.wire},
+            );
+          }
+          if (modelRef != null) {
+            _completeModelWaitersUpTo(capturedModelGen);
+          }
+          continue;
+        }
+
+        try {
+          final updated = await transport.updateRemoteSession(
+            _session.id,
+            modelRef: modelRef,
+            approvalPolicy: policy,
+            reasoningEffort: syncEffort ? effort : null,
+            executionTier: tier,
+          );
+          if (_disposed) break;
+
+          if (policy != null) {
+            final committed = updated?.approvalPolicy ?? policy;
+            _lastCommittedPolicy = committed;
+            if (capturedPolicyGen == _policyGen && _pendingPatchPolicy == null) {
+              if (updated == null || updated.approvalPolicy == policy) {
+                _approvalPolicyOverride = null;
+              }
+            }
+          }
+          if (tier != null || syncEffort) {
+            if (syncEffort && effort != null) {
+              _lastCommittedEffort = updated?.reasoningEffort ?? effort;
+              if (capturedEffortTierGen == _effortTierGen && _pendingPatchEffort == null) {
+                if (updated == null || updated.reasoningEffort == effort) {
+                  _reasoningEffortOverride = null;
+                }
+              }
+            }
+            if (tier != null) {
+              _lastCommittedTier = updated?.executionTier ?? tier;
+              if (capturedEffortTierGen == _effortTierGen && _pendingPatchTier == null) {
+                if (updated == null || updated.executionTier == tier) {
+                  _executionTierOverride = null;
+                }
+              }
+            }
+          }
+          if (modelRef != null) {
+            _lastCommittedModelRef = updated?.modelRef ?? modelRef;
+            if (capturedModelGen == _modelGen && _pendingPatchModelRef == null) {
+              if (updated == null || updated.modelRef == modelRef) {
+                _modelRefOverride = null;
+              }
+            }
+            _completeModelWaitersUpTo(capturedModelGen);
+          }
+        } catch (e) {
+          if (_disposed) break;
+          _lastError = e.toString();
+          final isDisconnect = isTransportDisconnectError(e, transportConnected: transport.isConnected);
+          if (isDisconnect) {
+            if (policy != null) {
+              await _enqueueOutbox(
+                kind: 'session.update',
+                clientMsgId: newUuidV7(),
+                params: <String, dynamic>{'session_id': _session.id, 'approval_policy': policy.wire},
+              );
+            }
+          } else {
+            var rolledBack = false;
+            var nextPolicy = _session.approvalPolicy;
+            var nextEffort = _session.reasoningEffort;
+            var nextTier = _session.executionTier;
+            var nextModel = _session.modelRef;
+            String? queuePolicy;
+            String? queueEffort;
+            String? queueTier;
+            String? queueModel;
+
+            if (policy != null && capturedPolicyGen == _policyGen && _pendingPatchPolicy == null) {
+              _approvalPolicyOverride = null;
+              if (_lastCommittedPolicy != null) {
+                nextPolicy = _lastCommittedPolicy!;
+                queuePolicy = nextPolicy.wire;
+                rolledBack = true;
+              }
+            }
+            if ((tier != null || syncEffort) &&
+                capturedEffortTierGen == _effortTierGen &&
+                _pendingPatchEffort == null &&
+                _pendingPatchTier == null) {
+              if (syncEffort) {
+                _reasoningEffortOverride = null;
+                if (_lastCommittedEffort != null) {
+                  nextEffort = _lastCommittedEffort!;
+                  queueEffort = nextEffort.wire;
+                  rolledBack = true;
+                }
+              }
+              if (tier != null) {
+                _executionTierOverride = null;
+                if (_lastCommittedTier != null) {
+                  nextTier = _lastCommittedTier!;
+                  queueTier = nextTier.wire;
+                  rolledBack = true;
+                }
+              }
+            }
+            if (modelRef != null && capturedModelGen == _modelGen && _pendingPatchModelRef == null) {
+              _modelRefOverride = null;
+              if (_lastCommittedModelRef != null) {
+                nextModel = _lastCommittedModelRef!;
+                queueModel = nextModel;
+                rolledBack = true;
+              }
+            }
+            if (rolledBack) {
+              _session = _session.copyWith(
+                approvalPolicy: nextPolicy,
+                reasoningEffort: nextEffort,
+                executionTier: nextTier,
+                modelRef: nextModel,
+                updatedAt: DateTime.now(),
+              );
+              _updateCloudQueueSettings(
+                modelRef: queueModel,
+                reasoningEffort: queueEffort,
+                executionTier: queueTier,
+                approvalPolicy: queuePolicy,
+              );
+              await _persistSessionNow();
+              if (_disposed) break;
+              _onSessionChanged?.call(_session);
+            }
+          }
+          if (modelRef != null) {
+            _completeModelWaitersUpTo(capturedModelGen);
+          }
+          _notifyImmediate();
         }
       }
-      _notifyImmediate();
+    } finally {
+      _patchDrainActive = false;
+      if (!_hasPendingSessionPatches || _disposed) {
+        _completeAllModelWaiters();
+      } else {
+        _kickPatchDrain();
+      }
     }
   }
 
@@ -1560,6 +1884,14 @@ class WorkSessionController extends ChangeNotifier {
       }
     }
 
+    await _enqueueOutbox(kind: kind, clientMsgId: clientMsgId, params: params);
+  }
+
+  Future<void> _enqueueOutbox({
+    required String kind,
+    required String clientMsgId,
+    required Map<String, dynamic> params,
+  }) async {
     final item = WorkOutboxItem(
       id: newId(),
       sessionId: _session.id,
@@ -1654,6 +1986,9 @@ class WorkSessionController extends ChangeNotifier {
 
   void _recomputeState() {
     _reducerAccumulator.resetAndReduce(_events);
+    for (final id in _locallyEvictedApprovalIds) {
+      _reducerAccumulator.evictStaleApproval(id);
+    }
     _rebuildStateFromAccumulator();
   }
 
@@ -1713,6 +2048,7 @@ class WorkSessionController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _completeAllModelWaiters();
     _notifyThrottleTimer?.cancel();
     _notifyThrottleTimer = null;
     _notifyPending = false;

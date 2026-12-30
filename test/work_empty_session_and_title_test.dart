@@ -75,7 +75,7 @@ class _V291FakeTransport extends Fake implements WorkTransportClient {
 
   @override
   Future<WorkNodeCapabilities> fetchCapabilities() async =>
-      WorkNodeCapabilities(nodeId: node.id, nodeName: node.name, packVersion: '2.9.1', workspaces: remoteWorkspaces);
+      WorkNodeCapabilities(nodeId: node.id, nodeName: node.name, packVersion: '2.9.2', workspaces: remoteWorkspaces);
 
   @override
   Future<List<WorkWorkspaceInfo>> listWorkspaces() async => List<WorkWorkspaceInfo>.from(remoteWorkspaces);

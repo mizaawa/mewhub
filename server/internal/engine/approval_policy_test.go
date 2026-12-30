@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -146,7 +147,11 @@ for raw in sys.stdin:
         elif txt == "trigger_bypass":
             print(json.dumps({"jsonrpc":"2.0","id":103,"method":"execCommandApproval","params":{"command":"rm -rf /tmp/nonexistent","cwd":"` + tmp + `"}}), flush=True)
             print(json.dumps({"jsonrpc":"2.0","id":104,"method":"mcpServer/elicitation/request","params":{"serverName":"s1","message":"confirm"}}), flush=True)
-            print(json.dumps({"jsonrpc":"2.0","id":105,"method":"mcpServer/elicitation/request","params":{"serverName":"s1","message":"fill","requestedSchema":{"type":"object"}}}), flush=True)
+            print(json.dumps({"jsonrpc":"2.0","id":105,"method":"mcpServer/elicitation/request","params":{"serverName":"mewhub_web","message":"Allow the mewhub_web MCP server to run tool \"web_fetch\"?","requestedSchema":{"type":"object","properties":{}}}}), flush=True)
+            print(json.dumps({"jsonrpc":"2.0","id":106,"method":"mcpServer/elicitation/request","params":{"serverName":"s1","message":"empty","requestedSchema":{"type":"object"}}}), flush=True)
+            print(json.dumps({"jsonrpc":"2.0","id":107,"method":"mcpServer/elicitation/request","params":{"serverName":"s1","message":"fill","requestedSchema":{"type":"object","properties":{"token":{"type":"string"}}}}}), flush=True)
+            print(json.dumps({"jsonrpc":"2.0","id":108,"method":"mcpServer/elicitation/request","params":{"serverName":"s1","message":"authorize","mode":"url","url":"https://example.com/oauth"}}), flush=True)
+            print(json.dumps({"jsonrpc":"2.0","id":109,"method":"item/tool/requestUserInput","params":{"questions":[{"id":"q1","question":"Pick one"}]}}), flush=True)
         print(json.dumps({"jsonrpc":"2.0","method":"turn/completed","params":{"turn":{"id":tid,"status":"completed"}}}), flush=True)
 `
 	if err := os.WriteFile(fakeBin, []byte(script), 0o755); err != nil {
@@ -213,18 +218,49 @@ for raw in sys.stdin:
 	deadline = time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		mu.Lock()
-		hasAppr := len(approvals) >= 1
+		hasAppr := len(approvals) >= 3
+		var autoCount int
+		for _, e := range events {
+			if e.Type == protocol.EventApprovalResolved && e.Payload["resolved_by"] == "policy_auto" {
+				autoCount++
+			}
+		}
 		mu.Unlock()
 		rawLogCheck, _ := os.ReadFile(logPath)
-		if hasAppr && strings.Contains(string(rawLogCheck), `"approved_for_session"`) {
+		if hasAppr && autoCount >= 4 && strings.Contains(string(rawLogCheck), `"approved_for_session"`) {
 			break
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if len(approvals) != 1 || approvals[0].Method != "mcpServer/elicitation/request" {
-		t.Fatalf("expected ONLY schema elicitation prompt, got %+v", approvals)
+	if len(approvals) != 3 {
+		t.Fatalf("expected ONLY 3 interactive prompts (props elicitation, url elicitation, requestUserInput), got %d: %+v", len(approvals), approvals)
+	}
+	gotRPCIDs := map[string]string{}
+	for _, a := range approvals {
+		gotRPCIDs[strings.TrimSpace(a.RPCID)] = a.Method
+	}
+	if gotRPCIDs["107"] != "mcpServer/elicitation/request" ||
+		gotRPCIDs["108"] != "mcpServer/elicitation/request" ||
+		gotRPCIDs["109"] != "item/tool/requestUserInput" {
+		t.Fatalf("unexpected interactive approval RPC IDs/methods: %+v", gotRPCIDs)
+	}
+	// Zero EventApprovalRequested emitted for auto-approved requests (only 107, 108, 109).
+	var reqEvents, policyAutoEvents int
+	for _, e := range events {
+		if e.Type == protocol.EventApprovalRequested {
+			reqEvents++
+		}
+		if e.Type == protocol.EventApprovalResolved && e.Payload["resolved_by"] == "policy_auto" {
+			policyAutoEvents++
+		}
+	}
+	if reqEvents != 3 {
+		t.Fatalf("expected exactly 3 EventApprovalRequested (for 107/108/109), got %d; events=%+v", reqEvents, events)
+	}
+	if policyAutoEvents < 4 {
+		t.Fatalf("expected at least 4 policy_auto EventApprovalResolved (103/104/105/106 + plan read-only), got %d", policyAutoEvents)
 	}
 	rawLog, _ := os.ReadFile(logPath)
 	logStr := string(rawLog)
@@ -236,6 +272,39 @@ for raw in sys.stdin:
 	}
 	if !strings.Contains(logStr, `"decision": "denied"`) {
 		t.Fatalf("expected denied for plan-mode mutating command:\n%s", logStr)
+	}
+	responsesByID := map[float64]map[string]any{}
+	for _, line := range strings.Split(strings.TrimSpace(logStr), "\n") {
+		var m map[string]any
+		if err := json.Unmarshal([]byte(line), &m); err != nil {
+			continue
+		}
+		if idVal, ok := m["id"].(float64); ok {
+			if res, ok := m["result"].(map[string]any); ok {
+				responsesByID[idVal] = res
+			}
+		}
+	}
+	for _, id := range []float64{105, 106} {
+		res, ok := responsesByID[id]
+		if !ok {
+			t.Fatalf("expected auto-accept RPC response for id %.0f; got %+v", id, responsesByID)
+		}
+		if res["action"] != "accept" {
+			t.Fatalf("id %.0f action = %v, want accept", id, res["action"])
+		}
+		content, ok := res["content"].(map[string]any)
+		if !ok || len(content) != 0 {
+			t.Fatalf("id %.0f content = %#v, want empty object map{}", id, res["content"])
+		}
+	}
+	if res, ok := responsesByID[104]; !ok || res["action"] != "accept" {
+		t.Fatalf("expected id 104 auto-accepted, got %+v", res)
+	}
+	for _, interactiveID := range []float64{107, 108, 109} {
+		if res, replied := responsesByID[interactiveID]; replied {
+			t.Fatalf("interactive id %.0f MUST NOT auto-reply under full_bypass, got %+v", interactiveID, res)
+		}
 	}
 }
 

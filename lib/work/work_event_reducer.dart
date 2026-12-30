@@ -531,9 +531,12 @@ abstract final class WorkEventReducer {
 /// semantics across monotonic event streams while preserving internal lookup
 /// indices and cached derived projections.
 class WorkEventReducerAccumulator {
+  static const int _kMaxPreResolvedApprovals = 256;
+
   final List<WorkTimelineEntry> _entries = [];
   List<WorkPlanStep> _planSteps = const [];
   final Map<String, WorkApprovalRequest> _approvalsById = {};
+  final Map<String, ({WorkApprovalDecision decision, String? resolvedBy, String? note})> _preResolvedApprovals = {};
   final Map<String, int> _approvalEntryIndex = {};
   final Map<String, WorkDiffFile> _diffsByPath = {};
   final Map<String, WorkPreviewPort> _previewPortsById = {};
@@ -602,6 +605,7 @@ class WorkEventReducerAccumulator {
     _entries.clear();
     _planSteps = const [];
     _approvalsById.clear();
+    _preResolvedApprovals.clear();
     _approvalEntryIndex.clear();
     _diffsByPath.clear();
     _previewPortsById.clear();
@@ -846,8 +850,8 @@ class WorkEventReducerAccumulator {
     _entries.add(notice);
   }
 
-  void _expirePendingApprovals(WorkEvent ev, {required String note}) {
-    final turnId = ev.turnId?.trim() ?? '';
+  void _expirePendingApprovals(WorkEvent ev, {required String note, bool ignoreTurnId = false}) {
+    final turnId = ignoreTurnId ? '' : (ev.turnId?.trim() ?? '');
     for (final entry in _approvalsById.entries.toList()) {
       final req = entry.value;
       if (req.resolved) continue;
@@ -867,6 +871,47 @@ class WorkEventReducerAccumulator {
         );
       }
     }
+  }
+
+  /// Marks a locally cached approval as resolved without advancing [lastSeq],
+  /// used to self-heal stale cards rejected by the daemon as no longer pending.
+  bool evictStaleApproval(
+    String approvalId, {
+    WorkApprovalDecision decision = WorkApprovalDecision.deny,
+    String? resolvedBy = 'stale_reconcile',
+    String? note = 'Approval already handled or expired',
+    bool sessionIdle = false,
+  }) {
+    final id = approvalId.trim();
+    if (id.isEmpty) return false;
+    final existing = _approvalsById[id];
+    if (existing == null || existing.resolved) {
+      return false;
+    }
+    final updated = existing.copyWith(
+      resolved: true,
+      decision: decision,
+      resolvedByDevice: resolvedBy,
+      resolvedNote: note,
+    );
+    _approvalsById[id] = updated;
+    _approvalsDirty = true;
+    final idx = _approvalEntryIndex[id];
+    if (idx != null) {
+      final prev = _entries[idx];
+      _entries[idx] = ApprovalEntry(
+        id: 'approval:$id',
+        turnId: updated.turnId,
+        seq: prev.seq,
+        tsMs: prev.tsMs,
+        request: updated,
+      );
+    }
+    if ((_sessionState == WorkSessionState.waitingApproval || _sessionState == WorkSessionState.waitingInput) &&
+        _approvalsById.values.every((a) => a.resolved)) {
+      _sessionState = sessionIdle ? WorkSessionState.idle : WorkSessionState.running;
+    }
+    return true;
   }
 
   void _applyToolCallUpdate(String callId, WorkToolCall Function(WorkToolCall existing) transform) {
@@ -1041,6 +1086,13 @@ class WorkEventReducerAccumulator {
       case 'session.state_changed':
       case 'session.state':
         _sessionState = WorkSessionState.fromWire(p['state'] ?? p['status'], _sessionState);
+        if (_sessionState == WorkSessionState.idle || _sessionState == WorkSessionState.error) {
+          _expirePendingApprovals(
+            ev,
+            note: _sessionState == WorkSessionState.error ? 'Session entered error state' : 'Session returned to idle',
+            ignoreTurnId: true,
+          );
+        }
 
       case 'turn.started':
         _sessionState = WorkSessionState.running;
@@ -1106,6 +1158,7 @@ class WorkEventReducerAccumulator {
         if (errMsg.isEmpty) errMsg = WorkEventReducer._extractErrorMessage(p['message']);
         final isFailed = status == 'failed' || status == 'error' || errMsg.isNotEmpty;
         _clearRetrying(ev.turnId);
+        _expirePendingApprovals(ev, note: isFailed ? 'Turn failed' : 'Turn completed');
         if (isFailed) {
           _sessionState = WorkSessionState.error;
           if (errMsg.isNotEmpty) {
@@ -1447,7 +1500,16 @@ class WorkEventReducerAccumulator {
         });
 
       case 'approval.requested':
-        final req = WorkApprovalRequest.fromJson(p, sessionId: ev.sessionId, seq: ev.seq);
+        var req = WorkApprovalRequest.fromJson(p, sessionId: ev.sessionId, seq: ev.seq);
+        final pre = req.approvalId.isEmpty ? null : _preResolvedApprovals.remove(req.approvalId);
+        if (pre != null) {
+          req = req.copyWith(
+            resolved: true,
+            decision: pre.decision,
+            resolvedByDevice: pre.resolvedBy,
+            resolvedNote: pre.note,
+          );
+        }
         _approvalsById[req.approvalId] = req;
         _approvalsDirty = true;
         final existingIdx = _approvalEntryIndex[req.approvalId];
@@ -1492,6 +1554,12 @@ class WorkEventReducerAccumulator {
               tsMs: ev.tsMs,
               request: updated,
             );
+          }
+        } else if (approvalId.isNotEmpty) {
+          _preResolvedApprovals.remove(approvalId);
+          _preResolvedApprovals[approvalId] = (decision: decision, resolvedBy: resolvedBy, note: note);
+          if (_preResolvedApprovals.length > _kMaxPreResolvedApprovals) {
+            _preResolvedApprovals.remove(_preResolvedApprovals.keys.first);
           }
         }
         if ((_sessionState == WorkSessionState.waitingApproval || _sessionState == WorkSessionState.waitingInput) &&

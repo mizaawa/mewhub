@@ -95,11 +95,22 @@ class BlastRadiusPills extends StatelessWidget {
 /// - L3: restrained crimson-accented alert banner that opens [showL3ApprovalSheet]
 ///   with a mandatory [SlideToApproveControl] (plain click can never approve L3).
 class ApprovalDock extends StatefulWidget {
-  const ApprovalDock({super.key, required this.approvals, required this.onRespond, this.errorLookup});
+  const ApprovalDock({
+    super.key,
+    required this.approvals,
+    required this.onRespond,
+    this.errorLookup,
+    this.infoNoticeLookup,
+    this.minimized,
+    this.onMinimizedChanged,
+  });
 
   final List<WorkApprovalRequest> approvals;
   final WorkApprovalResponder onRespond;
   final String? Function()? errorLookup;
+  final String? Function()? infoNoticeLookup;
+  final bool? minimized;
+  final ValueChanged<bool>? onMinimizedChanged;
 
   @override
   State<ApprovalDock> createState() => _ApprovalDockState();
@@ -108,11 +119,21 @@ class ApprovalDock extends StatefulWidget {
 class _ApprovalDockState extends State<ApprovalDock> {
   bool _submitting = false;
   bool _showSteerInput = false;
+  bool _internalMinimized = false;
   final _steerCtrl = TextEditingController();
   int _selectedIndex = 0;
   String? _activeApprovalId;
   final Map<String, Set<String>> _selectedOptions = <String, Set<String>>{};
   final Map<String, TextEditingController> _customAnswerCtrls = <String, TextEditingController>{};
+
+  bool get _isMinimized => widget.minimized ?? _internalMinimized;
+
+  void _setMinimized(bool next) {
+    widget.onMinimizedChanged?.call(next);
+    if (widget.minimized == null && _internalMinimized != next) {
+      setState(() => _internalMinimized = next);
+    }
+  }
 
   WorkApprovalRequest get _currentRequest {
     final idx = _selectedIndex.clamp(0, widget.approvals.length - 1);
@@ -133,6 +154,7 @@ class _ApprovalDockState extends State<ApprovalDock> {
     if (widget.approvals.isEmpty) {
       _activeApprovalId = null;
       _selectedIndex = 0;
+      _internalMinimized = false;
       _resetTransientState(disposeControllers: true);
       return;
     }
@@ -232,6 +254,19 @@ class _ApprovalDockState extends State<ApprovalDock> {
     setState(() => _submitting = true);
     try {
       await widget.onRespond(req.approvalId, decision, feedback: feedback, answers: answers);
+      final info = widget.infoNoticeLookup?.call();
+      if (info != null && info.isNotEmpty) {
+        if (mounted) {
+          toast(context, info);
+          setState(() {
+            _resetTransientState(disposeControllers: req.isUserInput);
+            if (req.isUserInput) {
+              _activeApprovalId = null;
+            }
+          });
+        }
+        return;
+      }
       final err = widget.errorLookup?.call();
       if (err != null && err.isNotEmpty) {
         if (mounted) {
@@ -258,7 +293,38 @@ class _ApprovalDockState extends State<ApprovalDock> {
 
   Future<void> _openL3Modal(WorkApprovalRequest req) async {
     FocusManager.instance.primaryFocus?.unfocus();
-    await showL3ApprovalSheet(context, request: req, onRespond: widget.onRespond, errorLookup: widget.errorLookup);
+    await showL3ApprovalSheet(
+      context,
+      request: req,
+      onRespond: widget.onRespond,
+      errorLookup: widget.errorLookup,
+      infoNoticeLookup: widget.infoNoticeLookup,
+    );
+  }
+
+  Widget _buildMinimizeButton(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final mew = MewThemeColors.of(context);
+    return Tooltip(
+      message: t('缩小到旁边', 'Minimize to side'),
+      child: Material(
+        color: mew.codeSurface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(9),
+          side: BorderSide(color: mew.cardBorder, width: 0.85),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: const ValueKey('approval-minimize-btn'),
+          onTap: () => _setMinimized(true),
+          child: SizedBox(
+            width: 28,
+            height: 28,
+            child: Icon(Icons.close_fullscreen_rounded, size: 15, color: scheme.onSurfaceVariant),
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _buildPager(BuildContext context, Color accent) {
@@ -299,6 +365,7 @@ class _ApprovalDockState extends State<ApprovalDock> {
     final canSubmit = _canSubmitAnswers(req);
 
     return Padding(
+      key: const ValueKey('approval-dock-state-expanded-input'),
       padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
       child: _ApprovalCardShell(
         key: const ValueKey('approval-user-input-card'),
@@ -310,9 +377,18 @@ class _ApprovalDockState extends State<ApprovalDock> {
           children: [
             Row(
               children: [
-                MewPillBadge(label: t('等待回答', 'Input needed'), icon: Icons.quiz_outlined, color: accent, compact: true),
+                Flexible(
+                  child: MewPillBadge(
+                    label: t('等待回答', 'Input needed'),
+                    icon: Icons.quiz_outlined,
+                    color: accent,
+                    compact: true,
+                  ),
+                ),
                 const Spacer(),
                 _buildPager(context, accent),
+                const SizedBox(width: 6),
+                _buildMinimizeButton(context),
               ],
             ),
             const SizedBox(height: 7),
@@ -549,13 +625,129 @@ class _ApprovalDockState extends State<ApprovalDock> {
     );
   }
 
+  Widget _buildMinimizedPill(BuildContext context, WorkApprovalRequest req) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final mew = MewThemeColors.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    final isL3 = req.requiresSlideToApprove;
+    final accent = isL3 ? scheme.error : scheme.primary;
+    final parsed = _parseApproval(req);
+    final statusIcon = isL3
+        ? Icons.gpp_maybe_rounded
+        : (req.isUserInput ? Icons.quiz_outlined : Icons.shield_outlined);
+    final statusLabel = isL3
+        ? t('高危待审', 'Critical')
+        : (req.isUserInput ? t('待回答', 'Input') : t('待审批', 'Approval'));
+    final badgeLabel = widget.approvals.length > 1 ? '${widget.approvals.length}' : req.riskLevel.wire;
+    final contextChip = parsed.serverChip ?? (req.isUserInput ? req.title.trim() : parsed.headline.trim());
+
+    return Padding(
+      key: const ValueKey('approval-dock-state-minimized'),
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+      child: Align(
+        alignment: Alignment.centerRight,
+        child: Semantics(
+          button: true,
+          label: t('展开待审批', 'Expand approval'),
+          child: Tooltip(
+            message: t('展开', 'Expand'),
+            child: Container(
+              height: 38,
+              decoration: BoxDecoration(
+                color: Color.alphaBlend(
+                  accent.withValues(alpha: dark ? 0.08 : 0.045),
+                  mew.elevatedSurface,
+                ),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(
+                  color: accent.withValues(alpha: dark ? 0.45 : 0.30),
+                  width: 0.95,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Color(dark ? 0x33000000 : 0x14000000),
+                    blurRadius: dark ? 16 : 14,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  key: const ValueKey('approval-minimized-pill'),
+                  borderRadius: BorderRadius.circular(999),
+                  onTap: () => _setMinimized(false),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(statusIcon, size: 15, color: accent),
+                        const SizedBox(width: 6),
+                        Text(
+                          statusLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: isL3 ? scheme.error : scheme.onSurface,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        MewPillBadge(
+                          label: badgeLabel,
+                          color: accent,
+                          compact: true,
+                        ),
+                        if (contextChip.isNotEmpty) ...[
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 112),
+                              child: Text(
+                                contextChip,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: scheme.onSurfaceVariant,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                        const SizedBox(width: 7),
+                        Icon(Icons.open_in_full_rounded, size: 14, color: accent),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (widget.approvals.isEmpty) return const SizedBox.shrink();
     final req = _currentRequest;
-    if (req.isUserInput) {
-      return _buildUserInputCard(context, req);
-    }
+    final child = _isMinimized
+        ? _buildMinimizedPill(context, req)
+        : (req.isUserInput ? _buildUserInputCard(context, req) : _buildApprovalCard(context, req));
+    return AnimatedSwitcher(
+      duration: MewMotion.reduceMotion(context) ? Duration.zero : const Duration(milliseconds: 180),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeOutCubic,
+      child: child,
+    );
+  }
+
+  Widget _buildApprovalCard(BuildContext context, WorkApprovalRequest req) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final mew = MewThemeColors.of(context);
@@ -573,6 +765,7 @@ class _ApprovalDockState extends State<ApprovalDock> {
     final btnShape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(12));
 
     return Padding(
+      key: ValueKey('approval-dock-state-expanded-${isL3 ? 'l3' : 'perm'}'),
       padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
       child: _ApprovalCardShell(
         key: ValueKey(isL3 ? 'approval-l3-banner' : 'approval-dock-card'),
@@ -589,7 +782,7 @@ class _ApprovalDockState extends State<ApprovalDock> {
               children: [
                 _RiskBadge(level: req.riskLevel, pulsing: isL3),
                 if (parsed.serverChip != null) ...[
-                  const SizedBox(width: 7),
+                  const SizedBox(width: 6),
                   Expanded(
                     child: Align(
                       alignment: Alignment.centerLeft,
@@ -598,7 +791,9 @@ class _ApprovalDockState extends State<ApprovalDock> {
                   ),
                 ] else
                   const Spacer(),
-                if (widget.approvals.length > 1) ...[const SizedBox(width: 8), _buildPager(context, accent)],
+                if (widget.approvals.length > 1) ...[const SizedBox(width: 6), _buildPager(context, accent)],
+                const SizedBox(width: 6),
+                _buildMinimizeButton(context),
               ],
             ),
             const SizedBox(height: 7),
@@ -878,6 +1073,7 @@ Future<void> showL3ApprovalSheet(
   required WorkApprovalRequest request,
   required WorkApprovalResponder onRespond,
   String? Function()? errorLookup,
+  String? Function()? infoNoticeLookup,
 }) => showModalBottomSheet<void>(
   context: context,
   isScrollControlled: true,
@@ -886,8 +1082,15 @@ Future<void> showL3ApprovalSheet(
   builder: (sheetCtx) => L3ApprovalModalSheet(
     request: request,
     errorLookup: errorLookup,
+    infoNoticeLookup: infoNoticeLookup,
     onRespond: (id, decision, {rulePattern, feedback, answers}) async {
       await onRespond(id, decision, rulePattern: rulePattern, feedback: feedback, answers: answers);
+      final info = infoNoticeLookup?.call();
+      if (info != null && info.isNotEmpty) {
+        if (sheetCtx.mounted) Navigator.of(sheetCtx).pop();
+        if (context.mounted) toast(context, info);
+        return;
+      }
       final err = errorLookup?.call();
       if (err != null && err.isNotEmpty) {
         if (sheetCtx.mounted) {
@@ -903,11 +1106,18 @@ Future<void> showL3ApprovalSheet(
 /// Modal sheet body for L3 critical operations. Enforces slide-to-approve with zero
 /// tap-to-approve shortcut, plus deny-with-steering feedback.
 class L3ApprovalModalSheet extends StatefulWidget {
-  const L3ApprovalModalSheet({super.key, required this.request, required this.onRespond, this.errorLookup});
+  const L3ApprovalModalSheet({
+    super.key,
+    required this.request,
+    required this.onRespond,
+    this.errorLookup,
+    this.infoNoticeLookup,
+  });
 
   final WorkApprovalRequest request;
   final WorkApprovalResponder onRespond;
   final String? Function()? errorLookup;
+  final String? Function()? infoNoticeLookup;
 
   @override
   State<L3ApprovalModalSheet> createState() => _L3ApprovalModalSheetState();

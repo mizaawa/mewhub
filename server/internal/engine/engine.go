@@ -224,6 +224,12 @@ type ApprovalPolicyWorker interface {
 	SetApprovalPolicy(policy string)
 }
 
+// ApprovalCancellerWorker is optionally implemented by workers that can cancel pending approvals
+// (e.g. on interrupt, turn end, or worker restart).
+type ApprovalCancellerWorker interface {
+	CancelPendingApprovals(turnID, reason string)
+}
+
 // AgentEngineAdapter creates workers for a specific agent runtime (Codex App-Server, Codex Exec, Shell, Mock).
 type AgentEngineAdapter interface {
 	ID() string

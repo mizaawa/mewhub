@@ -60,6 +60,7 @@ const NoProjectWorkspaceID = "_none"
 
 type workerLaunchSig struct {
 	providerID      string
+	modelID         string
 	approvalPolicy  string
 	sandboxClass    string
 	sandboxNetwork  bool
@@ -99,23 +100,29 @@ type Server struct {
 
 	draining atomic.Bool
 
-	workMu              sync.Mutex
-	workers             map[string]engine.Worker
-	workerSigs          map[string]workerLaunchSig // sessionID -> launch signature used when worker started
-	activeTurns         map[string]string          // sessionID -> active turnID
-	pendingSteerHandoff map[string]string          // sessionID -> turnID being interrupted for steer handoff
-	emittedTurnStarted  map[string]string          // sessionID -> turnID already emitted by startTurnReserved
-	lastTurnCheckpoint  map[string]string          // sessionID -> most recent shadow checkpoint ID created for turn
-	approvalMap         map[string]string          // approvalID -> sessionID
-	bridgeTurnUsage     map[string]bool            // sessionID -> bridge recorded usage in current turn
-	lastTurnPrompt      map[string]string          // sessionID -> latest user prompt text
-	titleInFlight       map[string]bool            // sessionID -> background title request active
-	backfillInFlight    bool
-	titleCtx            context.Context
-	titleCancel         context.CancelFunc
-	titleWg             sync.WaitGroup
-	shuttingDown        bool
-	dispatchWg          sync.WaitGroup
+	apprPolicyMu sync.Mutex
+
+	workMu                 sync.Mutex
+	workers                map[string]engine.Worker
+	workerSigs             map[string]workerLaunchSig // sessionID -> launch signature used when worker started
+	activeTurns            map[string]string          // sessionID -> active turnID
+	pendingSteerHandoff    map[string]string          // sessionID -> turnID being interrupted for steer handoff
+	emittedTurnStarted     map[string]string          // sessionID -> turnID already emitted by startTurnReserved
+	lastTurnCheckpoint     map[string]string          // sessionID -> most recent shadow checkpoint ID created for turn
+	approvalMap            map[string]string          // approvalID -> sessionID
+	interactiveApprovals   map[string]bool            // approvalID -> true for user_input / question / url elicitation
+	autoResolveSeen        map[string]bool            // approvalID -> worker emitted EventApprovalResolved during ResolveApproval
+	resolvedApprovalEvents map[string]bool            // bounded dedup set of approvalIDs that already emitted EventApprovalResolved
+	resolvedApprovalOrder  []string                   // FIFO eviction order for resolvedApprovalEvents
+	bridgeTurnUsage        map[string]bool            // sessionID -> bridge recorded usage in current turn
+	lastTurnPrompt         map[string]string          // sessionID -> latest user prompt text
+	titleInFlight          map[string]bool            // sessionID -> background title request active
+	backfillInFlight       bool
+	titleCtx               context.Context
+	titleCancel            context.CancelFunc
+	titleWg                sync.WaitGroup
+	shuttingDown           bool
+	dispatchWg             sync.WaitGroup
 
 	agentsMu     sync.Mutex
 	agents       map[string]map[string]*protocol.AgentRecord // sessionID -> agentID -> record
@@ -174,7 +181,7 @@ func NewServer(opts Options) *Server {
 		opts.Engines.Register(&engine.MockAdapter{})
 	}
 	if opts.PackVersion == "" {
-		opts.PackVersion = "2.9.1"
+		opts.PackVersion = "2.9.2"
 	}
 
 	collector := metrics.NewCollector(metrics.Options{
@@ -185,44 +192,46 @@ func NewServer(opts Options) *Server {
 	titleCtx, titleCancel := context.WithCancel(context.Background())
 
 	s := &Server{
-		cfg:                 opts.Config,
-		cfgPath:             opts.ConfigPath,
-		paths:               opts.Paths,
-		auth:                opts.Auth,
-		store:               opts.Store,
-		hub:                 opts.Hub,
-		vault:               opts.Vault,
-		tokens:              opts.Tokens,
-		bridge:              opts.Bridge,
-		proxyAddr:           opts.ProxyAddr,
-		updater:             opts.Updater,
-		engines:             opts.Engines,
-		notifier:            opts.Notifier,
-		previews:            opts.Previews,
-		metrics:             collector,
-		sandboxProbe:        opts.SandboxProbe,
-		loopBreaker:         sandbox.NewLoopBreaker(4, 60*time.Second),
-		packVersion:         opts.PackVersion,
-		codexVersion:        effectiveCodexVersion,
-		agentKind:           agentKind,
-		defaultEngineID:     defaultEngineID,
-		claudeVersion:       claudeVersion,
-		openCodeVersion:     openCodeVersion,
-		workers:             make(map[string]engine.Worker),
-		workerSigs:          make(map[string]workerLaunchSig),
-		activeTurns:         make(map[string]string),
-		pendingSteerHandoff: make(map[string]string),
-		emittedTurnStarted:  make(map[string]string),
-		lastTurnCheckpoint:  make(map[string]string),
-		approvalMap:         make(map[string]string),
-		bridgeTurnUsage:     make(map[string]bool),
-		lastTurnPrompt:      make(map[string]string),
-		titleInFlight:       make(map[string]bool),
-		titleCtx:            titleCtx,
-		titleCancel:         titleCancel,
-		agents:              make(map[string]map[string]*protocol.AgentRecord),
-		agentCancels:        make(map[string]context.CancelFunc),
-		mux:                 http.NewServeMux(),
+		cfg:                    opts.Config,
+		cfgPath:                opts.ConfigPath,
+		paths:                  opts.Paths,
+		auth:                   opts.Auth,
+		store:                  opts.Store,
+		hub:                    opts.Hub,
+		vault:                  opts.Vault,
+		tokens:                 opts.Tokens,
+		bridge:                 opts.Bridge,
+		proxyAddr:              opts.ProxyAddr,
+		updater:                opts.Updater,
+		engines:                opts.Engines,
+		notifier:               opts.Notifier,
+		previews:               opts.Previews,
+		metrics:                collector,
+		sandboxProbe:           opts.SandboxProbe,
+		loopBreaker:            sandbox.NewLoopBreaker(4, 60*time.Second),
+		packVersion:            opts.PackVersion,
+		codexVersion:           effectiveCodexVersion,
+		agentKind:              agentKind,
+		defaultEngineID:        defaultEngineID,
+		claudeVersion:          claudeVersion,
+		openCodeVersion:        openCodeVersion,
+		workers:                make(map[string]engine.Worker),
+		workerSigs:             make(map[string]workerLaunchSig),
+		activeTurns:            make(map[string]string),
+		pendingSteerHandoff:    make(map[string]string),
+		emittedTurnStarted:     make(map[string]string),
+		lastTurnCheckpoint:     make(map[string]string),
+		approvalMap:            make(map[string]string),
+		interactiveApprovals:   make(map[string]bool),
+		resolvedApprovalEvents: make(map[string]bool),
+		bridgeTurnUsage:        make(map[string]bool),
+		lastTurnPrompt:         make(map[string]string),
+		titleInFlight:          make(map[string]bool),
+		titleCtx:               titleCtx,
+		titleCancel:            titleCancel,
+		agents:                 make(map[string]map[string]*protocol.AgentRecord),
+		agentCancels:           make(map[string]context.CancelFunc),
+		mux:                    http.NewServeMux(),
 	}
 
 	s.killSwitch = sandbox.NewKillSwitch(sandbox.KillCallbacks{
@@ -1544,11 +1553,20 @@ func (s *Server) updateSessionFields(sessionID string, opts protocol.SessionUpda
 			}
 		}
 	}
-	updated, err := s.store.UpdateSessionFields(sessionID, opts)
-	if err != nil {
-		return nil, err
-	}
+	hasModelUpdate := opts.ModelRef != nil && strings.TrimSpace(*opts.ModelRef) != ""
+	hasEffortUpdate := opts.ReasoningEffort != nil
+	hasTierUpdate := opts.ExecutionTier != nil
+
+	var updated *protocol.Session
+	var err error
+	var pendingSnapshot []protocol.PendingApproval
 	if hasPolicyUpdate {
+		s.apprPolicyMu.Lock()
+		updated, err = s.store.UpdateSessionFields(sessionID, opts)
+		if err != nil {
+			s.apprPolicyMu.Unlock()
+			return nil, err
+		}
 		// 1. Propagate live to active engine worker.
 		s.workMu.Lock()
 		w := s.workers[sessionID]
@@ -1556,14 +1574,55 @@ func (s *Server) updateSessionFields(sessionID string, opts protocol.SessionUpda
 		if apw, ok := w.(engine.ApprovalPolicyWorker); ok {
 			apw.SetApprovalPolicy(updatedPolicy)
 		}
+		if pending, pErr := s.store.ListPendingApprovals(sessionID); pErr == nil {
+			pendingSnapshot = pending
+		}
+		s.apprPolicyMu.Unlock()
+	} else {
+		updated, err = s.store.UpdateSessionFields(sessionID, opts)
+		if err != nil {
+			return nil, err
+		}
+	}
 
-		// 2. Sync queued items whose explicit approval_policy differs from the new session policy.
+	// 2. Sync queued items whose explicit selection differs from the new live session settings.
+	if hasPolicyUpdate || hasModelUpdate || hasEffortUpdate || hasTierUpdate {
 		if items, qErr := s.store.ListQueuedMessages(sessionID); qErr == nil {
 			changed := false
 			for _, qm := range items {
-				if strings.TrimSpace(qm.ApprovalPolicy) != "" && engine.NormalizeApprovalPolicy(qm.ApprovalPolicy) != updatedPolicy {
+				var patch protocol.QueuePatch
+				needsPatch := false
+				if hasPolicyUpdate && strings.TrimSpace(qm.ApprovalPolicy) != "" && engine.NormalizeApprovalPolicy(qm.ApprovalPolicy) != updatedPolicy {
 					p := updatedPolicy
-					if _, uErr := s.store.UpdateQueuedMessage(sessionID, qm.QueueID, protocol.QueuePatch{ApprovalPolicy: &p}); uErr == nil {
+					patch.ApprovalPolicy = &p
+					needsPatch = true
+				}
+				if hasModelUpdate && strings.TrimSpace(qm.ModelRef) != "" {
+					targetModel := s.normalizeQueueModelRef(*opts.ModelRef)
+					if s.normalizeQueueModelRef(qm.ModelRef) != targetModel {
+						m := targetModel
+						patch.ModelRef = &m
+						needsPatch = true
+					}
+				}
+				if hasEffortUpdate && strings.TrimSpace(qm.ReasoningEffort) != "" {
+					targetEffort := *opts.ReasoningEffort
+					if normalizeSessionEffort(qm.ReasoningEffort) != targetEffort {
+						e := targetEffort
+						patch.ReasoningEffort = &e
+						needsPatch = true
+					}
+				}
+				if hasTierUpdate && strings.TrimSpace(qm.ExecutionTier) != "" {
+					targetTier := *opts.ExecutionTier
+					if engine.NormalizeExecutionTier(qm.ExecutionTier) != targetTier {
+						t := targetTier
+						patch.ExecutionTier = &t
+						needsPatch = true
+					}
+				}
+				if needsPatch {
+					if _, uErr := s.store.UpdateQueuedMessage(sessionID, qm.QueueID, patch); uErr == nil {
 						changed = true
 					}
 				}
@@ -1574,27 +1633,48 @@ func (s *Server) updateSessionFields(sessionID string, opts protocol.SessionUpda
 				}
 			}
 		}
+	}
 
+	if hasPolicyUpdate {
 		// 3. Auto-resolve currently pending approvals matching the new policy.
-		if pending, pErr := s.store.ListPendingApprovals(sessionID); pErr == nil {
-			for _, pa := range pending {
-				if pa.Status != "pending" || pa.Kind == "user_input" {
-					continue
+		for _, pa := range pendingSnapshot {
+			s.workMu.Lock()
+			isInteractive := s.interactiveApprovals[pa.ApprovalID]
+			s.workMu.Unlock()
+			if pa.Status != "pending" || pa.Kind == "user_input" || len(pa.Questions) > 0 || isInteractive {
+				continue
+			}
+			riskLvl := sandbox.RiskLevel(pa.RiskLevel)
+			if sandbox.ShouldAutoApprove(updatedPolicy, riskLvl) {
+				autoDec := "allow_once"
+				if sandbox.IsFullBypassPolicy(updatedPolicy) {
+					autoDec = "allow_session"
 				}
-				riskLvl := sandbox.RiskLevel(pa.RiskLevel)
-				if sandbox.ShouldAutoApprove(updatedPolicy, riskLvl) {
-					autoDec := "allow_once"
-					if sandbox.IsFullBypassPolicy(updatedPolicy) {
-						autoDec = "allow_session"
-					}
-					_ = s.respondApproval(context.Background(), pa.ApprovalID, sessionID, autoDec, "", "policy_auto")
-				} else if updatedPolicy == "plan" && riskLvl != sandbox.RiskL0 {
-					_ = s.respondApproval(context.Background(), pa.ApprovalID, sessionID, "deny", "Plan mode enabled", "policy_plan")
-				}
+				_ = s.respondApproval(context.Background(), pa.ApprovalID, sessionID, autoDec, "", "policy_auto")
+			} else if updatedPolicy == "plan" && riskLvl != sandbox.RiskL0 {
+				_ = s.respondApproval(context.Background(), pa.ApprovalID, sessionID, "deny", "Plan mode enabled", "policy_plan")
 			}
 		}
 		if refreshed, rErr := s.store.GetSession(sessionID); rErr == nil && refreshed != nil {
 			updated = refreshed
+		}
+		// Ensure waiting_approval exits cleanly even if a stored approval row was already stale.
+		if updated != nil && updated.State == protocol.SessionStateWaitingApproval {
+			hasPendingApproval := false
+			if remaining, pErr := s.store.ListPendingApprovals(sessionID); pErr == nil {
+				for _, pa := range remaining {
+					if pa.Status == "pending" && pa.Kind != "user_input" {
+						hasPendingApproval = true
+						break
+					}
+				}
+			}
+			if !hasPendingApproval {
+				s.recomputeSessionApprovalState(sessionID)
+				if refreshed, rErr := s.store.GetSession(sessionID); rErr == nil && refreshed != nil {
+					updated = refreshed
+				}
+			}
 		}
 	}
 	if opts.Archived != nil && *opts.Archived {
@@ -1618,6 +1698,10 @@ func (s *Server) publishSessionUpdated(sessionID string) {
 }
 
 func (s *Server) ensureWorker(ctx context.Context, sess *protocol.Session, modelRefOverride, reasoningEffortOverride, executionTierOverride, approvalPolicyOverride string) (engine.Worker, error) {
+	return s.ensureWorkerForTurn(ctx, sess, "", modelRefOverride, reasoningEffortOverride, executionTierOverride, approvalPolicyOverride)
+}
+
+func (s *Server) ensureWorkerForTurn(ctx context.Context, sess *protocol.Session, startingTurnID, modelRefOverride, reasoningEffortOverride, executionTierOverride, approvalPolicyOverride string) (engine.Worker, error) {
 	effectiveRef := strings.TrimSpace(modelRefOverride)
 	if effectiveRef == "" {
 		effectiveRef = sess.ModelRef
@@ -1645,6 +1729,7 @@ func (s *Server) ensureWorker(ctx context.Context, sess *protocol.Session, model
 
 	wantSig := workerLaunchSig{
 		providerID:      providerID,
+		modelID:         modelID,
 		approvalPolicy:  effectivePolicy,
 		sandboxClass:    sandboxClass,
 		sandboxNetwork:  sandboxNet,
@@ -1656,7 +1741,9 @@ func (s *Server) ensureWorker(ctx context.Context, sess *protocol.Session, model
 	existing, hasExisting := s.workers[sess.SessionID]
 	prevSig := s.workerSigs[sess.SessionID]
 	sameProvider := providerID == "" || prevSig.providerID == "" || prevSig.providerID == providerID
-	sameConfig := prevSig.approvalPolicy == wantSig.approvalPolicy &&
+	sameModel := wantSig.modelID == "" || prevSig.modelID == wantSig.modelID
+	sameConfig := sameModel &&
+		prevSig.approvalPolicy == wantSig.approvalPolicy &&
 		prevSig.sandboxClass == wantSig.sandboxClass &&
 		prevSig.sandboxNetwork == wantSig.sandboxNetwork &&
 		prevSig.executionTier == wantSig.executionTier &&
@@ -1685,7 +1772,14 @@ func (s *Server) ensureWorker(ctx context.Context, sess *protocol.Session, model
 			}
 		}
 	}
+	curActive := s.activeTurns[sess.SessionID]
+	hasActiveTurn := curActive != "" && (startingTurnID == "" || curActive != startingTurnID)
 	if hasExisting && sameProvider && sameConfig && tokenValid {
+		s.workMu.Unlock()
+		return existing, nil
+	}
+	// Never tear down or close a worker that is actively executing another turn.
+	if hasExisting && hasActiveTurn {
 		s.workMu.Unlock()
 		return existing, nil
 	}
@@ -1696,6 +1790,7 @@ func (s *Server) ensureWorker(ctx context.Context, sess *protocol.Session, model
 	s.workMu.Unlock()
 
 	if hasExisting && existing != nil {
+		s.expireSessionPendingApprovalsWithWorker(sess.SessionID, existing, "", "worker_restarted")
 		_ = existing.Close()
 	}
 
@@ -1804,6 +1899,7 @@ func (s *Server) ensureWorker(ctx context.Context, sess *protocol.Session, model
 			_ = s.store.ResolveApproval(approvalID, "resolved", decision, resolvedBy)
 			s.workMu.Lock()
 			delete(s.approvalMap, approvalID)
+			delete(s.interactiveApprovals, approvalID)
 			s.workMu.Unlock()
 		},
 		OnTitleUpdated: func(title string) {
@@ -2282,7 +2378,7 @@ func (s *Server) startTurnReserved(ctx context.Context, turnID, sessionID, promp
 		}
 	}
 
-	worker, err := s.ensureWorker(ctx, sess, resolvedRef, effectiveEffort, effectiveTier, effectivePolicy)
+	worker, err := s.ensureWorkerForTurn(ctx, sess, turnID, resolvedRef, effectiveEffort, effectiveTier, effectivePolicy)
 	if err != nil {
 		return nil, err
 	}
@@ -2543,6 +2639,7 @@ func (s *Server) interruptSession(ctx context.Context, sessionID string) error {
 	delete(s.activeTurns, sessionID)
 	delete(s.pendingSteerHandoff, sessionID)
 	s.workMu.Unlock()
+	s.expireSessionPendingApprovalsWithWorker(sessionID, w, "", "turn_interrupted")
 	if !ok {
 		return nil
 	}
@@ -2576,6 +2673,7 @@ func (s *Server) hardKillSession(_ context.Context, sessionID string) error {
 	}
 	s.agentsMu.Unlock()
 
+	s.expireSessionPendingApprovalsWithWorker(sessionID, w, "", "kill_switch")
 	if ok && w != nil {
 		if pid := w.PID(); pid > 0 {
 			_ = sandbox.KillProcessGroup(pid, 1500*time.Millisecond)
@@ -2929,33 +3027,102 @@ func (s *Server) respondApprovalWithAnswers(ctx context.Context, approvalID, ses
 	return s.respondApprovalFull(ctx, approvalID, sessionID, decision, steerText, deviceID, answers, "")
 }
 
-func (s *Server) respondApprovalFull(ctx context.Context, approvalID, sessionID, decision, steerText, deviceID string, answers map[string][]string, rulePattern string) error {
+type interactiveApprovalByWorker interface {
+	ResolveApprovalWithAnswersBy(ctx context.Context, approvalID, decision, steerText string, answers map[string][]string, resolvedBy string) error
+}
+
+const maxResolvedApprovalEvents = 1024
+
+func isURLElicitationRequest(method string, params map[string]any) bool {
+	if method != "mcpServer/elicitation/request" || params == nil {
+		return false
+	}
+	return strings.EqualFold(strings.TrimSpace(strFromAny(params["mode"])), "url")
+}
+
+func (s *Server) markApprovalResolvedEventLocked(approvalID string) bool {
+	if approvalID == "" {
+		return true
+	}
+	if s.resolvedApprovalEvents == nil {
+		s.resolvedApprovalEvents = make(map[string]bool)
+	}
+	if s.resolvedApprovalEvents[approvalID] {
+		return false
+	}
+	for len(s.resolvedApprovalOrder) >= maxResolvedApprovalEvents {
+		oldest := s.resolvedApprovalOrder[0]
+		s.resolvedApprovalOrder = s.resolvedApprovalOrder[1:]
+		delete(s.resolvedApprovalEvents, oldest)
+	}
+	s.resolvedApprovalEvents[approvalID] = true
+	s.resolvedApprovalOrder = append(s.resolvedApprovalOrder, approvalID)
+	return true
+}
+
+func isStaleApprovalError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "not pending") ||
+		strings.Contains(msg, "already resolved") ||
+		strings.Contains(msg, "closed") ||
+		strings.Contains(msg, "stdin unavailable")
+}
+
+func (s *Server) expireSessionPendingApprovals(sessionID, turnID, reason string) {
 	s.workMu.Lock()
-	if sessionID == "" {
-		sessionID = s.approvalMap[approvalID]
-	}
-	w, ok := s.workers[sessionID]
+	w := s.workers[sessionID]
 	s.workMu.Unlock()
-	if !ok {
-		return fmt.Errorf("no active worker owning approval %s", approvalID)
+	s.expireSessionPendingApprovalsWithWorker(sessionID, w, turnID, reason)
+}
+
+func (s *Server) expireSessionPendingApprovalsWithWorker(sessionID string, w engine.Worker, turnID, reason string) {
+	if sessionID == "" {
+		return
 	}
-	var err error
-	if iw, ok := w.(engine.InteractiveApprovalWorker); ok {
-		err = iw.ResolveApprovalWithAnswers(ctx, approvalID, decision, steerText, answers)
-	} else {
-		err = w.ResolveApproval(ctx, approvalID, decision, steerText)
+	if strings.TrimSpace(reason) == "" {
+		reason = "cancelled"
 	}
+	if cw, ok := w.(engine.ApprovalCancellerWorker); ok {
+		cw.CancelPendingApprovals(turnID, reason)
+	}
+	pending, err := s.store.ListPendingApprovals(sessionID)
 	if err != nil {
-		return err
+		return
 	}
-	if rp := strings.TrimSpace(rulePattern); rp != "" && sessionID != "" {
-		s.recordSessionApprovalRule(sessionID, rp)
+	for _, pa := range pending {
+		if pa.Status != "pending" {
+			continue
+		}
+		if turnID != "" && pa.TurnID != "" && pa.TurnID != turnID {
+			continue
+		}
+		if err := s.store.ResolveApproval(pa.ApprovalID, "expired", "cancel", reason); err == nil {
+			s.workMu.Lock()
+			delete(s.approvalMap, pa.ApprovalID)
+			delete(s.interactiveApprovals, pa.ApprovalID)
+			shouldPublish := s.markApprovalResolvedEventLocked(pa.ApprovalID)
+			s.workMu.Unlock()
+			if shouldPublish {
+				_, _ = s.hub.Publish(sessionID, pa.TurnID, "", protocol.EventApprovalResolved, map[string]any{
+					"approval_id": pa.ApprovalID,
+					"decision":    "cancel",
+					"resolved_by": reason,
+				})
+			}
+		}
 	}
-	_ = s.store.ResolveApproval(approvalID, "resolved", decision, deviceID)
+}
+
+func (s *Server) recomputeSessionApprovalState(sessionID string) {
+	if sessionID == "" {
+		return
+	}
 	nextState := protocol.SessionStateIdle
 	s.workMu.Lock()
 	hasActiveTurn := s.activeTurns[sessionID] != ""
-	delete(s.approvalMap, approvalID)
 	s.workMu.Unlock()
 	if hasActiveTurn {
 		nextState = protocol.SessionStateRunning
@@ -2984,54 +3151,190 @@ func (s *Server) respondApprovalFull(ctx context.Context, approvalID, sessionID,
 		"state": nextState,
 	})
 	s.publishSessionUpdated(sessionID)
+}
+
+func (s *Server) shouldAutoResolveApproval(req engine.ApprovalNotice) (decision, resolvedBy string, should bool) {
+	if req.Kind == "user_input" || len(req.Questions) > 0 || isURLElicitationRequest(req.Method, req.RawParams) {
+		return "", "", false
+	}
+	sess, err := s.store.GetSession(req.SessionID)
+	if err != nil || sess == nil {
+		return "", "", false
+	}
+	normPolicy := engine.NormalizeApprovalPolicy(sess.ApprovalPolicy)
+	riskLvl := sandbox.RiskLevel(req.RiskLevel)
+	if sandbox.ShouldAutoApprove(normPolicy, riskLvl) {
+		autoDec := "allow_once"
+		if sandbox.IsFullBypassPolicy(normPolicy) {
+			autoDec = "allow_session"
+		}
+		return autoDec, "policy_auto", true
+	}
+	if normPolicy == "plan" && riskLvl != sandbox.RiskL0 {
+		return "deny", "policy_plan", true
+	}
+	return "", "", false
+}
+
+func (s *Server) tryAutoResolveApprovalNotice(req engine.ApprovalNotice, autoDec, resolvedBy string) bool {
+	s.workMu.Lock()
+	w := s.workers[req.SessionID]
+	if w == nil {
+		s.workMu.Unlock()
+		return false
+	}
+	if s.autoResolveSeen == nil {
+		s.autoResolveSeen = make(map[string]bool)
+	}
+	s.autoResolveSeen[req.ApprovalID] = false
+	s.workMu.Unlock()
+
+	steerText := ""
+	if resolvedBy == "policy_plan" {
+		steerText = "Plan mode enabled"
+	}
+	var err error
+	if iwb, ok := w.(interactiveApprovalByWorker); ok {
+		err = iwb.ResolveApprovalWithAnswersBy(context.Background(), req.ApprovalID, autoDec, steerText, nil, resolvedBy)
+	} else {
+		err = w.ResolveApproval(context.Background(), req.ApprovalID, autoDec, steerText)
+	}
+
+	s.workMu.Lock()
+	alreadyEmitted := s.autoResolveSeen[req.ApprovalID]
+	delete(s.autoResolveSeen, req.ApprovalID)
+	shouldPublish := !alreadyEmitted && err == nil && s.markApprovalResolvedEventLocked(req.ApprovalID)
+	s.workMu.Unlock()
+
+	if err != nil {
+		// If already resolved/closed on the worker, do not persist a stale pending row.
+		return isStaleApprovalError(err)
+	}
+	if shouldPublish {
+		_, _ = s.hub.Publish(req.SessionID, req.TurnID, "", protocol.EventApprovalResolved, map[string]any{
+			"approval_id": req.ApprovalID,
+			"kind":        req.Kind,
+			"method":      req.Method,
+			"risk_level":  req.RiskLevel,
+			"decision":    autoDec,
+			"resolved_by": resolvedBy,
+		})
+	}
+	return true
+}
+
+func (s *Server) respondApprovalFull(ctx context.Context, approvalID, sessionID, decision, steerText, deviceID string, answers map[string][]string, rulePattern string) error {
+	s.workMu.Lock()
+	if sessionID == "" {
+		sessionID = s.approvalMap[approvalID]
+	}
+	w, ok := s.workers[sessionID]
+	s.workMu.Unlock()
+
+	reconcileStale := func() error {
+		turnID := ""
+		stillPending := false
+		if sessionID == "" {
+			if pending, pErr := s.store.ListPendingApprovals(""); pErr == nil {
+				for _, pa := range pending {
+					if pa.ApprovalID == approvalID {
+						sessionID = pa.SessionID
+						turnID = pa.TurnID
+						stillPending = pa.Status == "pending"
+						break
+					}
+				}
+			}
+		} else if pending, pErr := s.store.ListPendingApprovals(sessionID); pErr == nil {
+			for _, pa := range pending {
+				if pa.ApprovalID == approvalID {
+					turnID = pa.TurnID
+					stillPending = pa.Status == "pending"
+					break
+				}
+			}
+		}
+		s.workMu.Lock()
+		delete(s.approvalMap, approvalID)
+		delete(s.interactiveApprovals, approvalID)
+		shouldPublish := stillPending && sessionID != "" && s.markApprovalResolvedEventLocked(approvalID)
+		s.workMu.Unlock()
+		if stillPending {
+			_ = s.store.ResolveApproval(approvalID, "expired", "cancel", "stale_reconcile")
+			if shouldPublish {
+				_, _ = s.hub.Publish(sessionID, turnID, "", protocol.EventApprovalResolved, map[string]any{
+					"approval_id": approvalID,
+					"decision":    "cancel",
+					"resolved_by": "stale_reconcile",
+				})
+			}
+		}
+		if sessionID != "" {
+			s.recomputeSessionApprovalState(sessionID)
+		}
+		return nil
+	}
+
+	if !ok || w == nil {
+		return reconcileStale()
+	}
+	resolvedBy := "user"
+	if deviceID == "policy_auto" || deviceID == "policy_plan" {
+		resolvedBy = deviceID
+	}
+	var err error
+	if iwb, ok := w.(interactiveApprovalByWorker); ok {
+		err = iwb.ResolveApprovalWithAnswersBy(ctx, approvalID, decision, steerText, answers, resolvedBy)
+	} else if iw, ok := w.(engine.InteractiveApprovalWorker); ok {
+		err = iw.ResolveApprovalWithAnswers(ctx, approvalID, decision, steerText, answers)
+	} else {
+		err = w.ResolveApproval(ctx, approvalID, decision, steerText)
+	}
+	if err != nil {
+		if isStaleApprovalError(err) {
+			return reconcileStale()
+		}
+		return err
+	}
+	if rp := strings.TrimSpace(rulePattern); rp != "" && sessionID != "" {
+		s.recordSessionApprovalRule(sessionID, rp)
+	}
+	_ = s.store.ResolveApproval(approvalID, "resolved", decision, deviceID)
+	s.workMu.Lock()
+	delete(s.approvalMap, approvalID)
+	delete(s.interactiveApprovals, approvalID)
+	s.workMu.Unlock()
+	s.recomputeSessionApprovalState(sessionID)
 	return nil
 }
 
 func (s *Server) handleEngineApprovalRequest(req engine.ApprovalNotice) {
 	// Defense-in-depth against stale workers or race windows after a live policy switch.
-	if req.Kind != "user_input" {
-		if sess, err := s.store.GetSession(req.SessionID); err == nil && sess != nil {
-			normPolicy := engine.NormalizeApprovalPolicy(sess.ApprovalPolicy)
-			riskLvl := sandbox.RiskLevel(req.RiskLevel)
-			s.workMu.Lock()
-			w := s.workers[req.SessionID]
-			s.workMu.Unlock()
-			if w != nil {
-				if sandbox.ShouldAutoApprove(normPolicy, riskLvl) {
-					autoDec := "allow_once"
-					if sandbox.IsFullBypassPolicy(normPolicy) {
-						autoDec = "allow_session"
-					}
-					if err := w.ResolveApproval(context.Background(), req.ApprovalID, autoDec, ""); err == nil {
-						_, _ = s.hub.Publish(req.SessionID, req.TurnID, "", protocol.EventApprovalResolved, map[string]any{
-							"approval_id": req.ApprovalID,
-							"kind":        req.Kind,
-							"method":      req.Method,
-							"risk_level":  req.RiskLevel,
-							"decision":    autoDec,
-							"resolved_by": "policy_auto",
-						})
-						return
-					}
-				} else if normPolicy == "plan" && riskLvl != sandbox.RiskL0 {
-					if err := w.ResolveApproval(context.Background(), req.ApprovalID, "deny", "Plan mode enabled"); err == nil {
-						_, _ = s.hub.Publish(req.SessionID, req.TurnID, "", protocol.EventApprovalResolved, map[string]any{
-							"approval_id": req.ApprovalID,
-							"kind":        req.Kind,
-							"method":      req.Method,
-							"risk_level":  req.RiskLevel,
-							"decision":    "deny",
-							"resolved_by": "policy_plan",
-						})
-						return
-					}
-				}
-			}
+	if dec, rb, ok := s.shouldAutoResolveApproval(req); ok {
+		if s.tryAutoResolveApprovalNotice(req, dec, rb) {
+			return
 		}
 	}
 
+	// Re-check under apprPolicyMu to close TOCTOU with concurrent updateSessionFields policy switches.
+	s.apprPolicyMu.Lock()
+	if dec, rb, ok := s.shouldAutoResolveApproval(req); ok {
+		s.apprPolicyMu.Unlock()
+		if s.tryAutoResolveApprovalNotice(req, dec, rb) {
+			return
+		}
+		s.apprPolicyMu.Lock()
+	}
+
+	isInteractive := req.Kind == "user_input" || len(req.Questions) > 0 || isURLElicitationRequest(req.Method, req.RawParams)
 	s.workMu.Lock()
 	s.approvalMap[req.ApprovalID] = req.SessionID
+	if isInteractive {
+		if s.interactiveApprovals == nil {
+			s.interactiveApprovals = make(map[string]bool)
+		}
+		s.interactiveApprovals[req.ApprovalID] = true
+	}
 	s.workMu.Unlock()
 
 	pa := protocol.PendingApproval{
@@ -3080,6 +3383,7 @@ func (s *Server) handleEngineApprovalRequest(req engine.ApprovalNotice) {
 		"approval_id": req.ApprovalID,
 	})
 	s.publishSessionUpdated(req.SessionID)
+	s.apprPolicyMu.Unlock()
 }
 
 func (s *Server) refreshWorkspaceDiffStats(sessionID, turnID string) (sessionDiff *workspace.GitDiffResult, turnDiff *workspace.GitDiffResult, branch string, prevFiles int) {
@@ -3282,6 +3586,18 @@ func (s *Server) handleEngineEvent(sessionID string, ev engine.Event) {
 			return
 		}
 		s.workMu.Unlock()
+	case protocol.EventApprovalResolved:
+		if aid, _ := ev.Payload["approval_id"].(string); aid != "" {
+			s.workMu.Lock()
+			if _, tracking := s.autoResolveSeen[aid]; tracking {
+				s.autoResolveSeen[aid] = true
+			}
+			isFirst := s.markApprovalResolvedEventLocked(aid)
+			s.workMu.Unlock()
+			if !isFirst {
+				return
+			}
+		}
 	}
 
 	env, err := s.hub.Publish(sessionID, ev.TurnID, ev.ItemID, ev.Type, ev.Payload)
@@ -3347,6 +3663,7 @@ func (s *Server) handleEngineEvent(sessionID string, ev engine.Event) {
 		}
 
 	case protocol.EventTurnCompleted, protocol.EventTurnFailed, protocol.EventTurnInterrupted:
+		expireTurnID := ev.TurnID
 		s.workMu.Lock()
 		handoffTurnID := s.pendingSteerHandoff[sessionID]
 		curActive := s.activeTurns[sessionID]
@@ -3359,7 +3676,12 @@ func (s *Server) handleEngineEvent(sessionID string, ev engine.Event) {
 			if curActive == handoffTurnID {
 				delete(s.activeTurns, sessionID)
 			}
+			hasRemainingActive := s.activeTurns[sessionID] != ""
 			s.workMu.Unlock()
+			if !hasRemainingActive {
+				expireTurnID = ""
+			}
+			s.expireSessionPendingApprovals(sessionID, expireTurnID, "turn_ended")
 			return
 		}
 		suppressDrain := false
@@ -3372,7 +3694,11 @@ func (s *Server) handleEngineEvent(sessionID string, ev engine.Event) {
 		if ev.TurnID == "" || curActive == "" || isReservedPlaceholderTurnID(curActive) || curActive == ev.TurnID {
 			delete(s.activeTurns, sessionID)
 		}
+		hasRemainingActive := s.activeTurns[sessionID] != ""
 		s.workMu.Unlock()
+		if !hasRemainingActive {
+			expireTurnID = ""
+		}
 
 		nextState := protocol.SessionStateIdle
 		succeeded := ev.Type == protocol.EventTurnCompleted
@@ -3395,6 +3721,7 @@ func (s *Server) handleEngineEvent(sessionID string, ev engine.Event) {
 		} else if ev.Type == protocol.EventTurnInterrupted {
 			errMsg = "Interrupted"
 		}
+		s.expireSessionPendingApprovals(sessionID, expireTurnID, "turn_ended")
 		if succeeded {
 			s.refreshAndEmitWorkspaceDiffOpt(sessionID, ev.TurnID, true)
 		}
