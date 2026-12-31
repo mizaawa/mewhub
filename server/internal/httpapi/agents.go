@@ -233,22 +233,101 @@ func (s *Server) reconstructAgentsFromStore(sessionID string) map[string]*protoc
 	if s.store == nil {
 		return rebuilt
 	}
-	evs, err := s.store.ListEventsByTypePrefixes(sessionID, []string{"agent."})
+	evs, err := s.store.ListEventsByTypePrefixes(sessionID, []string{
+		"agent.",
+		protocol.EventTurnCompleted,
+		protocol.EventTurnFailed,
+		protocol.EventTurnInterrupted,
+		protocol.EventSessionStateChanged,
+	})
 	if err != nil || len(evs) == 0 {
 		return rebuilt
 	}
+
+	prefix := sessionID + "\x00"
+	s.agentsMu.Lock()
+	var liveCancels map[string]bool
+	for k := range s.agentCancels {
+		if strings.HasPrefix(k, prefix) {
+			if liveCancels == nil {
+				liveCancels = make(map[string]bool)
+			}
+			liveCancels[strings.TrimPrefix(k, prefix)] = true
+		}
+	}
+	s.agentsMu.Unlock()
+
+	finalizeActive := func(status, action string, ts int64) {
+		for _, rec := range rebuilt {
+			if rec == nil || isSyntheticOrPrimaryAgent(*rec) || !isActiveAgentStatus(rec.Status) {
+				continue
+			}
+			if liveCancels[rec.AgentID] {
+				continue
+			}
+			rec.Status = status
+			if action != "" {
+				rec.CurrentAction = action
+			}
+			if rec.CompletedAt == 0 || rec.CompletedAt < rec.StartedAt {
+				rec.CompletedAt = ts
+			}
+			if rec.CompletedAt < rec.StartedAt {
+				rec.CompletedAt = rec.StartedAt
+			}
+			if rec.UpdatedAt < rec.CompletedAt {
+				rec.UpdatedAt = rec.CompletedAt
+			}
+		}
+	}
+
 	for _, ev := range evs {
 		var p map[string]any
-		if err := json.Unmarshal(ev.Payload, &p); err != nil || p == nil {
-			continue
+		if len(ev.Payload) > 0 {
+			if err := json.Unmarshal(ev.Payload, &p); err != nil {
+				p = nil
+			}
 		}
 		str := func(keys ...string) string {
+			if p == nil {
+				return ""
+			}
 			for _, k := range keys {
 				if v, ok := p[k].(string); ok && v != "" {
 					return v
 				}
 			}
 			return ""
+		}
+
+		switch ev.Type {
+		case protocol.EventTurnCompleted:
+			finalizeActive("completed", "Turn completed", ev.TSMs)
+			continue
+		case protocol.EventTurnInterrupted:
+			finalizeActive("cancelled", "Interrupted", ev.TSMs)
+			continue
+		case protocol.EventTurnFailed:
+			finalizeActive("failed", firstNonEmpty(str("error"), "Turn failed"), ev.TSMs)
+			continue
+		case protocol.EventSessionStateChanged:
+			state := strings.ToLower(strings.TrimSpace(str("state")))
+			reason := strings.ToLower(strings.TrimSpace(str("reason")))
+			switch state {
+			case protocol.SessionStateError:
+				finalizeActive("failed", firstNonEmpty(str("error"), "Turn failed"), ev.TSMs)
+			case protocol.SessionStateIdle:
+				if reason == "recovered_after_restart" || reason == "hard_kill" {
+					finalizeActive("cancelled", "Interrupted", ev.TSMs)
+				} else {
+					finalizeActive("completed", "Turn completed", ev.TSMs)
+				}
+			}
+			continue
+		}
+
+		if p == nil {
+			continue
 		}
 		agentID := str("agent_id")
 		if agentID == "" {
@@ -340,6 +419,19 @@ func (s *Server) reconstructAgentsFromStore(sessionID string) map[string]*protoc
 			if rec.UpdatedAt < rec.CompletedAt {
 				rec.UpdatedAt = rec.CompletedAt
 			}
+		}
+	}
+
+	if sess, sessErr := s.store.GetSession(sessionID); sessErr == nil && sess != nil {
+		ts := sess.UpdatedAt
+		if ts == 0 {
+			ts = time.Now().UnixMilli()
+		}
+		switch sess.State {
+		case protocol.SessionStateIdle:
+			finalizeActive("completed", "Turn completed", ts)
+		case protocol.SessionStateError:
+			finalizeActive("failed", "Turn failed", ts)
 		}
 	}
 	return rebuilt
@@ -604,14 +696,21 @@ func (s *Server) finishTurnAgents(sessionID, turnID string, succeeded bool, errM
 		}
 	}
 
-	if turnID == "" {
-		return
-	}
+	s.workMu.Lock()
+	hasActiveTurn := s.activeTurns[sessionID] != ""
+	s.workMu.Unlock()
+
 	for _, a := range s.ensureSessionAgentsLoaded(sessionID) {
 		if handled[a.AgentID] || isSyntheticOrPrimaryAgent(a) || !isActiveAgentStatus(a.Status) {
 			continue
 		}
-		if a.TurnID != turnID {
+		s.agentsMu.Lock()
+		_, hasLiveHelperCancel := s.agentCancels[s.cancelKey(sessionID, a.AgentID)]
+		s.agentsMu.Unlock()
+		if hasLiveHelperCancel {
+			continue
+		}
+		if !((turnID != "" && a.TurnID == turnID) || !hasActiveTurn || a.TurnID == "") {
 			continue
 		}
 		if succeeded {
@@ -631,6 +730,34 @@ func (s *Server) finishTurnAgents(sessionID, turnID string, succeeded bool, errM
 			s.upsertAgent(a, protocol.EventAgentFailed)
 		}
 	}
+}
+
+func (s *Server) reconcileIdleSessionActiveAgents(sessionID string) {
+	if s.store == nil || sessionID == "" {
+		return
+	}
+	s.workMu.Lock()
+	hasActiveTurn := s.activeTurns[sessionID] != ""
+	s.workMu.Unlock()
+
+	activeCount := 0
+	s.agentsMu.Lock()
+	if m := s.agents[sessionID]; len(m) > 0 {
+		for _, a := range m {
+			if a == nil || isSyntheticOrPrimaryAgent(*a) || !isActiveAgentStatus(a.Status) {
+				continue
+			}
+			if !hasActiveTurn {
+				if _, hasLiveHelperCancel := s.agentCancels[s.cancelKey(sessionID, a.AgentID)]; !hasLiveHelperCancel {
+					continue
+				}
+			}
+			activeCount++
+		}
+	}
+	s.agentsMu.Unlock()
+
+	_ = s.store.UpdateSessionActiveAgents(sessionID, activeCount)
 }
 
 func (s *Server) spawnHelperAgent(sessionID, name, role, prompt, modelRef, reasoningEffort string) (protocol.AgentRecord, error) {

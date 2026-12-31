@@ -92,11 +92,12 @@ class WorkAppState extends ChangeNotifier {
   final Map<String, int> _pendingRemoteReadSeqs = <String, int>{};
   final Set<String> _clientTitlingSessions = <String>{};
 
-  String _clientAppVersion = '2.9.3';
+  String _clientAppVersion = '2.9.4';
   String? _pendingHandoffContext;
   String? _pendingHandoffTitle;
   Timer? _syncDebounceTimer;
   String? _lastSyncSettingsSignature;
+  int _sessionOpenRevision = 0;
   bool _isAppInForeground = true;
   bool _initialized = false;
   bool _disposed = false;
@@ -108,6 +109,7 @@ class WorkAppState extends ChangeNotifier {
   bool get isAppInForeground => _isAppInForeground;
   bool get isInitialized => _initialized;
   String get clientAppVersion => _clientAppVersion;
+  int get sessionOpenRevision => _sessionOpenRevision;
   bool hasLocalSecretForNode(String nodeId) => _nodesWithAccessSecret.contains(nodeId);
 
   void setAppInForeground(bool inForeground) {
@@ -180,12 +182,28 @@ class WorkAppState extends ChangeNotifier {
     return preferred.id;
   }
 
-  List<WorkSession> runningSessionsForNode(String nodeId) => _sessions.where((s) {
-    if (s.nodeId != nodeId || s.archived) return false;
-    final controller = _controllers[s.id];
-    final effectiveState = controller != null ? controller.sessionState : s.state;
-    return effectiveState.isActive;
-  }).toList();
+  /// Returns the authoritative session state, preferring a live controller over
+  /// cached session metadata.
+  WorkSessionState effectiveSessionState(WorkSession session) {
+    final ctrl = _controllers[session.id];
+    if (ctrl != null) return ctrl.sessionState;
+    return (_findSession(session.id) ?? session).state;
+  }
+
+  /// Returns the authoritative active sub-agent count, preferring a live
+  /// controller (so detached helper agents remain visible) and otherwise
+  /// returning `0` when the session is not in an active state.
+  int effectiveActiveAgentCount(WorkSession session) {
+    final ctrl = _controllers[session.id];
+    if (ctrl != null) return ctrl.activeAgentCount;
+    return effectiveSessionState(session).isActive ? (_findSession(session.id) ?? session).activeAgentCount : 0;
+  }
+
+  /// Returns whether [session] is currently active.
+  bool isSessionRunning(WorkSession session) => effectiveSessionState(session).isActive;
+
+  List<WorkSession> runningSessionsForNode(String nodeId) =>
+      _sessions.where((s) => s.nodeId == nodeId && !s.archived && isSessionRunning(s)).toList();
 
   /// Returns whether [session] has an unread completed turn.
   ///
@@ -196,9 +214,7 @@ class WorkAppState extends ChangeNotifier {
     final mem = _findSession(session.id) ?? session;
     if (mem.archived) return false;
     final ctrl = _controllers[session.id];
-    final state = ctrl != null ? ctrl.sessionState : mem.state;
-    final activeAgents = ctrl != null ? ctrl.activeAgentCount : mem.activeAgentCount;
-    if (state.isActive || activeAgents > 0) return false;
+    if (effectiveSessionState(mem).isActive) return false;
     if (excludeActiveForeground &&
         _mode == AppWorkspaceMode.work &&
         _isAppInForeground &&
@@ -316,9 +332,7 @@ class WorkAppState extends ChangeNotifier {
   int get runningSessionCount {
     var count = 0;
     for (final s in _sessions) {
-      final controller = _controllers[s.id];
-      final effectiveState = controller != null ? controller.sessionState : s.state;
-      if (effectiveState.isActive) count++;
+      if (isSessionRunning(s)) count++;
     }
     return count;
   }
@@ -1676,6 +1690,7 @@ class WorkAppState extends ChangeNotifier {
     final previousNodeId = _activeNodeId;
     final previousSessionId = _activeSessionId;
     final nodeChanged = previousNodeId != null && previousNodeId != session.nodeId;
+    _sessionOpenRevision++;
     _activeSessionId = session.id;
     _activeNodeId = session.nodeId;
     if (nodeChanged) {
@@ -3859,6 +3874,7 @@ class WorkAppState extends ChangeNotifier {
         }
         final remoteSeq = parsed.lastAckedSeq;
         final local = _findSession(parsed.id) ?? await db.getWorkSession(parsed.id);
+        final wasLocallyActive = (local?.state.isActive ?? false) || (_controllers[parsed.id]?.isRunning ?? false);
         final localMaxSeq = await db.maxWorkEventSeq(parsed.id);
         final merged = _mergeRemoteSession(nodeId, parsed, local, localMaxSeq);
         await db.saveWorkSession(merged);
@@ -3873,22 +3889,34 @@ class WorkAppState extends ChangeNotifier {
           }
         }
         final transport = _transports[nodeId];
-        if (transport != null && transport.isConnected && (merged.id == _activeSessionId || merged.state.isActive)) {
+        if (transport != null && transport.isConnected) {
           final currentSubSeq = transport.subscribedSeq(merged.id);
-          if (remoteSeq > localMaxSeq) {
-            unawaited(
-              _ensureController(merged)
-                  .then(
-                    (c) => c.hydrateFromRemote().then((_) async {
-                      if (_disposed || !transport.isConnected) return;
-                      if (merged.id != _activeSessionId && !c.session.state.isActive) return;
-                      await transport.subscribeSession(merged.id, lastSeq: c.lastSeq);
-                    }),
-                  )
-                  .catchError((Object _) {}),
-            );
-          } else if (currentSubSeq == null) {
-            unawaited(transport.subscribeSession(merged.id, lastSeq: localMaxSeq).catchError((Object _) {}));
+          final shouldHydrateForCompletion = wasLocallyActive && remoteSeq > localMaxSeq;
+          if (merged.id == _activeSessionId || merged.state.isActive || shouldHydrateForCompletion) {
+            if (remoteSeq > localMaxSeq) {
+              unawaited(
+                _ensureController(merged)
+                    .then(
+                      (c) => c.hydrateFromRemote().then((_) async {
+                        if (_disposed || !transport.isConnected) return;
+                        if (merged.id != _activeSessionId && !c.sessionState.isActive) {
+                          if (transport.subscribedSeq(merged.id) != null) {
+                            unawaited(transport.unsubscribeSession(merged.id).catchError((Object _) {}));
+                          }
+                          return;
+                        }
+                        await transport.subscribeSession(merged.id, lastSeq: c.lastSeq);
+                      }),
+                    )
+                    .catchError((Object _) {}),
+              );
+            } else if ((merged.id == _activeSessionId || merged.state.isActive) && currentSubSeq == null) {
+              unawaited(transport.subscribeSession(merged.id, lastSeq: localMaxSeq).catchError((Object _) {}));
+            } else if (!merged.state.isActive && merged.id != _activeSessionId && currentSubSeq != null) {
+              unawaited(transport.unsubscribeSession(merged.id).catchError((Object _) {}));
+            }
+          } else if (!merged.state.isActive && merged.id != _activeSessionId && currentSubSeq != null) {
+            unawaited(transport.unsubscribeSession(merged.id).catchError((Object _) {}));
           }
         }
       case 'session.archived':

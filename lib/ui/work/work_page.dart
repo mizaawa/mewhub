@@ -6,6 +6,7 @@ import 'dart:ui' show ImageFilter;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:image_picker/image_picker.dart';
 import 'package:mime/mime.dart';
 import 'package:provider/provider.dart';
@@ -93,6 +94,14 @@ class _WorkPageState extends State<WorkPage> {
   int _attachmentSeq = 0;
   WorkReasoningEffort? _effortBeforeUltra;
   final Set<String> _minimizedApprovalSessions = <String>{};
+  String? _lastOpenedSessionId;
+  int _lastHandledOpenRevision = -1;
+  String? _pinBottomSessionId;
+  int _pinBottomGeneration = 0;
+  bool _pinCancelledByUserScroll = false;
+  bool _followBottom = true;
+  bool _wasSessionHydrating = false;
+  int _hydratedEntriesAtPinStart = 0;
 
   @override
   void dispose() {
@@ -123,12 +132,89 @@ class _WorkPageState extends State<WorkPage> {
       _cachedIsSessionRunning = false;
       _cachedBlocks = const [];
       _pendingAttachments = const [];
+      _wasSessionHydrating = controller?.isHydrating ?? false;
       final nextKey = _currentWorkspaceCacheKey(controller);
       if (nextKey != _workspaceFilesCacheKey) {
         _workspaceFilesCacheKey = null;
         _workspaceFiles = const [];
       }
+      if (controller != null && controller.session.id == _pinBottomSessionId && !_pinCancelledByUserScroll) {
+        _hydratedEntriesAtPinStart = controller.entries.length;
+        _schedulePinToBottomPass(
+          controller.session.id,
+          generation: ++_pinBottomGeneration,
+          remainingPasses: 10,
+          settledFramesNeeded: 2,
+        );
+      }
     }
+  }
+
+  void _armInitialBottomPin(String sessionId, int openRevision, int currentEntriesCount) {
+    _lastOpenedSessionId = sessionId;
+    _lastHandledOpenRevision = openRevision;
+    _pinBottomSessionId = sessionId;
+    _pinCancelledByUserScroll = false;
+    _followBottom = true;
+    _hydratedEntriesAtPinStart = currentEntriesCount;
+    _schedulePinToBottomPass(
+      sessionId,
+      generation: ++_pinBottomGeneration,
+      remainingPasses: 10,
+      settledFramesNeeded: 2,
+    );
+  }
+
+  void _schedulePinToBottomPass(
+    String sessionId, {
+    required int generation,
+    required int remainingPasses,
+    required int settledFramesNeeded,
+  }) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          generation != _pinBottomGeneration ||
+          _pinBottomSessionId != sessionId ||
+          _boundController?.session.id != sessionId ||
+          _pinCancelledByUserScroll) {
+        return;
+      }
+      if (!_timelineScroll.hasClients) {
+        return;
+      }
+      final pos = _timelineScroll.position;
+      if (!pos.hasContentDimensions) {
+        if (remainingPasses > 1) {
+          _schedulePinToBottomPass(
+            sessionId,
+            generation: generation,
+            remainingPasses: remainingPasses - 1,
+            settledFramesNeeded: settledFramesNeeded,
+          );
+        }
+        return;
+      }
+      final target = pos.maxScrollExtent;
+      final delta = (target - pos.pixels).abs();
+      if (delta > 0.5) {
+        pos.jumpTo(target);
+        if (remainingPasses > 1) {
+          _schedulePinToBottomPass(
+            sessionId,
+            generation: generation,
+            remainingPasses: remainingPasses - 1,
+            settledFramesNeeded: 2,
+          );
+        }
+      } else if (settledFramesNeeded > 1 && remainingPasses > 1) {
+        _schedulePinToBottomPass(
+          sessionId,
+          generation: generation,
+          remainingPasses: remainingPasses - 1,
+          settledFramesNeeded: settledFramesNeeded - 1,
+        );
+      }
+    });
   }
 
   String _currentWorkspaceCacheKey(WorkSessionController? controller) =>
@@ -245,16 +331,39 @@ class _WorkPageState extends State<WorkPage> {
     if (bound != null && bound.pendingApprovals.isEmpty) {
       _minimizedApprovalSessions.remove(bound.session.id);
     }
-    if (_timelineScroll.hasClients && _timelineScroll.position.extentAfter < 120) {
+    if (bound != null && _pinBottomSessionId == bound.session.id && !_pinCancelledByUserScroll) {
+      final isHydratingNow = bound.isHydrating;
+      final entriesLen = bound.entries.length;
+      final hydrationFinished = _wasSessionHydrating && !isHydratingNow;
+      final hydrationGrew = isHydratingNow && entriesLen > _hydratedEntriesAtPinStart;
+      _wasSessionHydrating = isHydratingNow;
+      if (hydrationFinished || hydrationGrew) {
+        _hydratedEntriesAtPinStart = entriesLen;
+        _schedulePinToBottomPass(
+          bound.session.id,
+          generation: ++_pinBottomGeneration,
+          remainingPasses: 10,
+          settledFramesNeeded: 2,
+        );
+        return;
+      }
+    }
+    if (_timelineScroll.hasClients && (_followBottom || _timelineScroll.position.extentAfter < 120)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || !_timelineScroll.hasClients) return;
-        unawaited(
-          _timelineScroll.animateTo(
-            _timelineScroll.position.maxScrollExtent,
-            duration: const Duration(milliseconds: 180),
-            curve: Curves.easeOutCubic,
-          ),
-        );
+        final pos = _timelineScroll.position;
+        if (!pos.hasContentDimensions) return;
+        if (!_followBottom && pos.extentAfter >= 160) return;
+        final target = pos.maxScrollExtent;
+        if ((target - pos.pixels).abs() <= 0.5) return;
+        final disableAnimations = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+        if (disableAnimations || (target - pos.pixels).abs() > 600) {
+          pos.jumpTo(target);
+        } else {
+          unawaited(
+            _timelineScroll.animateTo(target, duration: const Duration(milliseconds: 180), curve: Curves.easeOutCubic),
+          );
+        }
       });
     }
   }
@@ -2307,7 +2416,12 @@ class _WorkPageState extends State<WorkPage> {
         backgroundColor: Colors.transparent,
         extendBodyBehindAppBar: true,
         drawer: isTablet ? null : const ChatDrawer(),
-        onDrawerChanged: (_) => _dismissFocus(),
+        onDrawerChanged: (isOpened) {
+          _dismissFocus();
+          if (isOpened) {
+            unawaited(work.refreshAllConnectedSessions());
+          }
+        },
         appBar: WorkHeader(
           title: t('远端工作区', 'Remote Work'),
           nodeName: t('未连接服务器', 'No server'),
@@ -2323,7 +2437,15 @@ class _WorkPageState extends State<WorkPage> {
                   _dismissFocus();
                   _scaffoldKey.currentState?.openDrawer();
                 },
-          onToggleSidebar: isTablet ? () => setState(() => _sidebarOpen = !_sidebarOpen) : null,
+          onToggleSidebar: isTablet
+              ? () {
+                  final willOpen = !_sidebarOpen;
+                  setState(() => _sidebarOpen = willOpen);
+                  if (willOpen) {
+                    unawaited(work.refreshAllConnectedSessions());
+                  }
+                }
+              : null,
           sidebarOpen: _sidebarOpen,
           onContextTap: () => unawaited(Navigator.of(context).pushNamed('/work/pair')),
           onPickNode: (_) {
@@ -2358,6 +2480,26 @@ class _WorkPageState extends State<WorkPage> {
         final planSteps = controller?.planSteps ?? const <WorkPlanStep>[];
         final pendingApprovals = controller?.pendingApprovals ?? const <WorkApprovalRequest>[];
         final activeSessionId = controller?.session.id;
+        final pinSessionId = activeSessionId ?? session?.id;
+        if (pinSessionId != null &&
+            (pinSessionId != _lastOpenedSessionId || work.sessionOpenRevision != _lastHandledOpenRevision)) {
+          _armInitialBottomPin(pinSessionId, work.sessionOpenRevision, entries.length);
+          _wasSessionHydrating = controller?.isHydrating ?? false;
+        } else if (pinSessionId != null && _pinBottomSessionId == pinSessionId && !_pinCancelledByUserScroll) {
+          final isHydratingNow = controller?.isHydrating ?? false;
+          final hydrationFinished = _wasSessionHydrating && !isHydratingNow;
+          final hydrationGrew = isHydratingNow && entries.length > _hydratedEntriesAtPinStart;
+          _wasSessionHydrating = isHydratingNow;
+          if (hydrationFinished || hydrationGrew) {
+            _hydratedEntriesAtPinStart = entries.length;
+            _schedulePinToBottomPass(
+              pinSessionId,
+              generation: ++_pinBottomGeneration,
+              remainingPasses: 10,
+              settledFramesNeeded: 2,
+            );
+          }
+        }
         if (activeSessionId != null &&
             pendingApprovals.isEmpty &&
             _minimizedApprovalSessions.contains(activeSessionId)) {
@@ -2450,7 +2592,15 @@ class _WorkPageState extends State<WorkPage> {
                   _dismissFocus();
                   _scaffoldKey.currentState?.openDrawer();
                 },
-          onToggleSidebar: isTablet ? () => setState(() => _sidebarOpen = !_sidebarOpen) : null,
+          onToggleSidebar: isTablet
+              ? () {
+                  final willOpen = !_sidebarOpen;
+                  setState(() => _sidebarOpen = willOpen);
+                  if (willOpen) {
+                    unawaited(work.refreshAllConnectedSessions());
+                  }
+                }
+              : null,
           sidebarOpen: _sidebarOpen,
           onToggleInspector: isWideDesktop
               ? () => setState(() => _desktopInspectorVisible = !_desktopInspectorVisible)
@@ -2586,7 +2736,12 @@ class _WorkPageState extends State<WorkPage> {
           backgroundColor: Colors.transparent,
           extendBodyBehindAppBar: true,
           drawer: isTablet ? null : const ChatDrawer(),
-          onDrawerChanged: (_) => _dismissFocus(),
+          onDrawerChanged: (isOpened) {
+            _dismissFocus();
+            if (isOpened) {
+              unawaited(work.refreshAllConnectedSessions());
+            }
+          },
           drawerEnableOpenDragGesture: !_inspectorOpen,
           appBar: header,
           body: stageBody,
@@ -2806,36 +2961,56 @@ class _WorkPageState extends State<WorkPage> {
                       onPickStarter: (prompt) => _composerKey.currentState?.setText(prompt),
                     ),
                   )
-                : CustomScrollView(
-                    key: ValueKey('work-timeline-${controller?.session.id ?? 'none'}'),
-                    controller: _timelineScroll,
-                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                    slivers: [
-                      const SliverPadding(padding: EdgeInsets.only(top: 6)),
-                      ..._buildTimelineSlivers(
-                        context: context,
-                        work: work,
-                        controller: controller,
-                        activeNode: activeNode,
-                        effectiveWid: effectiveWid,
-                        isGitWorkspace: isGitWorkspace,
-                        blocks: blocks,
-                        hasPermanentInspector: hasPermanentInspector,
-                      ),
-                      if (isRunning)
-                        SliverToBoxAdapter(
-                          child: _wrapReadableSliverChild(
-                            WorkLiveStatusIndicator(
-                              key: const ValueKey('work-live-status-indicator'),
-                              sessionState: sessionState,
-                              entries: entries,
-                              agents: controller?.agents ?? const <WorkAgentInfo>[],
-                              startedAt: controller?.activeTurnStartedAt,
+                : NotificationListener<ScrollNotification>(
+                    onNotification: (notification) {
+                      final scrollingUp =
+                          (notification is UserScrollNotification &&
+                              notification.direction == ScrollDirection.forward) ||
+                          (notification is ScrollUpdateNotification &&
+                              notification.dragDetails != null &&
+                              (notification.scrollDelta ?? 0) < -1.0);
+                      if (scrollingUp) {
+                        _pinCancelledByUserScroll = true;
+                        _followBottom = false;
+                      } else if (notification.metrics.extentAfter <= 48 &&
+                          !(notification is ScrollUpdateNotification &&
+                              notification.dragDetails != null &&
+                              (notification.scrollDelta ?? 0) < 0)) {
+                        _followBottom = true;
+                      }
+                      return false;
+                    },
+                    child: CustomScrollView(
+                      key: ValueKey('work-timeline-${controller?.session.id ?? 'none'}'),
+                      controller: _timelineScroll,
+                      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                      slivers: [
+                        const SliverPadding(padding: EdgeInsets.only(top: 6)),
+                        ..._buildTimelineSlivers(
+                          context: context,
+                          work: work,
+                          controller: controller,
+                          activeNode: activeNode,
+                          effectiveWid: effectiveWid,
+                          isGitWorkspace: isGitWorkspace,
+                          blocks: blocks,
+                          hasPermanentInspector: hasPermanentInspector,
+                        ),
+                        if (isRunning)
+                          SliverToBoxAdapter(
+                            child: _wrapReadableSliverChild(
+                              WorkLiveStatusIndicator(
+                                key: const ValueKey('work-live-status-indicator'),
+                                sessionState: sessionState,
+                                entries: entries,
+                                agents: controller?.agents ?? const <WorkAgentInfo>[],
+                                startedAt: controller?.activeTurnStartedAt,
+                              ),
                             ),
                           ),
-                        ),
-                      const SliverPadding(padding: EdgeInsets.only(bottom: 14)),
-                    ],
+                        const SliverPadding(padding: EdgeInsets.only(bottom: 14)),
+                      ],
+                    ),
                   ),
           ),
           if (pendingApprovals.isNotEmpty && controller != null)

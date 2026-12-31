@@ -182,7 +182,7 @@ func NewServer(opts Options) *Server {
 		opts.Engines.Register(&engine.MockAdapter{})
 	}
 	if opts.PackVersion == "" {
-		opts.PackVersion = "2.9.3"
+		opts.PackVersion = "2.9.4"
 	}
 
 	collector := metrics.NewCollector(metrics.Options{
@@ -312,6 +312,7 @@ func (s *Server) recoverOrphanedSessionStates() {
 		switch sess.State {
 		case protocol.SessionStateRunning, protocol.SessionStateWaitingApproval, protocol.SessionStateWaitingInput, protocol.SessionStateDraining:
 			_ = s.store.UpdateSessionState(sess.SessionID, protocol.SessionStateIdle, "")
+			_ = s.store.UpdateSessionActiveAgents(sess.SessionID, 0)
 			if s.hub != nil {
 				_, _ = s.hub.Publish(sess.SessionID, "", "", protocol.EventSessionStateChanged, map[string]any{
 					"state":  protocol.SessionStateIdle,
@@ -322,6 +323,10 @@ func (s *Server) recoverOrphanedSessionStates() {
 					"code":     "session_recovered_after_restart",
 					"message":  "Previous turn was interrupted by a daemon restart; session reset to idle.",
 				})
+			}
+		case protocol.SessionStateIdle, protocol.SessionStateError:
+			if sess.ActiveAgentCount > 0 {
+				_ = s.store.UpdateSessionActiveAgents(sess.SessionID, 0)
 			}
 		}
 	}
@@ -2447,6 +2452,7 @@ func (s *Server) startTurnReserved(ctx context.Context, turnID, sessionID, promp
 		s.workMu.Unlock()
 		s.finishTurnAgents(sessionID, turnID, false, err.Error())
 		_ = s.store.UpdateSessionState(sessionID, protocol.SessionStateError, "")
+		s.reconcileIdleSessionActiveAgents(sessionID)
 		_, _ = s.hub.Publish(sessionID, turnID, "", protocol.EventSessionStateChanged, map[string]any{
 			"state": protocol.SessionStateError,
 		})
@@ -2658,6 +2664,7 @@ func (s *Server) interruptSession(ctx context.Context, sessionID string) error {
 	err := w.InterruptTurn(ctx, turnID)
 	s.finishTurnAgents(sessionID, turnID, false, "Interrupted")
 	_ = s.store.UpdateSessionState(sessionID, protocol.SessionStateIdle, "")
+	s.reconcileIdleSessionActiveAgents(sessionID)
 	_, _ = s.hub.Publish(sessionID, turnID, "", protocol.EventSessionStateChanged, map[string]any{
 		"state": protocol.SessionStateIdle,
 	})
@@ -3516,9 +3523,12 @@ func (s *Server) handleEngineEvent(sessionID string, ev engine.Event) {
 		s.workMu.Lock()
 		delete(s.bridgeTurnUsage, sessionID)
 		lastCP := s.lastTurnCheckpoint[sessionID]
-		_, alreadyEmitted := s.emittedTurnStarted[sessionID]
+		prevTurnID, alreadyEmitted := s.emittedTurnStarted[sessionID]
 		if alreadyEmitted {
 			delete(s.emittedTurnStarted, sessionID)
+			if ev.TurnID != "" && prevTurnID != "" && s.activeTurns[sessionID] == prevTurnID {
+				s.activeTurns[sessionID] = ev.TurnID
+			}
 		} else if ev.TurnID != "" {
 			if curActive := s.activeTurns[sessionID]; curActive == "" || isReservedPlaceholderTurnID(curActive) {
 				s.activeTurns[sessionID] = ev.TurnID
@@ -3588,11 +3598,13 @@ func (s *Server) handleEngineEvent(sessionID string, ev engine.Event) {
 	// Ignore stale terminal events from a superseded turn before persisting/publishing state changes.
 	switch ev.Type {
 	case protocol.EventTurnCompleted, protocol.EventTurnFailed, protocol.EventTurnInterrupted:
+		syntheticTurnID := strings.TrimSpace(strFromAny(ev.Payload["synthetic_turn_id"]))
 		s.workMu.Lock()
 		handoffTurnID := s.pendingSteerHandoff[sessionID]
 		curActive := s.activeTurns[sessionID]
-		isHandoffTurn := handoffTurnID != "" && (ev.TurnID == "" || ev.TurnID == handoffTurnID)
-		isStaleSuperseded := !isHandoffTurn && ev.TurnID != "" && curActive != "" && !isReservedPlaceholderTurnID(curActive) && ev.TurnID != curActive
+		isHandoffTurn := handoffTurnID != "" && (ev.TurnID == "" || ev.TurnID == handoffTurnID || (syntheticTurnID != "" && handoffTurnID == syntheticTurnID))
+		matchesActive := ev.TurnID == curActive || (syntheticTurnID != "" && curActive == syntheticTurnID)
+		isStaleSuperseded := !isHandoffTurn && ev.TurnID != "" && curActive != "" && !isReservedPlaceholderTurnID(curActive) && !matchesActive
 		if isStaleSuperseded {
 			s.workMu.Unlock()
 			return
@@ -3676,6 +3688,7 @@ func (s *Server) handleEngineEvent(sessionID string, ev engine.Event) {
 
 	case protocol.EventTurnCompleted, protocol.EventTurnFailed, protocol.EventTurnInterrupted:
 		expireTurnID := ev.TurnID
+		syntheticTurnID := strings.TrimSpace(strFromAny(ev.Payload["synthetic_turn_id"]))
 		s.workMu.Lock()
 		handoffTurnID := s.pendingSteerHandoff[sessionID]
 		curActive := s.activeTurns[sessionID]
@@ -3683,7 +3696,7 @@ func (s *Server) handleEngineEvent(sessionID string, ev engine.Event) {
 		if lastCP := s.lastTurnCheckpoint[sessionID]; lastCP != "" && ev.TurnID != "" && ev.TurnID != lastCP {
 			s.recordTurnCheckpoint(sessionID, ev.TurnID, lastCP)
 		}
-		if ev.Type == protocol.EventTurnInterrupted && handoffTurnID != "" && (ev.TurnID == "" || ev.TurnID == handoffTurnID) {
+		if ev.Type == protocol.EventTurnInterrupted && handoffTurnID != "" && (ev.TurnID == "" || ev.TurnID == handoffTurnID || (syntheticTurnID != "" && handoffTurnID == syntheticTurnID)) {
 			delete(s.pendingSteerHandoff, sessionID)
 			if curActive == handoffTurnID {
 				delete(s.activeTurns, sessionID)
@@ -3698,12 +3711,12 @@ func (s *Server) handleEngineEvent(sessionID string, ev engine.Event) {
 		}
 		suppressDrain := false
 		if handoffTurnID != "" {
-			if (ev.TurnID != "" && ev.TurnID == handoffTurnID) || (ev.TurnID == "" && (curActive == "" || curActive == handoffTurnID)) {
+			if (ev.TurnID != "" && ev.TurnID == handoffTurnID) || (syntheticTurnID != "" && handoffTurnID == syntheticTurnID) || (ev.TurnID == "" && (curActive == "" || curActive == handoffTurnID)) {
 				suppressDrain = true
 			}
 			delete(s.pendingSteerHandoff, sessionID)
 		}
-		if ev.TurnID == "" || curActive == "" || isReservedPlaceholderTurnID(curActive) || curActive == ev.TurnID {
+		if ev.TurnID == "" || curActive == "" || isReservedPlaceholderTurnID(curActive) || curActive == ev.TurnID || (syntheticTurnID != "" && curActive == syntheticTurnID) {
 			delete(s.activeTurns, sessionID)
 		}
 		hasRemainingActive := s.activeTurns[sessionID] != ""
@@ -3739,6 +3752,7 @@ func (s *Server) handleEngineEvent(sessionID string, ev engine.Event) {
 		}
 		s.finishTurnAgents(sessionID, ev.TurnID, succeeded, errMsg)
 		_ = s.store.UpdateSessionState(sessionID, nextState, "")
+		s.reconcileIdleSessionActiveAgents(sessionID)
 		if ev.Type == protocol.EventTurnCompleted || ev.Type == protocol.EventTurnFailed {
 			_, _ = s.store.MarkSessionCompleted(sessionID, env.Seq)
 		}

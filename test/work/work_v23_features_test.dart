@@ -552,14 +552,24 @@ void main() {
       await tester.pumpWidget(_wrap(store: h.store, app: h.app, work: work, child: const WorkPage()));
       await _frames(tester, 16);
 
-      // Expand the shell card.
+      // WorkPage auto-pins existing multi-turn conversations to the bottom on open;
+      // scroll back up to reveal the shell card before expanding it.
+      final timeline = find.byKey(ValueKey('work-timeline-${ctrl.session.id}'));
+      final scrollable = find.descendant(of: timeline, matching: find.byType(Scrollable)).first;
       final cardFinder = find.byKey(const ValueKey('work-shell-card-cmd-sticky'));
+      await tester.scrollUntilVisible(cardFinder, -240, scrollable: scrollable);
+      await _frames(tester, 8);
+      if (tester.getTopLeft(cardFinder).dy < 120) {
+        await tester.drag(scrollable, const Offset(0, 140));
+        await _frames(tester, 8);
+      }
+
+      // Expand the shell card.
       expect(cardFinder, findsOneWidget);
       await tester.tap(cardFinder);
       await _frames(tester, 10);
 
       // Scroll down so the expanded shell header moves under the pinned sticky header.
-      final scrollable = find.byType(Scrollable).first;
       await tester.drag(scrollable, const Offset(0, -420));
       await _frames(tester, 10);
 

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -134,6 +135,9 @@ class WorkSessionController extends ChangeNotifier {
   int? _activeTurnStartedAtMs;
   int _diffRefreshSeq = 0;
   String? _lastError;
+  WorkSessionState? _remoteTerminalStateOverride;
+  int _remoteOverrideSeq = 0;
+  bool _remoteZeroActiveAgentsOverride = false;
   bool _loaded = false;
   bool _hydratingState = false;
   bool _backgroundActive = false;
@@ -201,6 +205,10 @@ class WorkSessionController extends ChangeNotifier {
   }
 
   int get activeAgentCount {
+    if (_remoteZeroActiveAgentsOverride ||
+        (_remoteTerminalStateOverride != null && !_remoteTerminalStateOverride!.isActive)) {
+      return 0;
+    }
     final currentAgents = agents;
     if (currentAgents.isNotEmpty) {
       return currentAgents.where((a) => a.isActive).length;
@@ -237,7 +245,13 @@ class WorkSessionController extends ChangeNotifier {
     return _session.reasoningEffort.wire;
   }
 
-  WorkSessionState get sessionState => _state.sessionState;
+  WorkSessionState get sessionState {
+    if (!_reducerAccumulator.hasAppliedEvent && _events.isEmpty && _pendingOutbox.isEmpty) {
+      return _remoteTerminalStateOverride ?? _session.state;
+    }
+    return _remoteTerminalStateOverride ?? _state.sessionState;
+  }
+
   int get totalInputTokens => _state.totalInputTokens;
   int get totalOutputTokens => _state.totalOutputTokens;
   double get estimatedUsd => _state.estimatedUsd;
@@ -322,6 +336,61 @@ class WorkSessionController extends ChangeNotifier {
     final nextTitleSource = keepLocalTitle
         ? (_session.titleSource.isNotEmpty ? _session.titleSource : remote.titleSource)
         : (remote.titleSource.isNotEmpty ? remote.titleSource : _session.titleSource);
+    final prevState = _session.state;
+    final prevActiveAgentCount = _session.activeAgentCount;
+    final prevEffectiveState = sessionState;
+    final prevEffectiveActiveAgents = activeAgentCount;
+    var overrideChanged = false;
+    var updateStateFromRemote = _events.isEmpty;
+    var updateAgentsFromRemote = _events.isEmpty;
+
+    final remoteUpdatedMs = remote.updatedAt.millisecondsSinceEpoch;
+    final localUpdatedMs = _session.updatedAt.millisecondsSinceEpoch;
+    final localActive = _state.sessionState.isActive || _session.state.isActive;
+    final remoteAuthoritativeTerminal =
+        !remote.state.isActive &&
+        localActive &&
+        _pendingOutbox.isEmpty &&
+        (remote.lastCompletedSeq > _session.lastCompletedSeq ||
+            (_state.lastSeq > 0 && remote.lastCompletedSeq >= _state.lastSeq) ||
+            remoteUpdatedMs > localUpdatedMs ||
+            (!_reducerAccumulator.hasAppliedEvent && _events.isEmpty));
+
+    if (remoteAuthoritativeTerminal) {
+      final nextOverrideSeq = math.max(remote.lastAckedSeq, remote.lastCompletedSeq);
+      final nextZeroAgents = remote.activeAgentCount == 0;
+      if (_remoteTerminalStateOverride != remote.state ||
+          _remoteOverrideSeq != nextOverrideSeq ||
+          _remoteZeroActiveAgentsOverride != nextZeroAgents) {
+        overrideChanged = true;
+      }
+      _remoteTerminalStateOverride = remote.state;
+      _remoteOverrideSeq = nextOverrideSeq;
+      _remoteZeroActiveAgentsOverride = nextZeroAgents;
+      updateStateFromRemote = true;
+      updateAgentsFromRemote = true;
+    } else if (_events.isNotEmpty &&
+        !remote.state.isActive &&
+        !_state.sessionState.isActive &&
+        remote.activeAgentCount == 0 &&
+        _session.activeAgentCount > 0) {
+      if (!_remoteZeroActiveAgentsOverride) {
+        overrideChanged = true;
+      }
+      _remoteZeroActiveAgentsOverride = true;
+      updateAgentsFromRemote = true;
+    } else if (remote.state.isActive && (remote.lastAckedSeq > _state.lastSeq || remoteUpdatedMs > localUpdatedMs)) {
+      if (_remoteTerminalStateOverride != null || _remoteZeroActiveAgentsOverride || _remoteOverrideSeq != 0) {
+        overrideChanged = true;
+      }
+      _remoteTerminalStateOverride = null;
+      _remoteZeroActiveAgentsOverride = false;
+      _remoteOverrideSeq = 0;
+    }
+
+    final nextState = updateStateFromRemote ? remote.state : _session.state;
+    final nextActiveAgentCount = updateAgentsFromRemote ? remote.activeAgentCount : _session.activeAgentCount;
+
     final changed =
         _session.title != nextTitle ||
         _session.hasHistory != nextHasHistory ||
@@ -337,7 +406,7 @@ class WorkSessionController extends ChangeNotifier {
         _session.engineId != remote.engineId ||
         _session.pinned != remote.pinned ||
         _session.lastPreview != remote.lastPreview ||
-        _session.activeAgentCount != remote.activeAgentCount ||
+        _session.activeAgentCount != nextActiveAgentCount ||
         _session.filesChanged != remote.filesChanged ||
         _session.additions != remote.additions ||
         _session.deletions != remote.deletions ||
@@ -347,7 +416,7 @@ class WorkSessionController extends ChangeNotifier {
         _session.lastReadAtMs != nextLastReadAtMs ||
         _session.queuedCount != nextQueuedCount ||
         _session.archived != nextArchived ||
-        (_events.isEmpty && _session.state != remote.state);
+        _session.state != nextState;
     _session = _session.copyWith(
       workspacePath: remote.workspacePath,
       workspaceName: nextWorkspaceName,
@@ -363,7 +432,7 @@ class WorkSessionController extends ChangeNotifier {
       engineId: remote.engineId,
       pinned: remote.pinned,
       lastPreview: remote.lastPreview.isNotEmpty ? remote.lastPreview : _session.lastPreview,
-      activeAgentCount: _events.isEmpty ? remote.activeAgentCount : _session.activeAgentCount,
+      activeAgentCount: nextActiveAgentCount,
       filesChanged: _events.isEmpty ? remote.filesChanged : _session.filesChanged,
       additions: _events.isEmpty ? remote.additions : _session.additions,
       deletions: _events.isEmpty ? remote.deletions : _session.deletions,
@@ -373,10 +442,21 @@ class WorkSessionController extends ChangeNotifier {
       lastReadAtMs: nextLastReadAtMs,
       queuedCount: nextQueuedCount,
       archived: nextArchived,
-      state: _events.isEmpty ? remote.state : _session.state,
+      state: nextState,
       updatedAt: remote.updatedAt.isAfter(_session.updatedAt) ? remote.updatedAt : _session.updatedAt,
     );
-    if (changed) notifyListeners();
+    final stateTransitioned = prevState != _session.state || prevEffectiveState != sessionState;
+    final activeAgentCountTransitioned =
+        prevActiveAgentCount != _session.activeAgentCount || prevEffectiveActiveAgents != activeAgentCount;
+    if (stateTransitioned) {
+      _syncBackgroundTask();
+    }
+    if (stateTransitioned || activeAgentCountTransitioned) {
+      _onSessionChanged?.call(_session);
+    }
+    if (changed || overrideChanged || stateTransitioned || activeAgentCountTransitioned) {
+      notifyListeners();
+    }
   }
 
   /// Loads persisted events and pending outbox entries from SQLite.
@@ -405,6 +485,11 @@ class WorkSessionController extends ChangeNotifier {
     _pendingOutbox = storedOutbox;
     _loaded = true;
     _recomputeState();
+    if (_remoteOverrideSeq > 0 && _state.lastSeq >= _remoteOverrideSeq) {
+      _remoteTerminalStateOverride = null;
+      _remoteZeroActiveAgentsOverride = false;
+      _remoteOverrideSeq = 0;
+    }
     notifyListeners();
   }
 
@@ -594,17 +679,80 @@ class WorkSessionController extends ChangeNotifier {
 
     var maxSeq = prevSession.lastAckedSeq;
     var maxTsMs = prevSession.updatedAt.millisecondsSinceEpoch;
+    var maxEvTsMs = 0;
     var nextCompletedSeq = prevSession.lastCompletedSeq;
     var nextCompletedAtMs = prevSession.lastCompletedAtMs;
+    var sawActiveEventAfterOverride = false;
+    var sawStateEvent = false;
+    var sawAgentOrTurnStartEvent = false;
     for (final ev in newEvents) {
       if (ev.seq > maxSeq) maxSeq = ev.seq;
       if (ev.tsMs > maxTsMs) maxTsMs = ev.tsMs;
+      if (ev.tsMs > maxEvTsMs) maxEvTsMs = ev.tsMs;
       if ((ev.type == 'turn.completed' || ev.type == 'turn.failed') && ev.seq > nextCompletedSeq) {
         nextCompletedSeq = ev.seq;
         nextCompletedAtMs = ev.tsMs;
       }
+      if (ev.type == 'turn.completed' ||
+          ev.type == 'turn.failed' ||
+          ev.type == 'turn.interrupted' ||
+          ev.type == 'session.state_changed' ||
+          ev.type == 'session.state' ||
+          ev.type == 'turn.started') {
+        sawStateEvent = true;
+      }
+      if (ev.type == 'turn.started' || ev.type == 'agent.spawned') {
+        sawAgentOrTurnStartEvent = true;
+      }
+      if ((_remoteTerminalStateOverride != null || _remoteZeroActiveAgentsOverride) &&
+          ev.seq > _remoteOverrideSeq &&
+          (ev.type == 'turn.started' ||
+              ev.type == 'approval.requested' ||
+              ((ev.type == 'session.state_changed' ||
+                      ev.type == 'session.state' ||
+                      ev.type == 'session.snapshot_reset') &&
+                  WorkSessionState.fromWire(
+                    ev.payload['state'] ?? ev.payload['status'],
+                    WorkSessionState.idle,
+                  ).isActive))) {
+        sawActiveEventAfterOverride = true;
+      }
     }
     if (_state.lastSeq > maxSeq) maxSeq = _state.lastSeq;
+
+    if (!_state.sessionState.isActive && _remoteAgents.any((a) => a.isActive)) {
+      final terminalStatus = _state.sessionState == WorkSessionState.error ? 'failed' : 'completed';
+      final terminalAction = _state.sessionState == WorkSessionState.error ? 'Session error' : 'Turn completed';
+      _remoteAgents = [
+        for (final a in _remoteAgents)
+          if (a.isActive)
+            a.copyWith(
+              status: terminalStatus,
+              currentAction: a.currentAction.isNotEmpty && a.currentAction != 'running'
+                  ? a.currentAction
+                  : terminalAction,
+              updatedAtMs: maxEvTsMs >= a.updatedAtMs ? maxEvTsMs : a.updatedAtMs,
+              completedAtMs: a.completedAtMs ?? (maxEvTsMs >= a.startedAtMs ? maxEvTsMs : a.startedAtMs),
+            )
+          else
+            a,
+      ];
+    }
+
+    final caughtUpToOverride = _remoteOverrideSeq > 0 && _state.lastSeq >= _remoteOverrideSeq;
+    if (caughtUpToOverride || (sawActiveEventAfterOverride && _state.sessionState.isActive)) {
+      _remoteTerminalStateOverride = null;
+      _remoteZeroActiveAgentsOverride = false;
+      _remoteOverrideSeq = 0;
+    } else {
+      if (sawStateEvent) {
+        _remoteTerminalStateOverride = null;
+        _remoteOverrideSeq = 0;
+      }
+      if (sawAgentOrTurnStartEvent) {
+        _remoteZeroActiveAgentsOverride = false;
+      }
+    }
 
     var latestPreview = prevSession.lastPreview;
     for (var i = _state.entries.length - 1; i >= 0; i--) {
@@ -623,7 +771,7 @@ class WorkSessionController extends ChangeNotifier {
         ? true
         : prevSession.hasHistory;
     _session = prevSession.copyWith(
-      state: _state.sessionState,
+      state: sessionState,
       lastAckedSeq: maxSeq,
       unreadApprovals: _state.pendingApprovals.length,
       totalInputTokens: _state.totalInputTokens,
@@ -1580,6 +1728,7 @@ class WorkSessionController extends ChangeNotifier {
       next.add(created);
     }
     _remoteAgents = next;
+    _remoteZeroActiveAgentsOverride = false;
     _session = _session.copyWith(activeAgentCount: activeAgentCount);
     await _persistSessionNow();
     _onSessionChanged?.call(_session);
@@ -1864,6 +2013,9 @@ class WorkSessionController extends ChangeNotifier {
     if (transport != null && transport.isConnected) {
       try {
         await transport.sendRpc(kind, params, clientMsgId: clientMsgId);
+        if (kind == 'turn.start') {
+          _clearRemoteStateOverrides();
+        }
         return;
       } catch (e) {
         _lastError = e.toString();
@@ -1883,6 +2035,9 @@ class WorkSessionController extends ChangeNotifier {
     required String clientMsgId,
     required Map<String, dynamic> params,
   }) async {
+    if (kind == 'turn.start') {
+      _clearRemoteStateOverrides();
+    }
     final item = WorkOutboxItem(
       id: newId(),
       sessionId: _session.id,
@@ -1899,6 +2054,12 @@ class WorkSessionController extends ChangeNotifier {
       _rebuildStateFromAccumulator();
       _notifyImmediate();
     }
+  }
+
+  void _clearRemoteStateOverrides() {
+    _remoteTerminalStateOverride = null;
+    _remoteZeroActiveAgentsOverride = false;
+    _remoteOverrideSeq = 0;
   }
 
   static bool isTransportDisconnectError(Object error, {required bool transportConnected}) =>
@@ -2026,7 +2187,7 @@ class WorkSessionController extends ChangeNotifier {
   }
 
   void _syncBackgroundTask() {
-    final shouldBeActive = _state.sessionState.isActive;
+    final shouldBeActive = sessionState.isActive;
     if (shouldBeActive && !_backgroundActive) {
       _backgroundActive = true;
       unawaited(BackgroundGeneration.start('work:${_session.id}'));

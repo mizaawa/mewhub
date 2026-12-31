@@ -22,7 +22,7 @@ for raw in sys.stdin:
     rid = msg.get("id")
     params = msg.get("params") or {}
     if m == "initialize":
-        if params.get("clientInfo", {}).get("version") != "2.9.3":
+        if params.get("clientInfo", {}).get("version") != "2.9.4":
             print(json.dumps({"jsonrpc":"2.0","id":rid,"error":{"code":-32602,"message":"bad version"}}), flush=True)
             continue
         print(json.dumps({"jsonrpc":"2.0","id":rid,"result":{"serverInfo":{"name":"fake-codex"}}}), flush=True)

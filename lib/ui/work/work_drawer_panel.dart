@@ -94,6 +94,7 @@ class _WorkDrawerPanelState extends State<WorkDrawerPanel> {
   String? _hoveredFolderId;
   String? _hoveredSessionId;
   bool _refreshing = false;
+  String? _lastRefreshedNodeId;
 
   @override
   void initState() {
@@ -105,6 +106,7 @@ class _WorkDrawerPanelState extends State<WorkDrawerPanel> {
       Future<void>.microtask(() async {
         if (!mounted) return;
         final work = context.read<WorkAppState>();
+        _lastRefreshedNodeId = work.activeNodeId ?? '';
         await _refreshAll(work, silent: true);
       }),
     );
@@ -923,6 +925,16 @@ class _WorkDrawerPanelState extends State<WorkDrawerPanel> {
     final nodeSessions = activeNode == null ? const <WorkSession>[] : work.sessionsForNode(activeNode.id);
     final historySessions = nodeSessions.where((s) => !work.isUntouchedEmptySession(s)).toList();
     final activeNodeId = activeNode?.id ?? '';
+    if (widget.embedded && activeNodeId.isNotEmpty && _lastRefreshedNodeId != activeNodeId) {
+      final isInitial = _lastRefreshedNodeId == null;
+      _lastRefreshedNodeId = activeNodeId;
+      if (!isInitial) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          unawaited(_refreshAll(context.read<WorkAppState>(), silent: true));
+        });
+      }
+    }
     final grouped = activeNode == null
         ? (projects: const <_FolderGroup>[], scratchSessions: const <WorkSession>[])
         : _buildFolderGroups(activeNodeId, work, workspaces, historySessions);
@@ -1485,9 +1497,8 @@ class _WorkDrawerPanelState extends State<WorkDrawerPanel> {
     for (final session in folder.sessions) {
       final controller = work.controllerForSession(session.id);
       pendingApprovals += controller != null ? controller.pendingApprovals.length : session.unreadApprovals;
-      final state = controller != null ? controller.sessionState : session.state;
-      final activeAgents = controller != null ? controller.activeAgentCount : session.activeAgentCount;
-      final isRunning = state.isActive || activeAgents > 0;
+      final state = work.effectiveSessionState(session);
+      final isRunning = state.isActive;
       if (isRunning) {
         runningCount++;
       } else if (work.isSessionUnread(session)) {
@@ -1976,9 +1987,8 @@ class _WorkDrawerPanelState extends State<WorkDrawerPanel> {
     final dark = theme.brightness == Brightness.dark;
     final controller = work.controllerForSession(session.id);
     final pendingApprovals = controller != null ? controller.pendingApprovals.length : session.unreadApprovals;
-    final effectiveState = controller != null ? controller.sessionState : session.state;
-    final activeAgents = controller != null ? controller.activeAgentCount : session.activeAgentCount;
-    final isRunning = effectiveState.isActive || activeAgents > 0;
+    final effectiveState = work.effectiveSessionState(session);
+    final isRunning = effectiveState.isActive;
     final hasUnreadCompletion = work.isSessionUnread(session);
     final additions = controller != null && (controller.totalAdditions > 0 || controller.totalDeletions > 0)
         ? controller.totalAdditions

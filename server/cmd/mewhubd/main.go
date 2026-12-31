@@ -32,7 +32,7 @@ import (
 )
 
 var (
-	version            = "2.9.3"
+	version            = "2.9.4"
 	codexVersion       = "0.180.0"
 	pinnedUpdatePubKey = ""
 )

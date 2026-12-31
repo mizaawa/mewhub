@@ -873,6 +873,22 @@ class WorkEventReducerAccumulator {
     }
   }
 
+  void _finalizeActiveAgents(WorkEvent ev, {required String status, required String action}) {
+    for (final entry in _agentsById.entries.toList()) {
+      final agent = entry.value;
+      if (!agent.isActive) continue;
+      _agentsById[entry.key] = agent.copyWith(
+        status: status,
+        currentAction: agent.currentAction.isNotEmpty && agent.currentAction != 'running'
+            ? agent.currentAction
+            : action,
+        updatedAtMs: ev.tsMs >= agent.updatedAtMs ? ev.tsMs : agent.updatedAtMs,
+        completedAtMs: agent.completedAtMs ?? (ev.tsMs >= agent.startedAtMs ? ev.tsMs : agent.startedAtMs),
+      );
+      _agentsDirty = true;
+    }
+  }
+
   /// Marks a locally cached approval as resolved without advancing [lastSeq],
   /// used to self-heal stale cards rejected by the daemon as no longer pending.
   bool evictStaleApproval(
@@ -1092,6 +1108,11 @@ class WorkEventReducerAccumulator {
             note: _sessionState == WorkSessionState.error ? 'Session entered error state' : 'Session returned to idle',
             ignoreTurnId: true,
           );
+          _finalizeActiveAgents(
+            ev,
+            status: _sessionState == WorkSessionState.error ? 'failed' : 'completed',
+            action: _sessionState == WorkSessionState.error ? 'Session error' : 'Turn completed',
+          );
         }
 
       case 'turn.started':
@@ -1159,6 +1180,11 @@ class WorkEventReducerAccumulator {
         final isFailed = status == 'failed' || status == 'error' || errMsg.isNotEmpty;
         _clearRetrying(ev.turnId);
         _expirePendingApprovals(ev, note: isFailed ? 'Turn failed' : 'Turn completed');
+        _finalizeActiveAgents(
+          ev,
+          status: isFailed ? 'failed' : 'completed',
+          action: isFailed ? 'Turn failed' : 'Turn completed',
+        );
         if (isFailed) {
           _sessionState = WorkSessionState.error;
           if (errMsg.isNotEmpty) {
@@ -1181,6 +1207,7 @@ class WorkEventReducerAccumulator {
       case 'turn.interrupted':
         _clearRetrying(ev.turnId);
         _expirePendingApprovals(ev, note: 'Turn interrupted');
+        _finalizeActiveAgents(ev, status: 'cancelled', action: 'Interrupted');
         if (_sessionState == WorkSessionState.running ||
             _sessionState == WorkSessionState.waitingApproval ||
             _sessionState == WorkSessionState.waitingInput) {
@@ -1204,6 +1231,7 @@ class WorkEventReducerAccumulator {
       case 'turn.failed':
         _clearRetrying(ev.turnId);
         _expirePendingApprovals(ev, note: 'Turn failed');
+        _finalizeActiveAgents(ev, status: 'failed', action: 'Turn failed');
         _sessionState = WorkSessionState.error;
         final turnMap = asMap(p['turn']);
         var msg = WorkEventReducer._extractErrorMessage(p['error']);
