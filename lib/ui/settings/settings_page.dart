@@ -133,7 +133,7 @@ class SettingsPage extends StatelessWidget {
 
     return Scaffold(
       body: CustomScrollView(
-        scrollCacheExtent: const ScrollCacheExtent.pixels(1000),
+        cacheExtent: 1000,
         slivers: [
           SliverAppBar.large(title: Text(t('设置', 'Settings'))),
           SliverList.list(
