@@ -105,14 +105,17 @@ class MessageBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isUser = m.role == Role.user;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 6, 14, 6),
-      child: isUser ? _user(context) : _assistant(context),
+    return RepaintBoundary(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 6, 14, 6),
+        child: isUser ? _user(context) : _assistant(context),
+      ),
     );
   }
 
   Widget _user(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final simplifyShadow = MewPerf.shouldSimplifyShadows(context);
     final text = applyRegexes(m.text, assistant.regexes, RegexScope.user, visual: true);
     final images = m.parts.whereType<ImagePart>().toList();
     final docs = m.parts.whereType<DocumentPart>().toList();
@@ -135,7 +138,11 @@ class MessageBubble extends StatelessWidget {
           bottomRight: Radius.circular(8),
         ),
         boxShadow: [
-          BoxShadow(color: scheme.primary.withValues(alpha: 0.18), blurRadius: 14, offset: const Offset(0, 5)),
+          BoxShadow(
+            color: scheme.primary.withValues(alpha: simplifyShadow ? 0.14 : 0.18),
+            blurRadius: simplifyShadow ? 8 : 14,
+            offset: Offset(0, simplifyShadow ? 3 : 5),
+          ),
         ],
       ),
       child: Text(
@@ -416,6 +423,7 @@ class MessageBubble extends StatelessWidget {
         icon: favorite ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
         color: favorite ? scheme.primary : null,
         tooltip: favorite ? MewL10n.unbookmarkAction : MewL10n.bookmarkAction,
+        animateIconChange: true,
         onTap: () => onAction(MessageAction.favorite),
       ),
       _MiniButton(
@@ -448,81 +456,84 @@ class MessageBubble extends StatelessWidget {
   void _menu(BuildContext context) {
     FocusManager.instance.primaryFocus?.unfocus();
     final isAssistant = m.role == Role.assistant;
-    showModalBottomSheet<void>(
-      context: context,
-      builder: (ctx) {
-        final scheme = Theme.of(ctx).colorScheme;
-        Widget tile(IconData i, String label, MessageAction a, {String? subtitle, bool danger = false, Key? key}) {
-          final color = danger ? scheme.error : scheme.primary;
-          final textColor = danger ? scheme.error : null;
-          return Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-            child: ListTile(
-              key: key,
-              shape: RoundedRectangleBorder(borderRadius: MewRadius.rSm),
-              leading: Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(color: color.withValues(alpha: 0.12), shape: BoxShape.circle),
-                child: Icon(i, size: 18, color: color),
+    unawaited(
+      showModalBottomSheet<void>(
+        context: context,
+        builder: (ctx) {
+          final scheme = Theme.of(ctx).colorScheme;
+          Widget tile(IconData i, String label, MessageAction a, {String? subtitle, bool danger = false, Key? key}) {
+            final color = danger ? scheme.error : scheme.primary;
+            final textColor = danger ? scheme.error : null;
+            return Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+              child: ListTile(
+                key: key,
+                shape: RoundedRectangleBorder(borderRadius: MewRadius.rSm),
+                leading: Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(color: color.withValues(alpha: 0.12), shape: BoxShape.circle),
+                  child: Icon(i, size: 18, color: color),
+                ),
+                title: Text(
+                  label,
+                  style: TextStyle(color: textColor, fontWeight: FontWeight.w600),
+                ),
+                subtitle: subtitle == null ? null : Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  onAction(a);
+                },
               ),
-              title: Text(
-                label,
-                style: TextStyle(color: textColor, fontWeight: FontWeight.w600),
+            );
+          }
+
+          return SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  tile(Icons.copy_rounded, MewL10n.copyMarkdown, MessageAction.copy),
+                  tile(
+                    Icons.notes_rounded,
+                    MewL10n.copyPlainText,
+                    MessageAction.copyPlainText,
+                    key: const ValueKey('message-menu-copy-plain'),
+                  ),
+                  tile(
+                    favorite ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+                    favorite ? MewL10n.unbookmarkAction : MewL10n.bookmarkAction,
+                    MessageAction.favorite,
+                    key: const ValueKey('message-menu-bookmark'),
+                  ),
+                  tile(Icons.edit_outlined, t('编辑', 'Edit'), MessageAction.edit),
+                  if (isAssistant) tile(Icons.refresh_rounded, t('重新生成', 'Regenerate'), MessageAction.regenerate),
+                  tile(Icons.translate_rounded, t('翻译', 'Translate'), MessageAction.translate),
+                  if (isAssistant) tile(Icons.volume_up_outlined, t('朗读', 'Read aloud'), MessageAction.speak),
+                  tile(
+                    Icons.call_split_rounded,
+                    MewL10n.branchFromHere,
+                    MessageAction.branchFromHere,
+                    subtitle: MewL10n.branchFromHereSubtitle,
+                    key: const ValueKey('message-menu-branch-here'),
+                  ),
+                  tile(Icons.ios_share_rounded, t('分享', 'Share'), MessageAction.share),
+                  tile(Icons.delete_outline_rounded, t('删除', 'Delete'), MessageAction.delete, danger: true),
+                ],
               ),
-              subtitle: subtitle == null ? null : Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
-              onTap: () {
-                Navigator.pop(ctx);
-                onAction(a);
-              },
             ),
           );
-        }
-
-        return SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                tile(Icons.copy_rounded, MewL10n.copyMarkdown, MessageAction.copy),
-                tile(
-                  Icons.notes_rounded,
-                  MewL10n.copyPlainText,
-                  MessageAction.copyPlainText,
-                  key: const ValueKey('message-menu-copy-plain'),
-                ),
-                tile(
-                  favorite ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
-                  favorite ? MewL10n.unbookmarkAction : MewL10n.bookmarkAction,
-                  MessageAction.favorite,
-                  key: const ValueKey('message-menu-bookmark'),
-                ),
-                tile(Icons.edit_outlined, t('编辑', 'Edit'), MessageAction.edit),
-                if (isAssistant) tile(Icons.refresh_rounded, t('重新生成', 'Regenerate'), MessageAction.regenerate),
-                tile(Icons.translate_rounded, t('翻译', 'Translate'), MessageAction.translate),
-                if (isAssistant) tile(Icons.volume_up_outlined, t('朗读', 'Read aloud'), MessageAction.speak),
-                tile(
-                  Icons.call_split_rounded,
-                  MewL10n.branchFromHere,
-                  MessageAction.branchFromHere,
-                  subtitle: MewL10n.branchFromHereSubtitle,
-                  key: const ValueKey('message-menu-branch-here'),
-                ),
-                tile(Icons.ios_share_rounded, t('分享', 'Share'), MessageAction.share),
-                tile(Icons.delete_outline_rounded, t('删除', 'Delete'), MessageAction.delete, danger: true),
-              ],
-            ),
-          ),
-        );
-      },
+        },
+      ),
     );
   }
 }
 
 /// Message actions under a bubble. They fade up once, at the moment a reply
 /// finishes streaming; messages that scroll back into view (or are opened
-/// from history) show them straight away instead of replaying the entrance.
+/// from history) show them straight away with zero AnimationController or
+/// Opacity layer overhead.
 class _FooterReveal extends StatefulWidget {
   const _FooterReveal({required this.child});
 
@@ -534,29 +545,38 @@ class _FooterReveal extends StatefulWidget {
 }
 
 class _FooterRevealState extends State<_FooterReveal> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 380),
-    value: widget.child == null ? 0 : 1,
-  );
+  AnimationController? _c;
+  bool _animating = false;
+
+  void _startReveal() {
+    final c = _c ??= AnimationController(vsync: this, duration: const Duration(milliseconds: 380))
+      ..addStatusListener((status) {
+        if (status == AnimationStatus.completed && mounted && _animating) {
+          setState(() => _animating = false);
+        }
+      });
+    _animating = true;
+    unawaited(c.forward(from: 0));
+  }
 
   @override
   void didUpdateWidget(_FooterReveal oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.child == null && widget.child != null) {
       if (MediaQuery.disableAnimationsOf(context)) {
-        _c.value = 1;
+        _animating = false;
       } else {
-        _c.forward(from: 0);
+        _startReveal();
       }
     } else if (widget.child == null) {
-      _c.value = 0;
+      _animating = false;
+      _c?.stop();
     }
   }
 
   @override
   void dispose() {
-    _c.dispose();
+    _c?.dispose();
     super.dispose();
   }
 
@@ -564,13 +584,17 @@ class _FooterRevealState extends State<_FooterReveal> with SingleTickerProviderS
   Widget build(BuildContext context) {
     final child = widget.child;
     if (child == null) return const SizedBox(height: 4);
+    final controller = _c;
+    if (!_animating || controller == null || controller.isCompleted) {
+      return child;
+    }
     return AnimatedBuilder(
-      animation: _c,
-      builder: (context, child) {
-        final v = Curves.easeOutCubic.transform(_c.value);
+      animation: controller,
+      builder: (context, inner) {
+        final v = Curves.easeOutCubic.transform(controller.value);
         return Opacity(
           opacity: v,
-          child: Transform.translate(offset: Offset(0, (1 - v) * 4), child: child),
+          child: Transform.translate(offset: Offset(0, (1 - v) * 4), child: inner),
         );
       },
       child: child,
@@ -579,26 +603,37 @@ class _FooterRevealState extends State<_FooterReveal> with SingleTickerProviderS
 }
 
 class _MiniButton extends StatelessWidget {
-  const _MiniButton({super.key, required this.icon, this.onTap, this.color, this.tooltip});
+  const _MiniButton({
+    super.key,
+    required this.icon,
+    this.onTap,
+    this.color,
+    this.tooltip,
+    this.animateIconChange = false,
+  });
   final IconData icon;
   final VoidCallback? onTap;
   final Color? color;
   final String? tooltip;
+  final bool animateIconChange;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final c = color ?? scheme.onSurfaceVariant.withValues(alpha: onTap == null ? 0.3 : 0.78);
+    final iconWidget = Icon(icon, key: animateIconChange ? ValueKey('$icon$color') : null, size: 17, color: c);
     final btn = Pressable(
       onTap: onTap,
       scale: 0.85,
       child: Padding(
         padding: const EdgeInsets.all(6),
-        child: AnimatedSwitcher(
-          duration: MewMotion.duration(context, MewMotion.fast),
-          transitionBuilder: (child, a) => ScaleTransition(scale: a, child: child),
-          child: Icon(icon, key: ValueKey('$icon$color'), size: 17, color: c),
-        ),
+        child: animateIconChange
+            ? AnimatedSwitcher(
+                duration: MewMotion.duration(context, MewMotion.fast),
+                transitionBuilder: (child, a) => ScaleTransition(scale: a, child: child),
+                child: iconWidget,
+              )
+            : iconWidget,
       ),
     );
     return tooltip == null ? btn : Tooltip(message: tooltip!, child: btn);
@@ -610,13 +645,22 @@ class _Thumb extends StatelessWidget {
   final String url;
 
   @override
-  Widget build(BuildContext context) => GestureDetector(
-    onTap: () => openImageViewer(context, url),
-    child: ClipRRect(
-      borderRadius: MewRadius.rSm,
-      child: Image(image: imageProviderFor(url), width: 110, height: 110, fit: BoxFit.cover),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final cachePx = (110 * MediaQuery.devicePixelRatioOf(context)).round().clamp(110, 440);
+    return GestureDetector(
+      onTap: () => openImageViewer(context, url),
+      child: ClipRRect(
+        borderRadius: MewRadius.rSm,
+        child: Image(
+          image: ResizeImage.resizeIfNeeded(cachePx, cachePx, imageProviderFor(url)),
+          width: 110,
+          height: 110,
+          fit: BoxFit.cover,
+          filterQuality: FilterQuality.medium,
+        ),
+      ),
+    );
+  }
 }
 
 class _DocChip extends StatelessWidget {
@@ -707,21 +751,23 @@ class _ServerToolChipState extends State<_ServerToolChip> {
             _ => t('搜索已启动', 'Starting search'),
           }}$seconds${q.toString().isEmpty ? '' : ': $q'}'
         : '${toolLabel(part.name)}${q.toString().isEmpty ? '' : ': $q'}';
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Row(
-        children: [
-          Icon(toolIcon(part.name), size: 16, color: scheme.primary),
-          const SizedBox(width: 6),
-          Flexible(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.labelMedium?.copyWith(color: scheme.onSurfaceVariant),
+    return RepaintBoundary(
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Row(
+          children: [
+            Icon(toolIcon(part.name), size: 16, color: scheme.primary),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(color: scheme.onSurfaceVariant),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

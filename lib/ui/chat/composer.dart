@@ -194,24 +194,49 @@ class ComposerState extends State<Composer> {
       _toolsOpen = false;
     });
     var photos = <ImagePart>[];
-    final kept = <String>[];
+    final kept = <String>{};
     try {
       photos = await picker();
-      for (var i = 0; i < photos.length; i++) {
-        if (!mounted) break;
+      if (photos.isEmpty || !mounted) return;
+      if (photos.length == 1) {
         final edited = await Navigator.of(context).push<String>(
           MaterialPageRoute(
             // A dialog route: no edge back-swipe while a corner is dragged.
             fullscreenDialog: true,
-            builder: (_) => ImageEditorPage(key: ValueKey('composer-photo-editor-$i'), imageUrl: photos[i].url),
+            builder: (_) => ImageEditorPage(key: const ValueKey('composer-photo-editor-0'), imageUrl: photos.first.url),
           ),
         );
-        if (edited == null) break;
-        if (mounted) {
-          setState(() => _attachments.add(ImagePart(edited)));
-          kept.add(edited);
-        } else {
-          await Attachments.deleteStored(edited);
+        if (edited != null) {
+          if (mounted) {
+            setState(() => _attachments.add(ImagePart(edited)));
+            kept.add(edited);
+          } else {
+            await Attachments.deleteStored(edited);
+          }
+        }
+      } else {
+        final editedList = await Navigator.of(context).push<List<String>>(
+          MaterialPageRoute(
+            fullscreenDialog: true,
+            builder: (_) => ImageBatchEditorPage(
+              key: const ValueKey('composer-batch-photo-editor'),
+              imageUrls: [for (final photo in photos) photo.url],
+            ),
+          ),
+        );
+        if (editedList != null && editedList.isNotEmpty) {
+          if (mounted) {
+            setState(() {
+              for (final url in editedList) {
+                _attachments.add(ImagePart(url));
+              }
+            });
+            kept.addAll(editedList);
+          } else {
+            for (final url in editedList) {
+              await Attachments.deleteStored(url);
+            }
+          }
         }
       }
     } catch (e) {
@@ -226,19 +251,94 @@ class ComposerState extends State<Composer> {
       }
     } finally {
       try {
-        for (final photo in photos) {
-          await Attachments.deleteStored(photo.url);
-        }
-        if (!mounted) {
-          for (final image in kept) {
-            await Attachments.deleteStored(image);
-          }
+        final toDelete = <String>{
+          for (final photo in photos)
+            if (!mounted || !kept.contains(photo.url)) photo.url,
+          if (!mounted) ...kept,
+        };
+        for (final path in toDelete) {
+          await Attachments.deleteStored(path);
         }
       } catch (e) {
         debugPrint('Unable to remove temporary photo: $e');
       } finally {
         if (mounted) setState(() => _busy = false);
       }
+    }
+  }
+
+  Future<void> _reeditAttachedImages(int tappedAttachmentIndex) async {
+    if (_busy || !mounted) return;
+    final imageIndices = <int>[
+      for (var i = 0; i < _attachments.length; i++)
+        if (_attachments[i] is ImagePart) i,
+    ];
+    final initialImagePos = imageIndices.indexOf(tappedAttachmentIndex);
+    if (initialImagePos < 0) return;
+
+    final originalUrls = [for (final idx in imageIndices) (_attachments[idx] as ImagePart).url];
+    unfocus();
+    setState(() => _busy = true);
+    List<String>? updated;
+    try {
+      if (originalUrls.length == 1) {
+        final edited = await Navigator.of(context).push<String>(
+          MaterialPageRoute(
+            fullscreenDialog: true,
+            builder: (_) =>
+                ImageEditorPage(key: const ValueKey('composer-photo-editor-0'), imageUrl: originalUrls.first),
+          ),
+        );
+        if (edited != null) updated = [edited];
+      } else {
+        updated = await Navigator.of(context).push<List<String>>(
+          MaterialPageRoute(
+            fullscreenDialog: true,
+            builder: (_) => ImageBatchEditorPage(
+              key: const ValueKey('composer-batch-photo-editor'),
+              imageUrls: originalUrls,
+              initialIndex: initialImagePos,
+            ),
+          ),
+        );
+      }
+      if (updated == null) return;
+      if (!mounted) {
+        for (final url in updated) {
+          if (!originalUrls.contains(url)) await Attachments.deleteStored(url);
+        }
+        return;
+      }
+      final updatedList = updated;
+      final keptSet = updatedList.toSet();
+      setState(() {
+        var nextImg = 0;
+        final rebuilt = <Part>[];
+        for (final part in _attachments) {
+          if (part is ImagePart) {
+            if (nextImg < updatedList.length) {
+              rebuilt.add(ImagePart(updatedList[nextImg++]));
+            }
+          } else {
+            rebuilt.add(part);
+          }
+        }
+        while (nextImg < updatedList.length) {
+          rebuilt.add(ImagePart(updatedList[nextImg++]));
+        }
+        _attachments
+          ..clear()
+          ..addAll(rebuilt);
+      });
+      for (final oldUrl in originalUrls) {
+        if (!keptSet.contains(oldUrl)) {
+          await Attachments.deleteStored(oldUrl);
+        }
+      }
+    } catch (e) {
+      if (mounted) toast(context, '$e', error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -394,8 +494,9 @@ class ComposerState extends State<Composer> {
                             ),
                           ),
                         ),
+                        const SizedBox(width: 6),
                         Padding(
-                          padding: const EdgeInsets.only(top: 7),
+                          padding: const EdgeInsets.only(top: 8),
                           child: _ExpandButton(onTap: _openFullEditor),
                         ),
                       ],
@@ -405,7 +506,7 @@ class ComposerState extends State<Composer> {
                     padding: const EdgeInsets.fromLTRB(7, 0, 7, 7),
                     child: LayoutBuilder(
                       builder: (context, rowBox) {
-                        final compact = rowBox.maxWidth < 330;
+                        final compact = rowBox.maxWidth < (widget.supportsReasoning ? 360 : 330);
                         final iconGap = compact ? 0.0 : 2.0;
                         return Row(
                           children: [
@@ -487,21 +588,76 @@ class ComposerState extends State<Composer> {
 
   /// Pending attachments, shown inside the input card above the text.
   Widget _attachmentTray(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final mew = MewThemeColors.of(context);
+    final totalImages = _attachments.whereType<ImagePart>().length;
+    var imageOrdinal = 0;
+    final imageOrdinals = <int, int>{
+      for (var i = 0; i < _attachments.length; i++)
+        if (_attachments[i] is ImagePart) i: ++imageOrdinal,
+    };
+
     return SizedBox(
-      height: 80,
+      height: 84,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
         itemCount: _attachments.length,
-        separatorBuilder: (context, i) => const SizedBox(width: 8),
+        separatorBuilder: (context, i) => const SizedBox(width: 10),
         itemBuilder: (context, i) {
           final a = _attachments[i];
           final Widget content;
           if (a is ImagePart) {
-            content = ClipRRect(
-              borderRadius: MewRadius.rSm,
-              child: Image(image: imageProviderFor(a.url), width: 64, height: 64, fit: BoxFit.cover),
+            final order = imageOrdinals[i] ?? 1;
+            content = Tooltip(
+              message: t('点击编辑图片', 'Tap to edit photo'),
+              child: Pressable(
+                key: ValueKey('composer-attachment-image-$i'),
+                onTap: () => _reeditAttachedImages(i),
+                scale: 0.95,
+                child: Container(
+                  width: 64,
+                  height: 64,
+                  decoration: BoxDecoration(
+                    borderRadius: MewRadius.rSm,
+                    border: Border.all(color: mew.cardBorder.withValues(alpha: 0.92), width: 0.9),
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(MewRadius.sm - 0.8),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Image(image: imageProviderFor(a.url), width: 64, height: 64, fit: BoxFit.cover),
+                        if (totalImages > 1)
+                          Positioned(
+                            left: 4,
+                            bottom: 4,
+                            child: Container(
+                              constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
+                              padding: const EdgeInsets.symmetric(horizontal: 4),
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.62),
+                                borderRadius: MewRadius.rPill,
+                              ),
+                              child: Text(
+                                '$order',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  fontSize: 9.5,
+                                  height: 1.0,
+                                  fontWeight: FontWeight.w800,
+                                  color: Colors.white,
+                                  fontFeatures: const [FontFeature.tabularFigures()],
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             );
           } else {
             final name = a is DocumentPart ? a.fileName : 'file';
@@ -509,7 +665,11 @@ class ComposerState extends State<Composer> {
               width: 128,
               height: 64,
               padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-              decoration: BoxDecoration(color: scheme.surfaceContainerHigh, borderRadius: MewRadius.rSm),
+              decoration: BoxDecoration(
+                color: scheme.surfaceContainerHigh,
+                borderRadius: MewRadius.rSm,
+                border: Border.all(color: mew.subtleBorder, width: 0.8),
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -519,7 +679,7 @@ class ComposerState extends State<Composer> {
                     name,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(height: 1.2),
+                    style: theme.textTheme.labelSmall?.copyWith(height: 1.2),
                   ),
                 ],
               ),
@@ -534,16 +694,19 @@ class ComposerState extends State<Composer> {
                 Positioned(
                   right: -4,
                   top: -4,
-                  child: Pressable(
-                    onTap: () => setState(() => _attachments.removeAt(i)),
-                    child: Container(
-                      padding: const EdgeInsets.all(3),
-                      decoration: BoxDecoration(
-                        color: scheme.inverseSurface,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: scheme.surfaceContainerLowest, width: 1.5),
+                  child: Tooltip(
+                    message: t('移除附件', 'Remove attachment'),
+                    child: Pressable(
+                      onTap: () => setState(() => _attachments.removeAt(i)),
+                      child: Container(
+                        padding: const EdgeInsets.all(3),
+                        decoration: BoxDecoration(
+                          color: scheme.inverseSurface,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: scheme.surfaceContainerLowest, width: 1.5),
+                        ),
+                        child: Icon(Icons.close_rounded, size: 12, color: scheme.onInverseSurface),
                       ),
-                      child: Icon(Icons.close_rounded, size: 12, color: scheme.onInverseSurface),
                     ),
                   ),
                 ),
@@ -811,7 +974,7 @@ class _ModelChip extends StatelessWidget {
                   ),
                 ),
               ),
-              const SizedBox(width: 1),
+              const SizedBox(width: 2),
               Icon(Icons.unfold_more_rounded, size: compact ? 14 : 15, color: scheme.onSurfaceVariant),
             ],
           ),
@@ -1259,7 +1422,7 @@ class _EntryCard extends StatelessWidget {
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 240),
         curve: Curves.easeOutCubic,
-        height: 54,
+        constraints: const BoxConstraints(minHeight: 54),
         padding: const EdgeInsets.fromLTRB(8, 7, 6, 7),
         decoration: BoxDecoration(
           color: active ? scheme.primary.withValues(alpha: 0.10) : scheme.secondaryContainer.withValues(alpha: 0.55),
@@ -1362,7 +1525,8 @@ class _ActionPill extends StatelessWidget {
         onTap: enabled ? onTap : null,
         scale: 0.94,
         child: Container(
-          height: 50,
+          constraints: const BoxConstraints(minHeight: 50),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
           decoration: BoxDecoration(color: scheme.surfaceContainerHigh, borderRadius: BorderRadius.circular(20)),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,

@@ -605,8 +605,8 @@ class _WorkDrawerPanelState extends State<WorkDrawerPanel> {
             ),
             title: Text(t('删除项目「${folder.label}」', 'Delete "${folder.label}"')),
             content: SingleChildScrollView(
-              child: SizedBox(
-                width: 340,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 340),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -997,7 +997,7 @@ class _WorkDrawerPanelState extends State<WorkDrawerPanel> {
       children: [
         // Top CTA row
         Padding(
-          padding: const EdgeInsets.fromLTRB(10, 6, 6, 6),
+          padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
           child: Row(
             children: [
               Expanded(
@@ -1007,6 +1007,7 @@ class _WorkDrawerPanelState extends State<WorkDrawerPanel> {
                     shape: const StadiumBorder(),
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
                     minimumSize: const Size(0, 34),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
                   onPressed: () => unawaited(_createSession(work, workspacePath: '_none')),
                   icon: const Icon(Icons.add_task_rounded, size: 16),
@@ -1019,22 +1020,25 @@ class _WorkDrawerPanelState extends State<WorkDrawerPanel> {
                 ),
               ),
               if (activeNode != null) ...[
-                const SizedBox(width: 4),
-                OutlinedButton.icon(
-                  key: const ValueKey('work-drawer-new-project'),
-                  style: OutlinedButton.styleFrom(
-                    shape: const StadiumBorder(),
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                    minimumSize: const Size(0, 34),
-                    side: BorderSide(color: mew.cardBorder, width: 0.9),
-                  ),
-                  onPressed: () => unawaited(showCreateProjectSheet(context, work)),
-                  icon: const Icon(Icons.create_new_folder_outlined, size: 15),
-                  label: Text(
-                    t('新建项目', 'Project'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 11.8),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: OutlinedButton.icon(
+                    key: const ValueKey('work-drawer-new-project'),
+                    style: OutlinedButton.styleFrom(
+                      shape: const StadiumBorder(),
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                      minimumSize: const Size(0, 34),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      side: BorderSide(color: mew.cardBorder, width: 0.9),
+                    ),
+                    onPressed: () => unawaited(showCreateProjectSheet(context, work)),
+                    icon: const Icon(Icons.create_new_folder_outlined, size: 15),
+                    label: Text(
+                      t('新建项目', 'Project'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 11.8),
+                    ),
                   ),
                 ),
                 const SizedBox(width: 2),
@@ -1042,6 +1046,7 @@ class _WorkDrawerPanelState extends State<WorkDrawerPanel> {
                   IconButton(
                     key: const ValueKey('work-drawer-toggle-all-folders'),
                     tooltip: allExpanded ? t('全部折起', 'Collapse all') : t('全部展开', 'Expand all'),
+                    style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
                     visualDensity: VisualDensity.compact,
                     constraints: const BoxConstraints.tightFor(width: 28, height: 28),
                     padding: EdgeInsets.zero,
@@ -1062,6 +1067,7 @@ class _WorkDrawerPanelState extends State<WorkDrawerPanel> {
                 IconButton(
                   key: const ValueKey('work-drawer-archived'),
                   tooltip: t('已归档任务', 'Archived tasks'),
+                  style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
                   visualDensity: VisualDensity.compact,
                   constraints: const BoxConstraints.tightFor(width: 28, height: 28),
                   padding: EdgeInsets.zero,
@@ -1071,6 +1077,7 @@ class _WorkDrawerPanelState extends State<WorkDrawerPanel> {
                 IconButton(
                   key: const ValueKey('work-drawer-refresh'),
                   tooltip: t('刷新项目与历史', 'Refresh projects & history'),
+                  style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
                   visualDensity: VisualDensity.compact,
                   constraints: const BoxConstraints.tightFor(width: 28, height: 28),
                   padding: EdgeInsets.zero,
@@ -1091,13 +1098,14 @@ class _WorkDrawerPanelState extends State<WorkDrawerPanel> {
         // Search filter
         if (activeNode != null)
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 2, 12, 8),
+            padding: const EdgeInsets.fromLTRB(10, 2, 10, 8),
             child: SizedBox(
               height: 36,
               child: TextField(
                 key: const ValueKey('work-drawer-search'),
                 controller: _searchCtrl,
                 autofocus: false,
+                textAlignVertical: TextAlignVertical.center,
                 style: theme.textTheme.bodySmall?.copyWith(fontSize: 12.6),
                 decoration: InputDecoration(
                   isDense: true,
@@ -1113,13 +1121,14 @@ class _WorkDrawerPanelState extends State<WorkDrawerPanel> {
                       ? null
                       : IconButton(
                           tooltip: t('清除搜索', 'Clear'),
+                          style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
                           iconSize: 15,
                           padding: EdgeInsets.zero,
                           constraints: const BoxConstraints.tightFor(width: 30, height: 30),
                           onPressed: _searchCtrl.clear,
                           icon: const Icon(Icons.close_rounded),
                         ),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  contentPadding: const EdgeInsets.fromLTRB(0, 8, 10, 8),
                   border: OutlineInputBorder(
                     borderRadius: MewRadius.rPill,
                     borderSide: BorderSide(color: mew.cardBorder.withValues(alpha: 0.8), width: 0.8),
@@ -1860,7 +1869,7 @@ class _WorkDrawerPanelState extends State<WorkDrawerPanel> {
                             child: Stack(
                               children: [
                                 Positioned(
-                                  left: 22,
+                                  left: 23.25,
                                   top: 6,
                                   bottom: 8,
                                   child: IgnorePointer(
@@ -2382,8 +2391,9 @@ class _WorkCompactFooter extends StatelessWidget {
 
     return Padding(
       key: const ValueKey('work-drawer-node-footer'),
-      padding: const EdgeInsets.fromLTRB(12, 6, 8, 2),
+      padding: const EdgeInsets.fromLTRB(10, 6, 10, 4),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Expanded(
             child: Material(
@@ -2406,53 +2416,59 @@ class _WorkCompactFooter extends StatelessWidget {
                   onClose();
                   unawaited(Navigator.of(context).pushNamed('/work/github'));
                 },
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 7,
-                        height: 7,
-                        decoration: BoxDecoration(
-                          color: githubConnected ? mew.success : scheme.outline,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Icon(
-                        Icons.hub_outlined,
-                        size: 14.5,
-                        color: githubConnected ? mew.success : scheme.onSurfaceVariant,
-                      ),
-                      const SizedBox(width: 5),
-                      Expanded(
-                        child: Text(
-                          githubLabel,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            fontSize: 11.4,
-                            fontWeight: FontWeight.w600,
-                            color: githubConnected ? scheme.onSurface : scheme.onSurfaceVariant,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 34),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 7,
+                          height: 7,
+                          decoration: BoxDecoration(
+                            color: githubConnected ? mew.success : scheme.outline,
+                            shape: BoxShape.circle,
                           ),
                         ),
-                      ),
-                      Icon(
-                        Icons.chevron_right_rounded,
-                        size: 15,
-                        color: scheme.onSurfaceVariant.withValues(alpha: 0.7),
-                      ),
-                    ],
+                        const SizedBox(width: 6),
+                        Icon(
+                          Icons.hub_outlined,
+                          size: 14.5,
+                          color: githubConnected ? mew.success : scheme.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 5),
+                        Expanded(
+                          child: Text(
+                            githubLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontSize: 11.4,
+                              fontWeight: FontWeight.w600,
+                              color: githubConnected ? scheme.onSurface : scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          size: 15,
+                          color: scheme.onSurfaceVariant.withValues(alpha: 0.7),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
           ),
-          const SizedBox(width: 2),
+          const SizedBox(width: 4),
           IconButton(
             key: const ValueKey('work-drawer-storage'),
             tooltip: t('存储与缓存管理', 'Storage & cache'),
+            style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
             visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+            padding: EdgeInsets.zero,
             onPressed: () {
               FocusManager.instance.primaryFocus?.unfocus();
               onClose();
@@ -2465,44 +2481,47 @@ class _WorkCompactFooter extends StatelessWidget {
             },
             icon: Icon(Icons.storage_rounded, size: 18.5, color: scheme.onSurfaceVariant),
           ),
-          Stack(
-            clipBehavior: Clip.none,
-            children: [
-              IconButton(
-                key: const ValueKey('work-drawer-node-settings'),
-                tooltip: t('云电脑详情与热更', 'Node details'),
-                visualDensity: VisualDensity.compact,
-                onPressed: () {
-                  FocusManager.instance.primaryFocus?.unfocus();
-                  onClose();
-                  if (node != null) {
-                    unawaited(
-                      Navigator.of(context)
-                          .push(MaterialPageRoute<void>(builder: (_) => WorkNodeDetailPage(nodeId: node.id))),
-                    );
-                  } else {
-                    unawaited(Navigator.of(context).pushNamed('/work/nodes'));
-                  }
-                },
-                icon: Icon(Icons.settings_outlined, size: 19, color: scheme.onSurfaceVariant),
-              ),
-              if (node != null)
-                Positioned(
-                  right: 7,
-                  top: 7,
-                  child: IgnorePointer(
-                    child: Container(
-                      width: 7,
-                      height: 7,
-                      decoration: BoxDecoration(
-                        color: dotColor,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: scheme.surface, width: 1.2),
+          IconButton(
+            key: const ValueKey('work-drawer-node-settings'),
+            tooltip: t('云电脑详情与热更', 'Node details'),
+            style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+            padding: EdgeInsets.zero,
+            onPressed: () {
+              FocusManager.instance.primaryFocus?.unfocus();
+              onClose();
+              if (node != null) {
+                unawaited(
+                  Navigator.of(context)
+                      .push(MaterialPageRoute<void>(builder: (_) => WorkNodeDetailPage(nodeId: node.id))),
+                );
+              } else {
+                unawaited(Navigator.of(context).pushNamed('/work/nodes'));
+              }
+            },
+            icon: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Icon(Icons.settings_outlined, size: 19, color: scheme.onSurfaceVariant),
+                if (node != null)
+                  Positioned(
+                    right: -2,
+                    top: -2,
+                    child: IgnorePointer(
+                      child: Container(
+                        width: 7,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          color: dotColor,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: scheme.surface, width: 1.2),
+                        ),
                       ),
                     ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         ],
       ),
@@ -2539,8 +2558,8 @@ class _BranchSessionDialogState extends State<_BranchSessionDialog> {
   Widget build(BuildContext context) => AlertDialog(
     title: Text(t('创建新分支任务', 'Create branched task')),
     content: SingleChildScrollView(
-      child: SizedBox(
-        width: 340,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 340),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2688,17 +2707,21 @@ class _ArchivedWorkSessionsSheetState extends State<_ArchivedWorkSessionsSheet> 
                     _loading
                         ? t('已归档任务', 'Archived tasks')
                         : t('已归档任务 (${_sessions.length})', 'Archived tasks (${_sessions.length})'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
                   ),
                 ),
                 IconButton(
                   tooltip: t('刷新', 'Refresh'),
+                  style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
                   visualDensity: VisualDensity.compact,
                   onPressed: _loading ? null : () => unawaited(_load()),
                   icon: const Icon(Icons.refresh_rounded, size: 19),
                 ),
                 IconButton(
                   tooltip: t('关闭', 'Close'),
+                  style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
                   visualDensity: VisualDensity.compact,
                   onPressed: () => Navigator.of(context).pop(),
                   icon: const Icon(Icons.close_rounded, size: 20),
@@ -2760,7 +2783,7 @@ class _ArchivedWorkSessionsSheetState extends State<_ArchivedWorkSessionsSheet> 
                       clipBehavior: Clip.antiAlias,
                       child: ListTile(
                         dense: true,
-                        contentPadding: const EdgeInsets.fromLTRB(12, 2, 4, 2),
+                        contentPadding: const EdgeInsets.fromLTRB(12, 2, 6, 2),
                         title: Text(
                           title,
                           maxLines: 1,
@@ -2782,6 +2805,8 @@ class _ArchivedWorkSessionsSheetState extends State<_ArchivedWorkSessionsSheet> 
                               key: ValueKey('work-unarchive-${s.id}'),
                               style: TextButton.styleFrom(
                                 visualDensity: VisualDensity.compact,
+                                minimumSize: const Size(0, 32),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                                 padding: const EdgeInsets.symmetric(horizontal: 8),
                               ),
                               onPressed: busy ? null : () => unawaited(_unarchive(s)),
@@ -2797,7 +2822,10 @@ class _ArchivedWorkSessionsSheetState extends State<_ArchivedWorkSessionsSheet> 
                             IconButton(
                               key: ValueKey('work-archived-delete-${s.id}'),
                               tooltip: t('永久删除', 'Delete permanently'),
+                              style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
                               visualDensity: VisualDensity.compact,
+                              constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+                              padding: EdgeInsets.zero,
                               onPressed: busy ? null : () => unawaited(_delete(s)),
                               icon: Icon(Icons.delete_outline_rounded, size: 18, color: scheme.error),
                             ),

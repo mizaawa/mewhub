@@ -353,13 +353,14 @@ class _ChatDrawerState extends State<ChatDrawer> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
+                  padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
                   child: FilledButton.tonalIcon(
                     key: const ValueKey('chat-drawer-new-chat'),
                     style: FilledButton.styleFrom(
                       shape: const StadiumBorder(),
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      minimumSize: const Size(0, 36),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                      minimumSize: const Size(0, 38),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
                     onPressed: () {
                       FocusManager.instance.primaryFocus?.unfocus();
@@ -372,7 +373,12 @@ class _ChatDrawerState extends State<ChatDrawer> {
                       t('新建聊天', 'New chat'),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.6),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                        height: 1.2,
+                        leadingDistribution: TextLeadingDistribution.even,
+                      ),
                     ),
                   ),
                 ),
@@ -400,7 +406,7 @@ class _ChatDrawerState extends State<ChatDrawer> {
                       : ListView(
                           controller: _historyScroll,
                           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                          padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                          padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
                           children: items,
                         ),
                 ),
@@ -588,7 +594,7 @@ class _ChatDrawerState extends State<ChatDrawer> {
                   dense: true,
                   visualDensity: const VisualDensity(vertical: -2),
                   minVerticalPadding: 2,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12),
                   title: Row(
                     children: [
                       if (selected) ...[
@@ -910,13 +916,16 @@ class _Section extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final style = Theme.of(context).textTheme.labelMedium
-        ?.copyWith(color: scheme.primary, fontWeight: FontWeight.w700, letterSpacing: 0.2);
+        ?.copyWith(color: scheme.primary, fontWeight: FontWeight.w700, letterSpacing: 0.2, height: 1.2);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 11, 14, 4),
+      padding: const EdgeInsets.fromLTRB(12, 11, 12, 4),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           if (icon != null) ...[Icon(icon, size: 13, color: scheme.primary), const SizedBox(width: 5)],
-          Text(label, style: style),
+          Expanded(
+            child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: style),
+          ),
         ],
       ),
     );
@@ -1012,13 +1021,17 @@ class _AssistantHeaderState extends State<_AssistantHeader> {
                                 a.name.trim().isEmpty ? 'MewBot' : a.name.trim(),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+                                style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600, height: 1.2),
                               ),
+                              const SizedBox(height: 1.5),
                               Text(
                                 t('切换助手', 'Switch assistant'),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: scheme.onSurfaceVariant,
+                                  height: 1.2,
+                                ),
                               ),
                             ],
                           ),

@@ -88,9 +88,37 @@ WorkAppState? _maybeReadWorkState(BuildContext context) {
   }
 }
 
-/// Storage and data management console strictly separating remote cloud
-/// computer storage (workspaces, scratch cache, remote sessions) from local
-/// device storage (SQLite DB, attachments, exports, backups, chat history).
+ButtonStyle _compactTonalButtonStyle(BuildContext context) => FilledButton.styleFrom(
+  visualDensity: VisualDensity.compact,
+  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+  minimumSize: const Size(0, 34),
+  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+  shape: const StadiumBorder(),
+  textStyle: Theme.of(context).textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700),
+);
+
+ButtonStyle _compactOutlinedButtonStyle(BuildContext context) => OutlinedButton.styleFrom(
+  visualDensity: VisualDensity.compact,
+  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+  minimumSize: const Size(0, 34),
+  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+  shape: const StadiumBorder(),
+  textStyle: Theme.of(context).textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w600),
+);
+
+ButtonStyle _compactTextButtonStyle(BuildContext context, {Color? foregroundColor}) => TextButton.styleFrom(
+  foregroundColor: foregroundColor,
+  visualDensity: VisualDensity.compact,
+  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+  minimumSize: const Size(0, 34),
+  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+  shape: const StadiumBorder(),
+  textStyle: Theme.of(context).textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w600),
+);
+
+/// Storage and data management console strictly separating local device storage
+/// (SQLite DB, attachments, exports, backups, chat history) from remote cloud
+/// computer storage (workspaces, scratch cache, remote sessions).
 class DataManagementPage extends StatefulWidget {
   const DataManagementPage({super.key, this.initialScope, this.initialTab = 0, this.initialNodeId});
 
@@ -103,11 +131,19 @@ class DataManagementPage extends StatefulWidget {
 }
 
 class _DataManagementPageState extends State<DataManagementPage> with SingleTickerProviderStateMixin {
-  late StorageScope _scope = widget.initialScope ?? (widget.initialTab == 2 ? StorageScope.local : StorageScope.remote);
+  static StorageScope _resolveInitialScope(StorageScope? initialScope, int initialTab) {
+    if (initialScope != null) return initialScope;
+    // Legacy int route argument `1` targets the remote scratch tab; default to
+    // local device storage whenever opened without an explicit cloud scope.
+    if (initialTab == 1) return StorageScope.remote;
+    return StorageScope.local;
+  }
+
+  late StorageScope _scope = _resolveInitialScope(widget.initialScope, widget.initialTab);
   late final TabController _tabController = TabController(
     length: 3,
     vsync: this,
-    initialIndex: (widget.initialScope == StorageScope.local || (widget.initialScope == null && widget.initialTab == 2))
+    initialIndex: _resolveInitialScope(widget.initialScope, widget.initialTab) == StorageScope.local
         ? 0
         : widget.initialTab.clamp(0, 2),
   );
@@ -836,132 +872,231 @@ class _DataManagementPageState extends State<DataManagementPage> with SingleTick
     return filtered;
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final work = _maybeWatchWorkState(context);
-    final app = _maybeReadAppState(context);
-    final nodeId = _effectiveNodeId(work);
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final isRemote = _scope == StorageScope.remote;
-    final isRefreshing = isRemote ? _loadingRemote : _loadingLocal;
+  WorkNode? _effectiveNode(WorkAppState? work, String? nodeId) {
+    if (work == null || nodeId == null) return null;
+    for (final n in work.nodes) {
+      if (n.id == nodeId) return n;
+    }
+    return null;
+  }
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(t('存储与数据管理', 'Storage & Data')),
-        actions: [
-          if (isRemote && work != null && work.nodes.length > 1 && nodeId != null)
-            Padding(
-              padding: const EdgeInsets.only(right: 4),
-              child: MewDropdownButton<String>(
-                key: const ValueKey('storage-node-selector'),
-                compact: true,
-                title: null,
-                leadingIcon: Icons.dns_outlined,
-                value: nodeId,
-                options: [
-                  for (final n in work.nodes)
-                    MewDropdownOption<String>(
-                      value: n.id,
-                      label: n.name,
-                      subtitle: n.address,
-                      icon: Icons.dns_outlined,
-                    ),
-                ],
-                onChanged: (nextId) {
-                  setState(() {
-                    _selectedNodeId = nextId;
-                    _selectedSessionIds.clear();
-                  });
-                  unawaited(_loadRemote());
-                },
-              ),
-            ),
-          IconButton(
-            key: const ValueKey('storage-refresh-btn'),
-            tooltip: t('刷新', 'Refresh'),
-            onPressed: (isRefreshing || _busyAction) ? null : () => unawaited(isRemote ? _loadRemote() : _loadLocal()),
-            icon: isRefreshing
-                ? SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: scheme.primary),
-                  )
-                : const Icon(Icons.refresh_rounded),
-          ),
-        ],
-      ),
-      body: Center(
+  int? _remoteTotalBytes() {
+    final ov = _overview;
+    if (ov == null) return null;
+    return ov.workspacesTotalBytes +
+        ov.scratchBytes +
+        ov.blobsBytes +
+        ov.dbBytes +
+        ov.runtimesBytes +
+        ov.releasesBytes +
+        ov.stagingBytes;
+  }
+
+  void _selectScope(StorageScope next) {
+    if (next == _scope) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _scope = next);
+    if (next == StorageScope.remote && _overview == null && !_loadingRemote) {
+      unawaited(_loadRemote());
+    } else if (next == StorageScope.local && _localBreakdown == null && !_loadingLocal) {
+      unawaited(_loadLocal());
+    }
+  }
+
+  Widget _buildScrollableEmptyState({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    Widget? action,
+  }) {
+    return LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 960),
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
-                child: _StorageScopeSwitcher(
-                  key: const ValueKey('storage-scope-switcher'),
-                  scope: _scope,
-                  onChanged: (next) {
-                    if (next == _scope) return;
-                    setState(() => _scope = next);
-                    if (next == StorageScope.remote && _overview == null && !_loadingRemote) {
-                      unawaited(_loadRemote());
-                    } else if (next == StorageScope.local && _localBreakdown == null && !_loadingLocal) {
-                      unawaited(_loadLocal());
-                    }
-                  },
-                ),
-              ),
-              if (isRemote) ...[
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 2, 16, 10),
-                  child: _RemoteStorageHeroCard(
-                    overview: _overview,
-                    hasNode: work != null && nodeId != null,
-                    loading: _loadingRemote,
-                    error: _remoteError,
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: _StorageSegmentedTabs(
-                    key: const ValueKey('storage-segmented-tabs'),
-                    controller: _tabController,
-                    tabs: [
-                      (Icons.folder_outlined, t('项目工作区', 'Workspaces')),
-                      (Icons.auto_awesome_outlined, t('无项目缓存', 'Scratch')),
-                      (Icons.terminal_rounded, t('远端工作会话', 'Remote Sessions')),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Expanded(
-                  child: TabBarView(
-                    controller: _tabController,
-                    children: [
-                      _buildWorkspacesTab(work, nodeId),
-                      _buildScratchTab(work, nodeId),
-                      _buildRemoteSessionsTab(work, nodeId),
-                    ],
-                  ),
-                ),
-              ] else ...[
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 2, 16, 10),
-                  child: _LocalStorageHeroCard(breakdown: _localBreakdown, loading: _loadingLocal, error: _localError),
-                ),
-                Expanded(child: _buildLocalStorageBody(app, work)),
-              ],
-            ],
+          constraints: BoxConstraints(minHeight: math.max(0, constraints.maxHeight - 28)),
+          child: Center(
+            child: EmptyState(icon: icon, title: title, subtitle: subtitle, action: action),
           ),
         ),
       ),
     );
   }
 
+  Widget _buildNoCloudNodeAction() {
+    return FilledButton.tonalIcon(
+      key: const ValueKey('storage-switch-to-local-cta'),
+      style: _compactTonalButtonStyle(context),
+      onPressed: () => _selectScope(StorageScope.local),
+      icon: const Icon(Icons.smartphone_rounded, size: 16),
+      label: Text(t('管理本机存储', 'Open local storage')),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final work = _maybeWatchWorkState(context);
+    final app = _maybeReadAppState(context);
+    final nodeId = _effectiveNodeId(work);
+    final activeNode = _effectiveNode(work, nodeId);
+    final activeNodeState = (work != null && nodeId != null) ? work.connectionStateFor(nodeId) : null;
+    final remoteOnline =
+        activeNode != null &&
+        (activeNodeState == WorkConnectionState.connected ||
+            activeNodeState == WorkConnectionState.degradedSse ||
+            activeNode.online);
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final isRemote = _scope == StorageScope.remote;
+    final isRefreshing = isRemote ? _loadingRemote : _loadingLocal;
+    final remoteTotal = _remoteTotalBytes();
+    final localSummary = _localBreakdown != null
+        ? formatStorageBytes(_localBreakdown!.totalBytes)
+        : t('应用数据与缓存', 'App data & cache');
+    final remoteSummary = (work == null || work.nodes.isEmpty)
+        ? t('未连接节点', 'No nodes')
+        : remoteTotal != null
+        ? (work.nodes.length > 1
+              ? '${formatStorageBytes(remoteTotal)} · ${t('${work.nodes.length} 节点', '${work.nodes.length} nodes')}'
+              : formatStorageBytes(remoteTotal))
+        : (work.nodes.length > 1
+              ? t('${work.nodes.length} 台云电脑', '${work.nodes.length} nodes')
+              : (activeNode?.name ?? t('远端节点', 'Cloud node')));
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final tabsHeaderHeight = 44.0 + (16.0 * textScale).clamp(16.0, 28.0);
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth.isFinite ? constraints.maxWidth : MediaQuery.sizeOf(context).width;
+        final isNarrow = width < 480;
+        return Scaffold(
+          appBar: AppBar(
+            title: Text(t('存储与数据管理', 'Storage & Data'), maxLines: 1, overflow: TextOverflow.ellipsis),
+            actions: [
+              if (isRemote && work != null && work.nodes.length > 1 && nodeId != null)
+                Padding(
+                  padding: const EdgeInsets.only(right: 4),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: isNarrow ? 128 : 220),
+                    child: MewDropdownButton<String>(
+                      key: const ValueKey('storage-node-selector'),
+                      compact: true,
+                      title: null,
+                      leadingIcon: Icons.dns_outlined,
+                      value: nodeId,
+                      options: [
+                        for (final n in work.nodes)
+                          MewDropdownOption<String>(
+                            value: n.id,
+                            label: n.name,
+                            subtitle: n.address,
+                            icon: Icons.dns_outlined,
+                          ),
+                      ],
+                      onChanged: (nextId) {
+                        setState(() {
+                          _selectedNodeId = nextId;
+                          _selectedSessionIds.clear();
+                        });
+                        unawaited(_loadRemote());
+                      },
+                    ),
+                  ),
+                ),
+              IconButton(
+                key: const ValueKey('storage-refresh-btn'),
+                tooltip: t('刷新', 'Refresh'),
+                onPressed: (isRefreshing || _busyAction)
+                    ? null
+                    : () => unawaited(isRemote ? _loadRemote() : _loadLocal()),
+                icon: isRefreshing
+                    ? SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: scheme.primary),
+                      )
+                    : const Icon(Icons.refresh_rounded),
+              ),
+            ],
+          ),
+          body: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 960),
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
+                    child: _StorageScopeSwitcher(
+                      key: const ValueKey('storage-scope-switcher'),
+                      scope: _scope,
+                      localSummary: localSummary,
+                      remoteSummary: remoteSummary,
+                      remoteOnline: remoteOnline,
+                      onChanged: _selectScope,
+                    ),
+                  ),
+                  Expanded(
+                    child: isRemote
+                        ? NestedScrollView(
+                            headerSliverBuilder: (context, _) => [
+                              SliverToBoxAdapter(
+                                child: Padding(
+                                  padding: const EdgeInsets.fromLTRB(16, 2, 16, 10),
+                                  child: _RemoteStorageHeroCard(
+                                    overview: _overview,
+                                    hasNode: work != null && nodeId != null,
+                                    nodeName: activeNode?.name,
+                                    loading: _loadingRemote,
+                                    error: _remoteError,
+                                  ),
+                                ),
+                              ),
+                              SliverPersistentHeader(
+                                pinned: true,
+                                delegate: _PinnedStorageTabsDelegate(
+                                  height: tabsHeaderHeight,
+                                  backgroundColor: theme.scaffoldBackgroundColor,
+                                  child: Padding(
+                                    padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
+                                    child: Align(
+                                      alignment: Alignment.center,
+                                      child: _StorageSegmentedTabs(
+                                        key: const ValueKey('storage-segmented-tabs'),
+                                        controller: _tabController,
+                                        tabs: [
+                                          (Icons.folder_outlined, t('项目工作区', 'Workspaces')),
+                                          (Icons.auto_awesome_outlined, t('无项目缓存', 'Scratch')),
+                                          (Icons.terminal_rounded, t('远端工作会话', 'Remote Sessions')),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                            body: TabBarView(
+                              controller: _tabController,
+                              children: [
+                                _buildWorkspacesTab(work, nodeId),
+                                _buildScratchTab(work, nodeId),
+                                _buildRemoteSessionsTab(work, nodeId),
+                              ],
+                            ),
+                          )
+                        : _buildLocalStorageBody(app, work),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   Widget _buildRemoteUpgradeView(WorkAppState work, String nodeId, {required bool isScratch}) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 520),
@@ -981,10 +1116,11 @@ class _DataManagementPageState extends State<DataManagementPage> with SingleTick
 
   Widget _buildWorkspacesTab(WorkAppState? work, String? nodeId) {
     if (work == null || nodeId == null) {
-      return EmptyState(
+      return _buildScrollableEmptyState(
         icon: Icons.dns_outlined,
         title: t('暂无云电脑节点', 'No cloud nodes connected'),
         subtitle: t('连接远程工作节点后即可查看与清理项目工作区缓存。', 'Connect a remote node to inspect and clean workspaces.'),
+        action: _buildNoCloudNodeAction(),
       );
     }
     if (_loadingRemote && _overview == null) {
@@ -994,11 +1130,12 @@ class _DataManagementPageState extends State<DataManagementPage> with SingleTick
       if (_isRemoteNotFoundError(_remoteError)) {
         return _buildRemoteUpgradeView(work, nodeId, isScratch: false);
       }
-      return EmptyState(
+      return _buildScrollableEmptyState(
         icon: Icons.cloud_off_rounded,
         title: t('无法读取远端存储信息', 'Remote storage unavailable'),
         subtitle: _remoteError!,
         action: OutlinedButton.icon(
+          style: _compactOutlinedButtonStyle(context),
           onPressed: () => unawaited(_loadRemote()),
           icon: const Icon(Icons.refresh_rounded, size: 16),
           label: Text(t('重试', 'Retry')),
@@ -1031,46 +1168,46 @@ class _DataManagementPageState extends State<DataManagementPage> with SingleTick
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Wrap(
-                spacing: 12,
-                runSpacing: 8,
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        t('工作区总占用 ${formatStorageBytes(totalWs)}', 'Workspaces: ${formatStorageBytes(totalWs)}'),
-                        style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        t(
-                          '远端磁盘可用 ${formatStorageBytes(freeDisk)}',
-                          'Remote free disk: ${formatStorageBytes(freeDisk)}',
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          t('工作区总占用 ${formatStorageBytes(totalWs)}', 'Workspaces: ${formatStorageBytes(totalWs)}'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
                         ),
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                          fontFeatures: const [FontFeature.tabularFigures()],
+                        const SizedBox(height: 2),
+                        Text(
+                          t(
+                            '远端磁盘可用 ${formatStorageBytes(freeDisk)}',
+                            'Remote free disk: ${formatStorageBytes(freeDisk)}',
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
+                  const SizedBox(width: 10),
                   FilledButton.tonalIcon(
                     key: const ValueKey('storage-new-project-btn'),
-                    style: FilledButton.styleFrom(
-                      shape: const StadiumBorder(),
-                      visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    ),
+                    style: _compactTonalButtonStyle(context),
                     onPressed: _busyAction ? null : () => unawaited(_createProject(work, nodeId)),
                     icon: const Icon(Icons.create_new_folder_outlined, size: 16),
-                    label: Text(
-                      t('新建项目', 'New project'),
-                      style: const TextStyle(fontSize: 12.2, fontWeight: FontWeight.w700),
-                    ),
+                    label: Text(t('新建项目', 'New project')),
                   ),
                 ],
               ),
@@ -1110,10 +1247,11 @@ class _DataManagementPageState extends State<DataManagementPage> with SingleTick
 
   Widget _buildScratchTab(WorkAppState? work, String? nodeId) {
     if (work == null || nodeId == null) {
-      return EmptyState(
+      return _buildScrollableEmptyState(
         icon: Icons.cleaning_services_outlined,
         title: t('暂无云电脑节点', 'No cloud nodes connected'),
         subtitle: t('连接远程节点后即可管理无项目临时文件与服务端缓存。', 'Connect a remote node to manage scratch files and caches.'),
+        action: _buildNoCloudNodeAction(),
       );
     }
     if (_loadingRemote && _overview == null) {
@@ -1123,11 +1261,12 @@ class _DataManagementPageState extends State<DataManagementPage> with SingleTick
       if (_isRemoteNotFoundError(_remoteError)) {
         return _buildRemoteUpgradeView(work, nodeId, isScratch: true);
       }
-      return EmptyState(
+      return _buildScrollableEmptyState(
         icon: Icons.cloud_off_rounded,
         title: t('无法读取无项目缓存', 'Scratch cache unavailable'),
         subtitle: _remoteError!,
         action: OutlinedButton.icon(
+          style: _compactOutlinedButtonStyle(context),
           onPressed: () => unawaited(_loadRemote()),
           icon: const Icon(Icons.refresh_rounded, size: 16),
           label: Text(t('重试', 'Retry')),
@@ -1147,11 +1286,14 @@ class _DataManagementPageState extends State<DataManagementPage> with SingleTick
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
       children: [
         MewCard(
-          padding: const EdgeInsets.all(14),
+          borderRadius: MewRadius.rLg,
+          borderColor: mew.cardBorder,
+          padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   IconBadge(Icons.folder_special_outlined, color: scheme.primary),
                   const SizedBox(width: 10),
@@ -1161,8 +1303,11 @@ class _DataManagementPageState extends State<DataManagementPage> with SingleTick
                       children: [
                         Text(
                           t('无项目缓存 (_none)', 'No-Project Cache (_none)'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
                         ),
+                        const SizedBox(height: 2),
                         Text(
                           scratchDir,
                           maxLines: 1,
@@ -1175,6 +1320,7 @@ class _DataManagementPageState extends State<DataManagementPage> with SingleTick
                       ],
                     ),
                   ),
+                  const SizedBox(width: 10),
                   Text(
                     formatStorageBytes(overview?.scratchBytes ?? 0),
                     style: theme.textTheme.titleSmall?.copyWith(
@@ -1222,12 +1368,14 @@ class _DataManagementPageState extends State<DataManagementPage> with SingleTick
                 children: [
                   FilledButton.tonalIcon(
                     key: const ValueKey('scratch-clear-all-btn'),
+                    style: _compactTonalButtonStyle(context),
                     onPressed: _busyAction ? null : () => unawaited(_clearAllScratch(work, nodeId)),
                     icon: const Icon(Icons.delete_sweep_outlined, size: 16),
                     label: Text(t('清空无项目缓存', 'Clear scratch')),
                   ),
                   OutlinedButton.icon(
                     key: const ValueKey('scratch-prune-blobs-btn'),
+                    style: _compactOutlinedButtonStyle(context),
                     onPressed: _busyAction
                         ? null
                         : () => unawaited(
@@ -1244,6 +1392,7 @@ class _DataManagementPageState extends State<DataManagementPage> with SingleTick
                   ),
                   OutlinedButton.icon(
                     key: const ValueKey('scratch-prune-staging-btn'),
+                    style: _compactOutlinedButtonStyle(context),
                     onPressed: _busyAction
                         ? null
                         : () => unawaited(
@@ -1260,6 +1409,7 @@ class _DataManagementPageState extends State<DataManagementPage> with SingleTick
                   ),
                   OutlinedButton.icon(
                     key: const ValueKey('scratch-vacuum-db-btn'),
+                    style: _compactOutlinedButtonStyle(context),
                     onPressed: _busyAction
                         ? null
                         : () => unawaited(
@@ -1279,7 +1429,7 @@ class _DataManagementPageState extends State<DataManagementPage> with SingleTick
             ],
           ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
         if (_scratchFiles.isEmpty)
           EmptyState(
             icon: Icons.check_circle_outline_rounded,
@@ -1288,11 +1438,13 @@ class _DataManagementPageState extends State<DataManagementPage> with SingleTick
           )
         else
           MewCard(
+            borderRadius: MewRadius.rLg,
+            borderColor: mew.cardBorder,
             padding: const EdgeInsets.symmetric(vertical: 4),
             child: Column(
               children: [
                 for (var i = 0; i < _scratchFiles.length; i++) ...[
-                  if (i > 0) const Divider(height: 1, indent: 56),
+                  if (i > 0) const Divider(height: 1, indent: 52, endIndent: 12),
                   _ScratchFileTile(
                     file: _scratchFiles[i],
                     downloading: _downloadingScratchPaths.contains(_scratchFiles[i].relPath),
@@ -1311,24 +1463,43 @@ class _DataManagementPageState extends State<DataManagementPage> with SingleTick
   Widget _buildLocalStorageBody(AppState? app, WorkAppState? work) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final mew = MewThemeColors.of(context);
     final b = _localBreakdown;
     final chats = _filteredChats;
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
+      padding: const EdgeInsets.fromLTRB(16, 2, 16, 28),
       children: [
+        _LocalStorageHeroCard(breakdown: b, loading: _loadingLocal, error: _localError),
+        const SizedBox(height: 12),
         if (b != null)
           MewCard(
-            padding: const EdgeInsets.all(14),
+            borderRadius: MewRadius.rLg,
+            borderColor: mew.cardBorder,
+            padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  t('本机存储明细', 'Local Storage Breakdown'),
-                  style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        t('本机存储明细', 'Local Storage Breakdown'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    MewPillBadge(
+                      label: t('${b.conversationCount} 对话', '${b.conversationCount} chats'),
+                      color: scheme.primary,
+                      compact: true,
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 10),
-                SizedBox(height: 146, child: _LocalBarChart(breakdown: b)),
+                const SizedBox(height: 12),
+                SizedBox(height: 150, child: _LocalBarChart(breakdown: b)),
                 const SizedBox(height: 10),
                 Wrap(
                   spacing: 6,
@@ -1356,7 +1527,7 @@ class _DataManagementPageState extends State<DataManagementPage> with SingleTick
                         '导出 ${formatStorageBytes(b.exportsBytes)}',
                         'Exports ${formatStorageBytes(b.exportsBytes)}',
                       ),
-                      color: MewThemeColors.of(context).warning,
+                      color: mew.warning,
                       compact: true,
                     ),
                     MewPillBadge(
@@ -1364,7 +1535,7 @@ class _DataManagementPageState extends State<DataManagementPage> with SingleTick
                         '备份 ${formatStorageBytes(b.backupsBytes)}',
                         'Backups ${formatStorageBytes(b.backupsBytes)}',
                       ),
-                      color: MewThemeColors.of(context).success,
+                      color: mew.success,
                       compact: true,
                     ),
                   ],
@@ -1377,24 +1548,28 @@ class _DataManagementPageState extends State<DataManagementPage> with SingleTick
                     children: [
                       OutlinedButton.icon(
                         key: const ValueKey('local-clean-orphans-btn'),
+                        style: _compactOutlinedButtonStyle(context),
                         onPressed: _busyAction ? null : () => unawaited(_cleanOrphanAttachments(app)),
                         icon: const Icon(Icons.cleaning_services_outlined, size: 16),
                         label: Text(t('清理孤立附件', 'Clean orphans')),
                       ),
                       OutlinedButton.icon(
                         key: const ValueKey('local-clear-exports-btn'),
+                        style: _compactOutlinedButtonStyle(context),
                         onPressed: _busyAction ? null : () => unawaited(_clearExports()),
                         icon: const Icon(Icons.folder_delete_outlined, size: 16),
                         label: Text(t('清空导出缓存', 'Clear exports')),
                       ),
                       OutlinedButton.icon(
                         key: const ValueKey('local-clear-work-cache-btn'),
+                        style: _compactOutlinedButtonStyle(context),
                         onPressed: _busyAction ? null : () => unawaited(_clearLocalWorkCache(app, work)),
                         icon: const Icon(Icons.layers_clear_outlined, size: 16),
                         label: Text(t('清空本地 Work 缓存', 'Clear Work cache')),
                       ),
                       OutlinedButton.icon(
                         key: const ValueKey('local-vacuum-db-btn'),
+                        style: _compactOutlinedButtonStyle(context),
                         onPressed: _busyAction ? null : () => unawaited(_vacuumLocalDb(app)),
                         icon: const Icon(Icons.compress_rounded, size: 16),
                         label: Text(t('压缩本地数据库 (VACUUM)', 'VACUUM Local DB')),
@@ -1412,6 +1587,8 @@ class _DataManagementPageState extends State<DataManagementPage> with SingleTick
           )
         else if (_localError != null)
           MewCard(
+            borderRadius: MewRadius.rLg,
+            borderColor: scheme.error.withValues(alpha: 0.35),
             padding: const EdgeInsets.all(14),
             child: Text(_localError!, style: TextStyle(color: scheme.error)),
           ),
@@ -1423,10 +1600,11 @@ class _DataManagementPageState extends State<DataManagementPage> with SingleTick
 
   Widget _buildRemoteSessionsTab(WorkAppState? work, String? nodeId) {
     if (work == null || nodeId == null) {
-      return EmptyState(
+      return _buildScrollableEmptyState(
         icon: Icons.cloud_off_rounded,
         title: t('暂无云电脑节点', 'No remote node connected'),
         subtitle: t('连接远端节点后可批量归档、恢复或删除工作会话。', 'Connect a remote node to manage sessions.'),
+        action: _buildNoCloudNodeAction(),
       );
     }
     if (_loadingRemote && _overview == null) {
@@ -1436,11 +1614,12 @@ class _DataManagementPageState extends State<DataManagementPage> with SingleTick
       if (_isRemoteNotFoundError(_remoteError)) {
         return _buildRemoteUpgradeView(work, nodeId, isScratch: false);
       }
-      return EmptyState(
+      return _buildScrollableEmptyState(
         icon: Icons.cloud_off_rounded,
         title: t('无法读取远端工作会话', 'Remote sessions unavailable'),
         subtitle: _remoteError!,
         action: OutlinedButton.icon(
+          style: _compactOutlinedButtonStyle(context),
           onPressed: () => unawaited(_loadRemote()),
           icon: const Icon(Icons.refresh_rounded, size: 16),
           label: Text(t('重试', 'Retry')),
@@ -1455,6 +1634,9 @@ class _DataManagementPageState extends State<DataManagementPage> with SingleTick
   }
 
   Widget _buildLocalChatsSection(AppState? app, List<ConversationStorageEntry> chats) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final mew = MewThemeColors.of(context);
     if (app == null) {
       return EmptyState(
         icon: Icons.chat_bubble_outline_rounded,
@@ -1463,11 +1645,35 @@ class _DataManagementPageState extends State<DataManagementPage> with SingleTick
       );
     }
     return MewCard(
-      padding: const EdgeInsets.all(12),
+      borderRadius: MewRadius.rLg,
+      borderColor: mew.cardBorder,
+      padding: const EdgeInsets.all(14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
+            children: [
+              Expanded(
+                child: Text(
+                  t('本机对话管理', 'Local Conversations'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                ),
+              ),
+              const SizedBox(width: 8),
+              MewPillBadge(
+                label: chats.length == _localChats.length
+                    ? t('${chats.length} 条', '${chats.length}')
+                    : '${chats.length}/${_localChats.length}',
+                color: scheme.onSurfaceVariant,
+                compact: true,
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Expanded(
                 child: TextField(
@@ -1475,10 +1681,29 @@ class _DataManagementPageState extends State<DataManagementPage> with SingleTick
                   controller: _chatSearchCtrl,
                   decoration: InputDecoration(
                     isDense: true,
+                    filled: true,
+                    fillColor: scheme.surfaceContainerLow,
                     prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                    prefixIconConstraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                    suffixIcon: _chatSearchCtrl.text.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: t('清空搜索', 'Clear search'),
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                            icon: const Icon(Icons.close_rounded, size: 16),
+                            onPressed: _chatSearchCtrl.clear,
+                          ),
                     hintText: t('搜索对话标题…', 'Search chats…'),
                     contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-                    border: const OutlineInputBorder(borderRadius: MewRadius.rPill),
+                    border: OutlineInputBorder(
+                      borderRadius: MewRadius.rPill,
+                      borderSide: BorderSide(color: mew.cardBorder, width: 0.85),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: MewRadius.rPill,
+                      borderSide: BorderSide(color: mew.cardBorder, width: 0.85),
+                    ),
                   ),
                 ),
               ),
@@ -1502,6 +1727,7 @@ class _DataManagementPageState extends State<DataManagementPage> with SingleTick
             runSpacing: 8,
             children: [
               TextButton.icon(
+                style: _compactTextButtonStyle(context),
                 onPressed: () {
                   setState(() {
                     for (final c in chats) {
@@ -1514,6 +1740,7 @@ class _DataManagementPageState extends State<DataManagementPage> with SingleTick
               ),
               FilledButton.tonalIcon(
                 key: const ValueKey('storage-chat-delete-selected-btn'),
+                style: _compactTonalButtonStyle(context),
                 onPressed: (_selectedChatIds.isEmpty || _busyAction)
                     ? null
                     : () => unawaited(_deleteSelectedChats(app)),
@@ -1525,47 +1752,55 @@ class _DataManagementPageState extends State<DataManagementPage> with SingleTick
                 ),
               ),
               OutlinedButton(
+                style: _compactOutlinedButtonStyle(context),
                 onPressed: _busyAction ? null : () => unawaited(_deleteEmptyChats(app)),
                 child: Text(t('清理空对话', 'Empty chats')),
               ),
               OutlinedButton(
+                style: _compactOutlinedButtonStyle(context),
                 onPressed: _busyAction ? null : () => unawaited(_deleteOldChats(app)),
                 child: Text(t('清理 30 天前未置顶', 'Older than 30d')),
               ),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 10),
           const Divider(height: 1),
           if (chats.isEmpty)
             Padding(
-              padding: const EdgeInsets.symmetric(vertical: 20),
-              child: Center(child: Text(t('没有匹配的本地对话', 'No matching local conversations'))),
+              padding: const EdgeInsets.symmetric(vertical: 22),
+              child: Center(
+                child: Text(
+                  t('没有匹配的本地对话', 'No matching local conversations'),
+                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+              ),
             )
           else
-            for (final c in chats)
+            for (var i = 0; i < chats.length; i++) ...[
+              if (i > 0) const Divider(height: 1, indent: 46, endIndent: 8),
               CheckboxListTile(
                 dense: true,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 2),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 6),
                 controlAffinity: ListTileControlAffinity.leading,
-                value: _selectedChatIds.contains(c.id),
+                value: _selectedChatIds.contains(chats[i].id),
                 onChanged: (checked) {
                   setState(() {
                     if (checked == true) {
-                      _selectedChatIds.add(c.id);
+                      _selectedChatIds.add(chats[i].id);
                     } else {
-                      _selectedChatIds.remove(c.id);
+                      _selectedChatIds.remove(chats[i].id);
                     }
                   });
                 },
                 title: Row(
                   children: [
-                    if (c.pinned) ...[
-                      Icon(Icons.push_pin_rounded, size: 14, color: Theme.of(context).colorScheme.primary),
+                    if (chats[i].pinned) ...[
+                      Icon(Icons.push_pin_rounded, size: 14, color: scheme.primary),
                       const SizedBox(width: 4),
                     ],
                     Expanded(
                       child: Text(
-                        c.title.trim().isEmpty ? t('未命名对话', 'Untitled') : c.title,
+                        chats[i].title.trim().isEmpty ? t('未命名对话', 'Untitled') : chats[i].title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -1574,24 +1809,30 @@ class _DataManagementPageState extends State<DataManagementPage> with SingleTick
                 ),
                 subtitle: Text(
                   t(
-                    '${c.messageCount} 条消息 · ${formatDateTime(c.updatedAt)}',
-                    '${c.messageCount} msgs · ${formatDateTime(c.updatedAt)}',
+                    '${chats[i].messageCount} 条消息 · ${formatDateTime(chats[i].updatedAt)}',
+                    '${chats[i].messageCount} msgs · ${formatDateTime(chats[i].updatedAt)}',
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
                 secondary: Text(
-                  formatStorageBytes(c.bytes),
-                  style: Theme.of(context).textTheme.labelSmall
-                      ?.copyWith(fontWeight: FontWeight.w700, fontFeatures: const [FontFeature.tabularFigures()]),
+                  formatStorageBytes(chats[i].bytes),
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
                 ),
               ),
+            ],
         ],
       ),
     );
   }
 
   Widget _buildRemoteSessionsSection(WorkAppState? work, String? nodeId, List<WorkRemoteSessionStorageInfo> sessions) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final mew = MewThemeColors.of(context);
     if (work == null || nodeId == null) {
       return EmptyState(
         icon: Icons.cloud_off_rounded,
@@ -1601,15 +1842,37 @@ class _DataManagementPageState extends State<DataManagementPage> with SingleTick
     }
     final archivedCount = sessions.where((s) => s.archived).length;
     return MewCard(
-      padding: const EdgeInsets.all(12),
+      borderRadius: MewRadius.rLg,
+      borderColor: mew.cardBorder,
+      padding: const EdgeInsets.all(14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  t('远端工作会话列表', 'Remote Work Sessions'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                ),
+              ),
+              const SizedBox(width: 8),
+              MewPillBadge(
+                label: t('${sessions.length} 会话', '${sessions.length} sessions'),
+                color: scheme.primary,
+                compact: true,
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
           Wrap(
             spacing: 8,
             runSpacing: 8,
             children: [
               TextButton.icon(
+                style: _compactTextButtonStyle(context),
                 onPressed: () {
                   setState(() {
                     for (final s in sessions) {
@@ -1622,6 +1885,7 @@ class _DataManagementPageState extends State<DataManagementPage> with SingleTick
               ),
               OutlinedButton.icon(
                 key: const ValueKey('remote-sessions-archive-btn'),
+                style: _compactOutlinedButtonStyle(context),
                 onPressed: (_selectedSessionIds.isEmpty || _busyAction)
                     ? null
                     : () => unawaited(_bulkRemoteSessions(work, nodeId, hardDelete: false)),
@@ -1630,6 +1894,7 @@ class _DataManagementPageState extends State<DataManagementPage> with SingleTick
               ),
               FilledButton.tonalIcon(
                 key: const ValueKey('remote-sessions-delete-btn'),
+                style: _compactTonalButtonStyle(context),
                 onPressed: (_selectedSessionIds.isEmpty || _busyAction)
                     ? null
                     : () => unawaited(_bulkRemoteSessions(work, nodeId, hardDelete: true)),
@@ -1642,6 +1907,7 @@ class _DataManagementPageState extends State<DataManagementPage> with SingleTick
               ),
               OutlinedButton.icon(
                 key: const ValueKey('remote-sessions-purge-archived-btn'),
+                style: _compactOutlinedButtonStyle(context),
                 onPressed: (_busyAction || archivedCount == 0)
                     ? null
                     : () => unawaited(
@@ -1661,26 +1927,32 @@ class _DataManagementPageState extends State<DataManagementPage> with SingleTick
               ),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 10),
           const Divider(height: 1),
           if (sessions.isEmpty)
             Padding(
-              padding: const EdgeInsets.symmetric(vertical: 20),
-              child: Center(child: Text(t('暂无远端工作会话', 'No remote work sessions'))),
+              padding: const EdgeInsets.symmetric(vertical: 22),
+              child: Center(
+                child: Text(
+                  t('暂无远端工作会话', 'No remote work sessions'),
+                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+              ),
             )
           else
-            for (final s in sessions)
+            for (var i = 0; i < sessions.length; i++) ...[
+              if (i > 0) const Divider(height: 1, indent: 46, endIndent: 8),
               CheckboxListTile(
                 dense: true,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 2),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 6),
                 controlAffinity: ListTileControlAffinity.leading,
-                value: _selectedSessionIds.contains(s.sessionId),
+                value: _selectedSessionIds.contains(sessions[i].sessionId),
                 onChanged: (checked) {
                   setState(() {
                     if (checked == true) {
-                      _selectedSessionIds.add(s.sessionId);
+                      _selectedSessionIds.add(sessions[i].sessionId);
                     } else {
-                      _selectedSessionIds.remove(s.sessionId);
+                      _selectedSessionIds.remove(sessions[i].sessionId);
                     }
                   });
                 },
@@ -1688,26 +1960,23 @@ class _DataManagementPageState extends State<DataManagementPage> with SingleTick
                   children: [
                     Expanded(
                       child: Text(
-                        s.title.trim().isEmpty ? s.sessionId : s.title,
+                        sessions[i].title.trim().isEmpty ? sessions[i].sessionId : sessions[i].title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                    if (s.archived) ...[
+                    if (sessions[i].archived) ...[
                       const SizedBox(width: 6),
-                      MewPillBadge(
-                        label: t('已归档', 'Archived'),
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        compact: true,
-                      ),
+                      MewPillBadge(label: t('已归档', 'Archived'), color: scheme.onSurfaceVariant, compact: true),
                     ],
                   ],
                 ),
                 subtitle: Text(
                   [
-                    if (s.workspaceName.isNotEmpty) s.workspaceName,
-                    t('${s.eventCount} 条事件', '${s.eventCount} events'),
-                    if (s.updatedAtMs > 0) formatDateTime(DateTime.fromMillisecondsSinceEpoch(s.updatedAtMs)),
+                    if (sessions[i].workspaceName.isNotEmpty) sessions[i].workspaceName,
+                    t('${sessions[i].eventCount} 条事件', '${sessions[i].eventCount} events'),
+                    if (sessions[i].updatedAtMs > 0)
+                      formatDateTime(DateTime.fromMillisecondsSinceEpoch(sessions[i].updatedAtMs)),
                   ].join(' · '),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -1715,32 +1984,77 @@ class _DataManagementPageState extends State<DataManagementPage> with SingleTick
                 secondary: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (s.archived)
+                    if (sessions[i].archived) ...[
                       IconButton(
-                        key: ValueKey('remote-session-unarchive-${s.sessionId}'),
+                        key: ValueKey('remote-session-unarchive-${sessions[i].sessionId}'),
                         tooltip: t('取消归档', 'Unarchive'),
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
                         visualDensity: VisualDensity.compact,
-                        onPressed: _busyAction ? null : () => unawaited(_unarchiveRemoteSession(work, nodeId, s)),
+                        onPressed: _busyAction
+                            ? null
+                            : () => unawaited(_unarchiveRemoteSession(work, nodeId, sessions[i])),
                         icon: const Icon(Icons.unarchive_outlined, size: 18),
                       ),
+                      const SizedBox(width: 4),
+                    ],
                     Text(
-                      formatStorageBytes(s.approxBytes),
-                      style: Theme.of(context).textTheme.labelSmall
-                          ?.copyWith(fontWeight: FontWeight.w700, fontFeatures: const [FontFeature.tabularFigures()]),
+                      formatStorageBytes(sessions[i].approxBytes),
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
                   ],
                 ),
               ),
+            ],
         ],
       ),
     );
   }
 }
 
+class _PinnedStorageTabsDelegate extends SliverPersistentHeaderDelegate {
+  const _PinnedStorageTabsDelegate({required this.height, required this.backgroundColor, required this.child});
+
+  final double height;
+  final Color backgroundColor;
+  final Widget child;
+
+  @override
+  double get minExtent => height;
+
+  @override
+  double get maxExtent => height;
+
+  @override
+  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
+    return ColoredBox(
+      color: backgroundColor,
+      child: SizedBox.expand(child: child),
+    );
+  }
+
+  @override
+  bool shouldRebuild(covariant _PinnedStorageTabsDelegate oldDelegate) =>
+      oldDelegate.height != height || oldDelegate.backgroundColor != backgroundColor || oldDelegate.child != child;
+}
+
 class _StorageScopeSwitcher extends StatelessWidget {
-  const _StorageScopeSwitcher({super.key, required this.scope, required this.onChanged});
+  const _StorageScopeSwitcher({
+    super.key,
+    required this.scope,
+    required this.localSummary,
+    required this.remoteSummary,
+    required this.remoteOnline,
+    required this.onChanged,
+  });
 
   final StorageScope scope;
+  final String localSummary;
+  final String remoteSummary;
+  final bool remoteOnline;
   final ValueChanged<StorageScope> onChanged;
 
   @override
@@ -1749,74 +2063,163 @@ class _StorageScopeSwitcher extends StatelessWidget {
     final scheme = theme.colorScheme;
     final mew = MewThemeColors.of(context);
     final dark = theme.brightness == Brightness.dark;
-    final items = <(StorageScope, Key, IconData, String)>[
-      (StorageScope.remote, const ValueKey('storage-scope-remote'), Icons.dns_outlined, t('云电脑存储', 'Cloud Computer')),
-      (StorageScope.local, const ValueKey('storage-scope-local'), Icons.phone_iphone_rounded, t('本机存储', 'This Device')),
+    const outerRadius = BorderRadius.all(Radius.circular(18));
+    const segmentRadius = BorderRadius.all(Radius.circular(14));
+
+    final items = <(StorageScope, Key, IconData, String, String, bool)>[
+      (
+        StorageScope.local,
+        const ValueKey('storage-scope-local'),
+        Icons.smartphone_rounded,
+        t('本机存储', 'Local Storage'),
+        localSummary,
+        false,
+      ),
+      (
+        StorageScope.remote,
+        const ValueKey('storage-scope-remote'),
+        Icons.cloud_outlined,
+        t('云电脑存储', 'Cloud Storage'),
+        remoteSummary,
+        remoteOnline,
+      ),
     ];
 
-    return Container(
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerHigh.withValues(alpha: dark ? 0.65 : 0.78),
-        borderRadius: MewRadius.rPill,
-        border: Border.all(color: mew.cardBorder.withValues(alpha: 0.8), width: 0.9),
-      ),
-      child: ClipRRect(
-        borderRadius: MewRadius.rPill,
-        child: Padding(
-          padding: const EdgeInsets.all(4),
-          child: Row(
-            children: [
-              for (final item in items)
-                Expanded(
-                  child: Material(
-                    color: Colors.transparent,
-                    child: InkWell(
-                      key: item.$2,
-                      borderRadius: MewRadius.rPill,
-                      onTap: () => onChanged(item.$1),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 220),
-                        curve: Curves.easeOutCubic,
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-                        decoration: BoxDecoration(
-                          color: scope == item.$1 ? mew.elevatedSurface : Colors.transparent,
-                          borderRadius: MewRadius.rPill,
-                          border: scope == item.$1
-                              ? Border.all(color: dark ? mew.cardBorder : mew.subtleBorder, width: 0.8)
-                              : null,
-                          boxShadow: scope == item.$1 ? MewShadows.soft(context) : null,
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(
-                              item.$3,
-                              size: 16.5,
-                              color: scope == item.$1 ? scheme.primary : scheme.onSurfaceVariant,
-                            ),
-                            const SizedBox(width: 6),
-                            Flexible(
-                              child: Text(
-                                item.$4,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: scope == item.$1 ? FontWeight.w800 : FontWeight.w600,
-                                  color: scope == item.$1 ? scheme.primary : scheme.onSurfaceVariant,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < 340;
+        final badgeSize = compact ? 24.0 : 28.0;
+        final iconSize = compact ? 14.0 : 16.0;
+        return Container(
+          decoration: BoxDecoration(
+            color: scheme.surfaceContainerHigh.withValues(alpha: dark ? 0.62 : 0.76),
+            borderRadius: outerRadius,
+            border: Border.all(color: mew.cardBorder.withValues(alpha: 0.88), width: 0.9),
+          ),
+          child: ClipRRect(
+            borderRadius: outerRadius,
+            child: Padding(
+              padding: const EdgeInsets.all(4),
+              child: Row(
+                children: [
+                  for (var idx = 0; idx < items.length; idx++) ...[
+                    if (idx > 0) const SizedBox(width: 4),
+                    Expanded(
+                      child: Builder(
+                        builder: (context) {
+                          final item = items[idx];
+                          final selected = scope == item.$1;
+                          return Semantics(
+                            button: true,
+                            selected: selected,
+                            label: '${item.$4}, ${item.$5}',
+                            child: Material(
+                              color: Colors.transparent,
+                              child: InkWell(
+                                key: item.$2,
+                                borderRadius: segmentRadius,
+                                onTap: () => onChanged(item.$1),
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 220),
+                                  curve: Curves.easeOutCubic,
+                                  padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 11, vertical: 8),
+                                  decoration: BoxDecoration(
+                                    color: selected ? mew.elevatedSurface : Colors.transparent,
+                                    borderRadius: segmentRadius,
+                                    border: Border.all(
+                                      color: selected
+                                          ? scheme.primary.withValues(alpha: dark ? 0.44 : 0.28)
+                                          : Colors.transparent,
+                                      width: 1.0,
+                                    ),
+                                    boxShadow: selected ? MewShadows.soft(context) : null,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Container(
+                                        width: badgeSize,
+                                        height: badgeSize,
+                                        decoration: BoxDecoration(
+                                          color: selected
+                                              ? scheme.primary.withValues(alpha: dark ? 0.24 : 0.14)
+                                              : scheme.onSurfaceVariant.withValues(alpha: dark ? 0.14 : 0.09),
+                                          shape: BoxShape.circle,
+                                        ),
+                                        child: Icon(
+                                          item.$3,
+                                          size: iconSize,
+                                          color: selected ? scheme.primary : scheme.onSurfaceVariant,
+                                        ),
+                                      ),
+                                      SizedBox(width: compact ? 6 : 8),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Text(
+                                              item.$4,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: compact ? 12.2 : 13,
+                                                height: 1.2,
+                                                fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                                                color: selected
+                                                    ? scheme.primary
+                                                    : scheme.onSurface.withValues(alpha: 0.82),
+                                              ),
+                                            ),
+                                            const SizedBox(height: 1.5),
+                                            Row(
+                                              children: [
+                                                if (item.$6) ...[
+                                                  Container(
+                                                    width: 6,
+                                                    height: 6,
+                                                    decoration: BoxDecoration(
+                                                      color: mew.success,
+                                                      shape: BoxShape.circle,
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 4),
+                                                ],
+                                                Expanded(
+                                                  child: Text(
+                                                    item.$5,
+                                                    maxLines: 1,
+                                                    overflow: TextOverflow.ellipsis,
+                                                    style: theme.textTheme.labelSmall?.copyWith(
+                                                      fontSize: compact ? 10 : 10.6,
+                                                      height: 1.2,
+                                                      color: selected
+                                                          ? scheme.onSurfaceVariant
+                                                          : scheme.onSurfaceVariant.withValues(alpha: 0.82),
+                                                      fontFeatures: const [FontFeature.tabularFigures()],
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
-                          ],
-                        ),
+                          );
+                        },
                       ),
                     ),
-                  ),
-                ),
-            ],
+                  ],
+                ],
+              ),
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
@@ -1825,12 +2228,14 @@ class _RemoteStorageHeroCard extends StatelessWidget {
   const _RemoteStorageHeroCard({
     required this.overview,
     required this.hasNode,
+    this.nodeName,
     required this.loading,
     required this.error,
   });
 
   final WorkStorageOverview? overview;
   final bool hasNode;
+  final String? nodeName;
   final bool loading;
   final String? error;
 
@@ -1850,6 +2255,7 @@ class _RemoteStorageHeroCard extends StatelessWidget {
           : t('暂无法获取远端存储数据，可点击右上角刷新重试', 'Remote storage data unavailable. Tap refresh to retry.');
       return _HeroCardShell(
         badgeLabel: t('云电脑', 'Remote'),
+        secondaryBadgeLabel: nodeName,
         headline: '--',
         subtitle: subtitle,
         segments: const [],
@@ -1867,6 +2273,7 @@ class _RemoteStorageHeroCard extends StatelessWidget {
     final totalBytes = segments.fold<int>(0, (sum, seg) => sum + seg.$2);
     return _HeroCardShell(
       badgeLabel: t('云电脑', 'Remote'),
+      secondaryBadgeLabel: nodeName,
       headline: formatStorageBytes(totalBytes),
       subtitle: t(
         '远端磁盘可用 ${formatStorageBytes(ov.diskFreeBytes)} / ${formatStorageBytes(ov.diskTotalBytes)}',
@@ -1924,6 +2331,7 @@ class _LocalStorageHeroCard extends StatelessWidget {
 class _HeroCardShell extends StatelessWidget {
   const _HeroCardShell({
     required this.badgeLabel,
+    this.secondaryBadgeLabel,
     required this.headline,
     required this.subtitle,
     required this.segments,
@@ -1931,6 +2339,7 @@ class _HeroCardShell extends StatelessWidget {
   });
 
   final String badgeLabel;
+  final String? secondaryBadgeLabel;
   final String headline;
   final String subtitle;
   final List<(String, int, Color)> segments;
@@ -1943,18 +2352,18 @@ class _HeroCardShell extends StatelessWidget {
     final mew = MewThemeColors.of(context);
     final totalBytes = segments.fold<int>(0, (sum, seg) => sum + seg.$2);
 
-    final chart = SizedBox(
-      width: 108,
-      height: 108,
+    Widget buildDonut({required double size, required double centerRadius, required double ringRadius}) => SizedBox(
+      width: size,
+      height: size,
       child: PieChart(
         PieChartData(
-          centerSpaceRadius: 32,
+          centerSpaceRadius: centerRadius,
           sectionsSpace: 2,
           sections: totalBytes <= 0
               ? [
                   PieChartSectionData(
                     value: 1,
-                    radius: 14,
+                    radius: ringRadius - 2,
                     showTitle: false,
                     color: scheme.outlineVariant.withValues(alpha: 0.4),
                   ),
@@ -1962,90 +2371,127 @@ class _HeroCardShell extends StatelessWidget {
               : [
                   for (final seg in segments)
                     if (seg.$2 > 0)
-                      PieChartSectionData(value: seg.$2.toDouble(), radius: 16, showTitle: false, color: seg.$3),
+                      PieChartSectionData(
+                        value: seg.$2.toDouble(),
+                        radius: ringRadius,
+                        showTitle: false,
+                        color: seg.$3,
+                      ),
                 ],
         ),
       ),
     );
 
-    final legend = Column(
+    final hasSecondary = secondaryBadgeLabel != null && secondaryBadgeLabel!.trim().isNotEmpty;
+
+    Widget buildSummaryHeader({required bool compact}) => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Row(
+        Wrap(
+          spacing: 6,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Flexible(
-              child: Text(
-                headline,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.w800,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
+            Text(
+              headline,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: (compact ? theme.textTheme.titleLarge : theme.textTheme.headlineSmall)?.copyWith(
+                fontWeight: FontWeight.w800,
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
-            const SizedBox(width: 8),
             MewPillBadge(label: badgeLabel, color: scheme.primary, compact: true),
-            if (loading) ...[
-              const SizedBox(width: 8),
-              const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
-            ],
+            if (hasSecondary)
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: compact ? 116 : 180),
+                child: MewPillBadge(label: secondaryBadgeLabel!.trim(), color: scheme.onSurfaceVariant, compact: true),
+              ),
+            if (loading) const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
           ],
         ),
-        const SizedBox(height: 2),
+        const SizedBox(height: 4),
         Text(
           subtitle,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
-          style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+          style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant, height: 1.35),
         ),
-        if (segments.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 10,
-            runSpacing: 5,
+      ],
+    );
+
+    Widget buildLegendWrap() => Wrap(
+      spacing: 10,
+      runSpacing: 5,
+      children: [
+        for (final seg in segments)
+          Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              for (final seg in segments)
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 8,
-                      height: 8,
-                      decoration: BoxDecoration(color: seg.$3, shape: BoxShape.circle),
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      '${seg.$1} ${formatStorageBytes(seg.$2)}',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        fontSize: 10.5,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ],
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(color: seg.$3, shape: BoxShape.circle),
+              ),
+              const SizedBox(width: 4),
+              Text(
+                '${seg.$1} ${formatStorageBytes(seg.$2)}',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  fontSize: 10.5,
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
+              ),
             ],
           ),
-        ],
       ],
     );
 
     return MewCard(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(14),
       borderRadius: MewRadius.rLg,
       borderColor: mew.cardBorder,
       elevated: true,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          if (constraints.maxWidth < 460) {
-            return Column(children: [chart, const SizedBox(height: 10), legend]);
+          final isCompact = constraints.maxWidth < 460;
+          if (isCompact) {
+            final donutSize = constraints.maxWidth < 300 ? 70.0 : 80.0;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    buildDonut(size: donutSize, centerRadius: donutSize * 0.28, ringRadius: 12.5),
+                    const SizedBox(width: 14),
+                    Expanded(child: buildSummaryHeader(compact: true)),
+                  ],
+                ),
+                if (segments.isNotEmpty) ...[
+                  const SizedBox(height: 11),
+                  const Divider(height: 1),
+                  const SizedBox(height: 9),
+                  buildLegendWrap(),
+                ],
+              ],
+            );
           }
           return Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              chart,
+              buildDonut(size: 104, centerRadius: 31, ringRadius: 15.5),
               const SizedBox(width: 18),
-              Expanded(child: legend),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    buildSummaryHeader(compact: false),
+                    if (segments.isNotEmpty) ...[const SizedBox(height: 9), buildLegendWrap()],
+                  ],
+                ),
+              ),
             ],
           );
         },
@@ -2102,7 +2548,7 @@ class _LocalBarChart extends StatelessWidget {
           bottomTitles: AxisTitles(
             sideTitles: SideTitles(
               showTitles: true,
-              reservedSize: 22,
+              reservedSize: 26,
               getTitlesWidget: (value, meta) {
                 final idx = value.toInt();
                 if (idx < 0 || idx >= items.length) return const SizedBox.shrink();
@@ -2110,6 +2556,8 @@ class _LocalBarChart extends StatelessWidget {
                   meta: meta,
                   child: Text(
                     items[idx].$1,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.labelSmall?.copyWith(fontSize: 10.5, color: scheme.onSurfaceVariant),
                   ),
                 );
@@ -2177,12 +2625,16 @@ class _WorkspaceStorageCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              IconBadge(
-                isRegistered ? Icons.folder_rounded : Icons.folder_off_outlined,
-                size: 34,
-                iconSize: 18,
-                color: isRegistered ? scheme.primary : mew.warning,
+              Padding(
+                padding: const EdgeInsets.only(top: 1),
+                child: IconBadge(
+                  isRegistered ? Icons.folder_rounded : Icons.folder_off_outlined,
+                  size: 34,
+                  iconSize: 18,
+                  color: isRegistered ? scheme.primary : mew.warning,
+                ),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -2196,6 +2648,8 @@ class _WorkspaceStorageCard extends StatelessWidget {
                       children: [
                         Text(
                           workspace.name.isNotEmpty ? workspace.name : workspace.id,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
                         ),
                         if (!isRegistered)
@@ -2207,7 +2661,8 @@ class _WorkspaceStorageCard extends StatelessWidget {
                         if (workspace.isGitRepo) MewPillBadge(label: 'Git', color: mew.success, compact: true),
                       ],
                     ),
-                    if (workspace.path.isNotEmpty)
+                    if (workspace.path.isNotEmpty) ...[
+                      const SizedBox(height: 3),
                       Text(
                         workspace.path,
                         maxLines: 1,
@@ -2217,15 +2672,19 @@ class _WorkspaceStorageCard extends StatelessWidget {
                           color: scheme.onSurfaceVariant,
                         ),
                       ),
+                    ],
                   ],
                 ),
               ),
               const SizedBox(width: 8),
-              Text(
-                formatStorageBytes(workspace.sizeBytes),
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w800,
-                  fontFeatures: const [FontFeature.tabularFigures()],
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  formatStorageBytes(workspace.sizeBytes),
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
                 ),
               ),
             ],
@@ -2269,25 +2728,28 @@ class _WorkspaceStorageCard extends StatelessWidget {
               children: [
                 OutlinedButton.icon(
                   key: ValueKey('ws-edit-${workspace.id}'),
+                  style: _compactOutlinedButtonStyle(context),
                   onPressed: busy ? null : onEdit,
                   icon: const Icon(Icons.tune_rounded, size: 16),
                   label: Text(t('重命名 / 配置目录', 'Rename / Path')),
                 ),
                 FilledButton.tonalIcon(
                   key: ValueKey('ws-clean-cache-${workspace.id}'),
+                  style: _compactTonalButtonStyle(context),
                   onPressed: busy ? null : onCleanCache,
                   icon: const Icon(Icons.cleaning_services_outlined, size: 16),
                   label: Text(t('清理缓存', 'Clean cache')),
                 ),
                 OutlinedButton.icon(
                   key: ValueKey('ws-remove-record-${workspace.id}'),
+                  style: _compactOutlinedButtonStyle(context),
                   onPressed: busy ? null : onRemoveRecord,
                   icon: const Icon(Icons.link_off_rounded, size: 16),
                   label: Text(t('移除记录', 'Remove record')),
                 ),
                 TextButton.icon(
                   key: ValueKey('ws-delete-files-${workspace.id}'),
-                  style: TextButton.styleFrom(foregroundColor: scheme.error),
+                  style: _compactTextButtonStyle(context, foregroundColor: scheme.error),
                   onPressed: busy ? null : onDeleteFiles,
                   icon: const Icon(Icons.delete_forever_outlined, size: 16),
                   label: Text(t('删除项目及文件', 'Delete w/ files')),
@@ -2301,13 +2763,14 @@ class _WorkspaceStorageCard extends StatelessWidget {
               children: [
                 FilledButton.tonalIcon(
                   key: ValueKey('ws-adopt-${workspace.id}'),
+                  style: _compactTonalButtonStyle(context),
                   onPressed: busy ? null : onAdopt,
                   icon: const Icon(Icons.drive_folder_upload_rounded, size: 16),
                   label: Text(t('纳入项目列表', 'Adopt project')),
                 ),
                 TextButton.icon(
                   key: ValueKey('ws-purge-orphan-${workspace.id}'),
-                  style: TextButton.styleFrom(foregroundColor: scheme.error),
+                  style: _compactTextButtonStyle(context, foregroundColor: scheme.error),
                   onPressed: busy ? null : onPurgeOrphan,
                   icon: const Icon(Icons.delete_forever_outlined, size: 16),
                   label: Text(t('删除目录与会话', 'Delete dir & sessions')),
@@ -2344,7 +2807,7 @@ class _ScratchFileTile extends StatelessWidget {
 
     return ListTile(
       dense: true,
-      contentPadding: const EdgeInsets.fromLTRB(16, 0, 8, 0),
+      contentPadding: const EdgeInsets.fromLTRB(14, 0, 8, 0),
       leading: Icon(icon, size: 20, color: file.isDir ? scheme.primary : scheme.onSurfaceVariant),
       title: Text(
         file.relPath.isNotEmpty ? file.relPath : file.name,
@@ -2365,6 +2828,8 @@ class _ScratchFileTile extends StatelessWidget {
             IconButton(
               key: ValueKey('scratch-download-${file.relPath}'),
               tooltip: t('下载文件', 'Download file'),
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
               visualDensity: VisualDensity.compact,
               onPressed: downloading ? null : onDownload,
               icon: downloading
@@ -2377,6 +2842,8 @@ class _ScratchFileTile extends StatelessWidget {
             ),
           IconButton(
             tooltip: t('删除', 'Delete'),
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
             visualDensity: VisualDensity.compact,
             icon: Icon(Icons.delete_outline_rounded, size: 18, color: scheme.error),
             onPressed: onDelete,
@@ -2407,39 +2874,46 @@ class _CacheCategoryDialogState extends State<_CacheCategoryDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text(t('清理缓存 · ${widget.workspaceName}', 'Clean cache · ${widget.workspaceName}')),
-      content: SizedBox(
-        width: 360,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                t('勾选需要移除的构建/依赖缓存目录：', 'Select cache directories to remove:'),
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-              const SizedBox(height: 8),
-              for (final cat in widget.categories)
-                CheckboxListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  value: _selected.contains(cat),
-                  title: Text(cat, style: const TextStyle(fontFamily: 'monospace', fontSize: 13)),
-                  subtitle: widget.detected.contains(cat)
-                      ? Text(t('已检测到', 'Detected'), style: const TextStyle(fontSize: 11))
-                      : null,
-                  onChanged: (v) {
-                    setState(() {
-                      if (v == true) {
-                        _selected.add(cat);
-                      } else {
-                        _selected.remove(cat);
-                      }
-                    });
-                  },
+      title: Text(
+        t('清理缓存 · ${widget.workspaceName}', 'Clean cache · ${widget.workspaceName}'),
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+      ),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 360),
+        child: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  t('勾选需要移除的构建/依赖缓存目录：', 'Select cache directories to remove:'),
+                  style: Theme.of(context).textTheme.bodySmall,
                 ),
-            ],
+                const SizedBox(height: 8),
+                for (final cat in widget.categories)
+                  CheckboxListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    value: _selected.contains(cat),
+                    title: Text(cat, style: const TextStyle(fontFamily: 'monospace', fontSize: 13)),
+                    subtitle: widget.detected.contains(cat)
+                        ? Text(t('已检测到', 'Detected'), style: const TextStyle(fontSize: 11))
+                        : null,
+                    onChanged: (v) {
+                      setState(() {
+                        if (v == true) {
+                          _selected.add(cat);
+                        } else {
+                          _selected.remove(cat);
+                        }
+                      });
+                    },
+                  ),
+              ],
+            ),
           ),
         ),
       ),
@@ -2474,33 +2948,35 @@ class _DoubleConfirmDeleteDialogState extends State<_DoubleConfirmDeleteDialog> 
     return AlertDialog(
       icon: Icon(Icons.warning_amber_rounded, color: scheme.error, size: 30),
       title: Text(t('二次确认：永久删除文件与会话', 'Confirm permanent deletion')),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            t(
-              '目录 ${widget.workspacePath} 将被递归删除，且关联的 ${widget.sessionCount} 条会话记录将被彻底清空，均无法恢复。',
-              'Directory ${widget.workspacePath} will be deleted recursively and ${widget.sessionCount} associated sessions will be permanently purged. Neither can be recovered.',
-            ),
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(height: 1.4),
-          ),
-          const SizedBox(height: 10),
-          CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            dense: true,
-            controlAffinity: ListTileControlAffinity.leading,
-            value: _ack,
-            onChanged: (v) => setState(() => _ack = v == true),
-            title: Text(
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
               t(
-                '我确认永久删除「${widget.workspaceName}」的全部文件与会话',
-                'I understand all files and sessions in "${widget.workspaceName}" will be lost',
+                '目录 ${widget.workspacePath} 将被递归删除，且关联的 ${widget.sessionCount} 条会话记录将被彻底清空，均无法恢复。',
+                'Directory ${widget.workspacePath} will be deleted recursively and ${widget.sessionCount} associated sessions will be permanently purged. Neither can be recovered.',
               ),
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w600),
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(height: 1.4),
             ),
-          ),
-        ],
+            const SizedBox(height: 10),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              controlAffinity: ListTileControlAffinity.leading,
+              value: _ack,
+              onChanged: (v) => setState(() => _ack = v == true),
+              title: Text(
+                t(
+                  '我确认永久删除「${widget.workspaceName}」的全部文件与会话',
+                  'I understand all files and sessions in "${widget.workspaceName}" will be lost',
+                ),
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w600),
+              ),
+            ),
+          ],
+        ),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.of(context).pop(false), child: Text(t('取消', 'Cancel'))),
@@ -2628,7 +3104,7 @@ class _ScratchPreviewDialogState extends State<_ScratchPreviewDialog> {
             const Divider(height: 1),
             Flexible(
               child: content.isBinary
-                  ? Padding(
+                  ? SingleChildScrollView(
                       padding: const EdgeInsets.all(24),
                       child: Center(
                         child: Container(
@@ -2749,75 +3225,86 @@ class _StorageSegmentedTabs extends StatelessWidget {
     final dark = theme.brightness == Brightness.dark;
     final listenable = controller.animation ?? controller;
 
-    return Container(
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow,
-        borderRadius: MewRadius.rPill,
-        border: Border.all(color: mew.subtleBorder, width: 0.9),
-      ),
-      child: ClipRRect(
-        borderRadius: MewRadius.rPill,
-        child: Padding(
-          padding: const EdgeInsets.all(4),
-          child: AnimatedBuilder(
-            animation: listenable,
-            builder: (context, _) {
-              final rawValue = controller.animation?.value ?? controller.index.toDouble();
-              final activeIndex = rawValue.round().clamp(0, tabs.length - 1);
-              return Row(
-                children: [
-                  for (var i = 0; i < tabs.length; i++)
-                    Expanded(
-                      child: Material(
-                        color: Colors.transparent,
-                        child: InkWell(
-                          borderRadius: MewRadius.rPill,
-                          onTap: () => controller.animateTo(i),
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 220),
-                            curve: Curves.easeOutCubic,
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
-                            decoration: BoxDecoration(
-                              color: i == activeIndex ? mew.elevatedSurface : Colors.transparent,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < 380;
+        return Container(
+          decoration: BoxDecoration(
+            color: scheme.surfaceContainerLow,
+            borderRadius: MewRadius.rPill,
+            border: Border.all(color: mew.subtleBorder, width: 0.9),
+          ),
+          child: ClipRRect(
+            borderRadius: MewRadius.rPill,
+            child: Padding(
+              padding: const EdgeInsets.all(4),
+              child: AnimatedBuilder(
+                animation: listenable,
+                builder: (context, _) {
+                  final rawValue = controller.animation?.value ?? controller.index.toDouble();
+                  final activeIndex = rawValue.round().clamp(0, tabs.length - 1);
+                  return Row(
+                    children: [
+                      for (var i = 0; i < tabs.length; i++)
+                        Expanded(
+                          child: Material(
+                            color: Colors.transparent,
+                            child: InkWell(
                               borderRadius: MewRadius.rPill,
-                              border: i == activeIndex
-                                  ? Border.all(color: dark ? mew.cardBorder : mew.subtleBorder, width: 0.8)
-                                  : null,
-                              boxShadow: i == activeIndex ? MewShadows.soft(context) : null,
-                            ),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(
-                                  tabs[i].$1,
-                                  size: 16,
-                                  color: i == activeIndex ? scheme.primary : scheme.onSurfaceVariant,
+                              onTap: () => controller.animateTo(i),
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 220),
+                                curve: Curves.easeOutCubic,
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: compact ? 4 : 8,
+                                  vertical: compact ? 7.5 : 8.5,
                                 ),
-                                const SizedBox(width: 5),
-                                Flexible(
-                                  child: Text(
-                                    tabs[i].$2,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: i == activeIndex ? FontWeight.w700 : FontWeight.w500,
+                                decoration: BoxDecoration(
+                                  color: i == activeIndex ? mew.elevatedSurface : Colors.transparent,
+                                  borderRadius: MewRadius.rPill,
+                                  border: Border.all(
+                                    color: i == activeIndex
+                                        ? (dark ? mew.cardBorder : mew.subtleBorder)
+                                        : Colors.transparent,
+                                    width: 0.8,
+                                  ),
+                                  boxShadow: i == activeIndex ? MewShadows.soft(context) : null,
+                                ),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(
+                                      tabs[i].$1,
+                                      size: compact ? 13.5 : 15.5,
                                       color: i == activeIndex ? scheme.primary : scheme.onSurfaceVariant,
                                     ),
-                                  ),
+                                    SizedBox(width: compact ? 3 : 5),
+                                    Flexible(
+                                      child: Text(
+                                        tabs[i].$2,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: compact ? 11.4 : 12.4,
+                                          fontWeight: i == activeIndex ? FontWeight.w700 : FontWeight.w500,
+                                          color: i == activeIndex ? scheme.primary : scheme.onSurfaceVariant,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                              ],
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    ),
-                ],
-              );
-            },
+                    ],
+                  );
+                },
+              ),
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
@@ -2863,11 +3350,15 @@ class _RemoteStorageUpgradeCard extends StatelessWidget {
                   children: [
                     Text(
                       t('需要升级远端服务器', 'Server upgrade required'),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
                     ),
                     const SizedBox(height: 2),
                     Text(
                       t('缺少 $endpointHint 接口', 'Missing $endpointHint endpoint'),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.labelSmall?.copyWith(
                         fontFamily: 'monospace',
                         color: mew.warning,
@@ -2902,11 +3393,13 @@ class _RemoteStorageUpgradeCard extends StatelessWidget {
               ),
               FilledButton.tonalIcon(
                 key: const ValueKey('storage-open-node-detail-btn'),
+                style: _compactTonalButtonStyle(context),
                 onPressed: onOpenNodeDetail,
                 icon: const Icon(Icons.tune_rounded, size: 16),
                 label: Text(t('版本管理', 'Version & updates')),
               ),
               OutlinedButton.icon(
+                style: _compactOutlinedButtonStyle(context),
                 onPressed: onRetry,
                 icon: const Icon(Icons.refresh_rounded, size: 16),
                 label: Text(t('重试', 'Retry')),

@@ -8,6 +8,9 @@ analyzer:
     - build/**
     - android/**
     - ios/**
+    - windows/**
+    - macos/**
+    - linux/**
   language:
     strict-casts: false
     strict-raw-types: true

@@ -586,10 +586,23 @@ void main() {
       await tester.pumpWidget(wrapApp(const WorkNodeDetailPage(nodeId: 'node-detail-1')));
       await tester.pumpAndSettle();
 
-      // Section 1: SPKI fingerprint displayed
+      // Section 1: Connection & Security sub-page displays SPKI fingerprint
+      final connNav = find.byKey(const ValueKey('node-settings-nav-connection'));
+      expect(connNav, findsOneWidget);
+      await tester.tap(connNav);
+      await tester.pumpAndSettle();
       expect(find.text(_expectedShortFingerprint), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
 
-      // Section 2: Toggle provider sync switch
+      // Section 2: Config & Capability Sync sub-page toggles provider sync & Base URL override
+      final syncNav = find.byKey(const ValueKey('node-settings-nav-sync'));
+      await tester.scrollUntilVisible(syncNav, 250, scrollable: find.byType(Scrollable).first);
+      await tester.ensureVisible(syncNav);
+      await tester.pumpAndSettle();
+      await tester.tap(syncNav);
+      await tester.pumpAndSettle();
+
       final providerSwitch = find.byKey(const ValueKey('node-provider-switch-$zakoProviderId'));
       await tester.scrollUntilVisible(providerSwitch, 250, scrollable: find.byType(Scrollable).first);
       await tester.ensureVisible(providerSwitch);
@@ -614,11 +627,20 @@ void main() {
         'https://mirror.internal/v1',
       );
 
-      // Clear the top-mounted save toast before scrolling and tapping below the AppBar.
+      // Clear the top-mounted save toast and return to node settings overview.
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
 
-      // Section 4: Change approval policy
+      // Section 3: Engine & Runtime Policy sub-page changes approval policy
+      final engineNav = find.byKey(const ValueKey('node-settings-nav-engine'));
+      await tester.scrollUntilVisible(engineNav, 250, scrollable: find.byType(Scrollable).first);
+      await tester.ensureVisible(engineNav);
+      await tester.pumpAndSettle();
+      await tester.tap(engineNav);
+      await tester.pumpAndSettle();
+
       final policySeg = find.byKey(const ValueKey('node-detail-policy-segment'));
       await tester.scrollUntilVisible(policySeg, 300, scrollable: find.byType(Scrollable).first);
       final sandboxAuto = find.descendant(of: policySeg, matching: find.text('沙箱自动'));
@@ -636,7 +658,10 @@ void main() {
         WorkApprovalPolicy.sandboxAuto,
       );
 
-      // Section 6: Remote Wipe two-step confirmation
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      // Section 5: Remote Wipe two-step confirmation on overview Danger Zone
       final wipeBtn = find.byKey(const ValueKey('node-detail-wipe-btn'));
       await tester.scrollUntilVisible(wipeBtn, 300, scrollable: find.byType(Scrollable).first);
       await tester.ensureVisible(wipeBtn);

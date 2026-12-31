@@ -18,6 +18,7 @@ import 'ui/pages/tools_pages.dart';
 import 'ui/settings/providers_page.dart';
 import 'ui/settings/settings_page.dart';
 import 'ui/theme.dart';
+import 'ui/widgets/desktop_window_chrome.dart';
 import 'ui/widgets/motion.dart';
 import 'ui/work/github_settings_page.dart';
 import 'ui/work/work_nodes_page.dart';
@@ -68,7 +69,13 @@ class MewUnfocusNavigatorObserver extends NavigatorObserver {
 }
 
 class MewHubApp extends StatefulWidget {
-  const MewHubApp({super.key});
+  const MewHubApp({super.key, this.enableWindowsChromeForTesting, this.windowChromeControllerForTesting});
+
+  /// Test-only override to force the custom Windows title bar on non-Windows hosts.
+  final bool? enableWindowsChromeForTesting;
+
+  /// Optional controller override for widget testing the Windows title bar.
+  final MewWindowChromeController? windowChromeControllerForTesting;
 
   @override
   State<MewHubApp> createState() => _MewHubAppState();
@@ -161,11 +168,13 @@ class _MewHubAppState extends State<MewHubApp> with WidgetsBindingObserver {
       _observerLang = I18n.isZh;
       _navigatorObservers = [MewUnfocusNavigatorObserver()];
     }
+    final lightTheme = MewTheme.light(s.accentIndex);
+    final darkTheme = MewTheme.dark(s.accentIndex);
     return MaterialApp(
       title: 'MewHub',
       debugShowCheckedModeBanner: false,
-      theme: MewTheme.light(s.accentIndex),
-      darkTheme: MewTheme.dark(s.accentIndex),
+      theme: lightTheme,
+      darkTheme: darkTheme,
       themeMode: switch (s.themeMode) {
         ThemeModePref.system => ThemeMode.system,
         ThemeModePref.light => ThemeMode.light,
@@ -183,11 +192,20 @@ class _MewHubAppState extends State<MewHubApp> with WidgetsBindingObserver {
       navigatorObservers: _navigatorObservers,
       builder: (context, child) {
         final theme = Theme.of(context);
+        final targetBg = theme.brightness == Brightness.dark
+            ? darkTheme.scaffoldBackgroundColor
+            : lightTheme.scaffoldBackgroundColor;
+        // Both routes can be translucent mid-transition. Keep the app's
+        // surface behind the Navigator, even if the native window is light.
+        final content = ColoredBox(color: theme.scaffoldBackgroundColor, child: child ?? const SizedBox.shrink());
         return AnnotatedRegion<SystemUiOverlayStyle>(
           value: mewSystemUiOverlayStyle(theme.brightness),
-          // Both routes can be translucent mid-transition. Keep the app's
-          // surface behind the Navigator, even if the native window is light.
-          child: ColoredBox(color: theme.scaffoldBackgroundColor, child: child),
+          child: MewWindowChromeFrame(
+            nativeBackgroundColor: targetBg,
+            forceEnableForTesting: widget.enableWindowsChromeForTesting,
+            controller: widget.windowChromeControllerForTesting,
+            child: content,
+          ),
         );
       },
       // Rebuild every page when the language changes, since strings come from t().

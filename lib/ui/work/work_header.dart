@@ -118,298 +118,321 @@ class WorkHeader extends StatelessWidget implements PreferredSizeWidget {
         bottom: false,
         child: SizedBox(
           height: preferredSize.height,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Row(
-              children: [
-                if (leading) ...[
-                  if (inInspector)
-                    _WorkHeaderActionButton(
-                      key: const ValueKey('work-header-back'),
-                      tooltip: t('返回任务时间轴', 'Back to timeline'),
-                      onTap: () => _unfocusAnd(onCloseInspector),
-                      child: AnimatedSwitcher(
-                        duration: disableAnim ? Duration.zero : MewMotion.fast,
-                        child: Icon(
-                          Icons.arrow_back_rounded,
-                          key: const ValueKey('work-back'),
-                          size: 20,
-                          color: colors.onSurface,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final narrow = constraints.maxWidth < 400;
+              final actionGap = narrow ? 5.0 : 6.0;
+              return Padding(
+                padding: EdgeInsets.symmetric(horizontal: narrow ? 8 : 12),
+                child: Row(
+                  children: [
+                    if (leading) ...[
+                      if (inInspector)
+                        _WorkHeaderActionButton(
+                          key: const ValueKey('work-header-back'),
+                          tooltip: t('返回任务时间轴', 'Back to timeline'),
+                          compact: narrow,
+                          onTap: () => _unfocusAnd(onCloseInspector),
+                          child: AnimatedSwitcher(
+                            duration: disableAnim ? Duration.zero : MewMotion.fast,
+                            child: Icon(
+                              Icons.arrow_back_rounded,
+                              key: const ValueKey('work-back'),
+                              size: narrow ? 19 : 20,
+                              color: colors.onSurface,
+                            ),
+                          ),
+                        )
+                      else if (onDrawer != null)
+                        _WorkHeaderActionButton(
+                          key: const ValueKey('work-header-drawer'),
+                          tooltip: t('工作区侧栏', 'Workspace sidebar'),
+                          compact: narrow,
+                          onTap: () => _unfocusAnd(onDrawer),
+                          child: Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              Icon(
+                                Icons.menu_open_rounded,
+                                key: const ValueKey('work-drawer'),
+                                size: narrow ? 19 : 20,
+                                color: colors.onSurface,
+                              ),
+                              if (sidebarBadgeCount > 0)
+                                Positioned(
+                                  key: const ValueKey('work-header-drawer-badge'),
+                                  right: -2,
+                                  top: -2,
+                                  child: Container(
+                                    width: 8,
+                                    height: 8,
+                                    decoration: BoxDecoration(
+                                      color: mew.success,
+                                      shape: BoxShape.circle,
+                                      border: Border.all(color: mew.glassSurface, width: 1.3),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        )
+                      else
+                        _WorkHeaderActionButton(
+                          key: const ValueKey('work-header-toggle-sidebar'),
+                          tooltip: sidebarOpen ? t('收起侧栏', 'Hide sidebar') : t('展开侧栏', 'Show sidebar'),
+                          compact: narrow,
+                          onTap: () => _unfocusAnd(onToggleSidebar),
+                          child: Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              Icon(
+                                sidebarOpen ? Icons.menu_open_rounded : Icons.view_sidebar_outlined,
+                                size: narrow ? 18.5 : 19.5,
+                                color: colors.onSurface,
+                              ),
+                              if (sidebarBadgeCount > 0 && !sidebarOpen)
+                                Positioned(
+                                  key: const ValueKey('work-header-sidebar-badge'),
+                                  right: -2,
+                                  top: -2,
+                                  child: Container(
+                                    width: 8,
+                                    height: 8,
+                                    decoration: BoxDecoration(
+                                      color: mew.success,
+                                      shape: BoxShape.circle,
+                                      border: Border.all(color: mew.glassSurface, width: 1.3),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      SizedBox(width: narrow ? 6 : 10),
+                    ],
+                    Expanded(
+                      child: MediaQuery.withClampedTextScaling(
+                        maxScaleFactor: 1.25,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: InkWell(
+                                    onTap: hasSession && onRename != null ? () => _unfocusAnd(onRename) : null,
+                                    borderRadius: MewRadius.rXs,
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 1),
+                                      child: Text(
+                                        () {
+                                          final trimmedTitle = title.trim();
+                                          if (trimmedTitle.isNotEmpty &&
+                                              !WorkSession.isPlaceholderTitle(trimmedTitle)) {
+                                            return trimmedTitle;
+                                          }
+                                          if (hasSession) {
+                                            final isLocalizedNoProject =
+                                                displayWorkspace == t('无项目', 'No Project') ||
+                                                displayWorkspace == '无项目' ||
+                                                displayWorkspace == 'No Project';
+                                            if (displayWorkspace.trim().isNotEmpty && !isLocalizedNoProject) {
+                                              return displayWorkspace;
+                                            }
+                                            return t('新对话', 'New conversation');
+                                          }
+                                          return t('工作区', 'Work Mode');
+                                        }(),
+                                        key: const ValueKey('work-title'),
+                                        style: theme.textTheme.titleSmall?.copyWith(
+                                          fontSize: 15.5,
+                                          fontWeight: FontWeight.w700,
+                                          letterSpacing: -0.25,
+                                          height: 1.25,
+                                        ),
+                                        overflow: TextOverflow.ellipsis,
+                                        maxLines: 1,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                if (isUltra) ...[
+                                  const SizedBox(width: 5),
+                                  Container(
+                                    key: const ValueKey('work-header-ultra-chip'),
+                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                                    decoration: BoxDecoration(
+                                      gradient: LinearGradient(
+                                        colors: [
+                                          colors.primary.withValues(alpha: dark ? 0.34 : 0.18),
+                                          const Color(0xFFB35F2C).withValues(alpha: dark ? 0.34 : 0.16),
+                                        ],
+                                      ),
+                                      borderRadius: MewRadius.rPill,
+                                      border: Border.all(
+                                        color: colors.primary.withValues(alpha: dark ? 0.55 : 0.38),
+                                        width: 0.7,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      activeAgentCount > 0 ? 'ULTRA · $activeAgentCount' : 'ULTRA',
+                                      maxLines: 1,
+                                      softWrap: false,
+                                      style: theme.textTheme.labelSmall?.copyWith(
+                                        fontSize: 9.5,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: 0.4,
+                                        color: colors.primary,
+                                        fontFeatures: const [FontFeature.tabularFigures()],
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                            const SizedBox(height: 2),
+                            Tooltip(
+                              message: contextSummary,
+                              child: Material(
+                                color: mew.glassSurface.withValues(alpha: dark ? 0.82 : 0.90),
+                                shape: StadiumBorder(
+                                  side: BorderSide(color: mew.cardBorder.withValues(alpha: 0.82), width: 0.75),
+                                ),
+                                clipBehavior: Clip.antiAlias,
+                                child: InkWell(
+                                  key: const ValueKey('work-header-context'),
+                                  onTap: onContextTap == null ? null : () => _unfocusAnd(onContextTap),
+                                  child: Padding(
+                                    padding: EdgeInsets.fromLTRB(9, 3, onContextTap != null ? 6 : 9, 3),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Container(
+                                          width: 6.5,
+                                          height: 6.5,
+                                          decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+                                        ),
+                                        const SizedBox(width: 5),
+                                        Flexible(
+                                          child: Text(
+                                            contextSummary,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: theme.textTheme.labelSmall?.copyWith(
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.w500,
+                                              height: 1.25,
+                                              color: colors.onSurfaceVariant,
+                                            ),
+                                          ),
+                                        ),
+                                        if (onContextTap != null) ...[
+                                          const SizedBox(width: 2),
+                                          Icon(
+                                            Icons.keyboard_arrow_down_rounded,
+                                            size: 13,
+                                            color: colors.onSurfaceVariant.withValues(alpha: 0.8),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                    )
-                  else if (onDrawer != null)
-                    _WorkHeaderActionButton(
-                      key: const ValueKey('work-header-drawer'),
-                      tooltip: t('工作区侧栏', 'Workspace sidebar'),
-                      onTap: () => _unfocusAnd(onDrawer),
-                      child: Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          Icon(
-                            Icons.menu_open_rounded,
-                            key: const ValueKey('work-drawer'),
-                            size: 20,
-                            color: colors.onSurface,
-                          ),
-                          if (sidebarBadgeCount > 0)
-                            Positioned(
-                              key: const ValueKey('work-header-drawer-badge'),
-                              right: -2,
-                              top: -2,
-                              child: Container(
-                                width: 8,
-                                height: 8,
-                                decoration: BoxDecoration(
-                                  color: mew.success,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(color: mew.glassSurface, width: 1.3),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    )
-                  else
-                    _WorkHeaderActionButton(
-                      key: const ValueKey('work-header-toggle-sidebar'),
-                      tooltip: sidebarOpen ? t('收起侧栏', 'Hide sidebar') : t('展开侧栏', 'Show sidebar'),
-                      onTap: () => _unfocusAnd(onToggleSidebar),
-                      child: Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          Icon(
-                            sidebarOpen ? Icons.menu_open_rounded : Icons.view_sidebar_outlined,
-                            size: 19.5,
-                            color: colors.onSurface,
-                          ),
-                          if (sidebarBadgeCount > 0 && !sidebarOpen)
-                            Positioned(
-                              key: const ValueKey('work-header-sidebar-badge'),
-                              right: -2,
-                              top: -2,
-                              child: Container(
-                                width: 8,
-                                height: 8,
-                                decoration: BoxDecoration(
-                                  color: mew.success,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(color: mew.glassSurface, width: 1.3),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
                     ),
-                  const SizedBox(width: 10),
-                ],
-                Expanded(
-                  child: MediaQuery.withClampedTextScaling(
-                    maxScaleFactor: 1.25,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Row(
-                          children: [
-                            Flexible(
-                              child: InkWell(
-                                onTap: hasSession && onRename != null ? () => _unfocusAnd(onRename) : null,
-                                borderRadius: MewRadius.rXs,
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 1),
-                                  child: Text(
-                                    () {
-                                      final trimmedTitle = title.trim();
-                                      if (trimmedTitle.isNotEmpty && !WorkSession.isPlaceholderTitle(trimmedTitle)) {
-                                        return trimmedTitle;
-                                      }
-                                      if (hasSession) {
-                                        final isLocalizedNoProject =
-                                            displayWorkspace == t('无项目', 'No Project') ||
-                                            displayWorkspace == '无项目' ||
-                                            displayWorkspace == 'No Project';
-                                        if (displayWorkspace.trim().isNotEmpty && !isLocalizedNoProject) {
-                                          return displayWorkspace;
-                                        }
-                                        return t('新对话', 'New conversation');
-                                      }
-                                      return t('工作区', 'Work Mode');
-                                    }(),
-                                    key: const ValueKey('work-title'),
-                                    style: theme.textTheme.titleSmall?.copyWith(
-                                      fontSize: 15.5,
-                                      fontWeight: FontWeight.w700,
-                                      letterSpacing: -0.25,
-                                      height: 1.25,
-                                    ),
-                                    overflow: TextOverflow.ellipsis,
-                                    maxLines: 1,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            if (isUltra) ...[
-                              const SizedBox(width: 5),
-                              Container(
-                                key: const ValueKey('work-header-ultra-chip'),
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                                decoration: BoxDecoration(
-                                  gradient: LinearGradient(
-                                    colors: [
-                                      colors.primary.withValues(alpha: dark ? 0.34 : 0.18),
-                                      const Color(0xFFB35F2C).withValues(alpha: dark ? 0.34 : 0.16),
-                                    ],
-                                  ),
-                                  borderRadius: MewRadius.rPill,
-                                  border: Border.all(
-                                    color: colors.primary.withValues(alpha: dark ? 0.55 : 0.38),
-                                    width: 0.7,
-                                  ),
-                                ),
-                                child: Text(
-                                  activeAgentCount > 0 ? 'ULTRA · $activeAgentCount' : 'ULTRA',
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    fontSize: 9.5,
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: 0.4,
-                                    color: colors.primary,
-                                    fontFeatures: const [FontFeature.tabularFigures()],
+                    SizedBox(width: narrow ? 6 : 8),
+                    if (isWideDesktop) ...[
+                      _WorkHeaderActionButton(
+                        key: const ValueKey('work-header-metrics'),
+                        tooltip: t('节点监控', 'Node metrics'),
+                        compact: narrow,
+                        onTap: () => _unfocusAnd(() => onMenu('metrics')),
+                        child: Icon(Icons.analytics_outlined, size: narrow ? 17.5 : 18.5, color: colors.onSurface),
+                      ),
+                      SizedBox(width: actionGap),
+                      _WorkHeaderActionButton(
+                        key: const ValueKey('work-header-storage'),
+                        tooltip: t('存储管理', 'Storage manager'),
+                        compact: narrow,
+                        onTap: () => _unfocusAnd(() => onMenu('storage')),
+                        child: Icon(Icons.storage_rounded, size: narrow ? 17.5 : 18.5, color: colors.onSurface),
+                      ),
+                      SizedBox(width: actionGap),
+                      if (onToggleInspector != null) ...[
+                        _WorkHeaderActionButton(
+                          key: const ValueKey('work-header-toggle-inspector'),
+                          tooltip: inspectorVisible ? t('收起检视器', 'Hide inspector') : t('展开检视器', 'Show inspector'),
+                          compact: narrow,
+                          onTap: () => _unfocusAnd(onToggleInspector),
+                          child: Icon(
+                            inspectorVisible ? Icons.vertical_split_rounded : Icons.vertical_split_outlined,
+                            size: narrow ? 17.5 : 18.5,
+                            color: inspectorVisible ? colors.primary : colors.onSurface,
+                          ),
+                        ),
+                        SizedBox(width: actionGap),
+                      ],
+                    ],
+                    if (onPickNode != null) ...[
+                      Builder(
+                        builder: (btnContext) => _WorkHeaderActionButton(
+                          key: const ValueKey('work-header-node-picker'),
+                          tooltip: t('选择云电脑', 'Select cloud computer'),
+                          compact: narrow,
+                          onTap: () {
+                            FocusManager.instance.primaryFocus?.unfocus();
+                            onPickNode!(anchorRectOf(btnContext));
+                          },
+                          child: Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              Icon(Icons.dns_outlined, size: narrow ? 17.5 : 18.5, color: colors.onSurface),
+                              Positioned(
+                                right: -2,
+                                top: -2,
+                                child: Container(
+                                  width: 7.5,
+                                  height: 7.5,
+                                  decoration: BoxDecoration(
+                                    color: dotColor,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(color: mew.glassSurface, width: 1.2),
                                   ),
                                 ),
                               ),
                             ],
-                          ],
-                        ),
-                        const SizedBox(height: 2),
-                        Material(
-                          color: mew.glassSurface.withValues(alpha: dark ? 0.82 : 0.90),
-                          shape: StadiumBorder(
-                            side: BorderSide(color: mew.cardBorder.withValues(alpha: 0.82), width: 0.75),
-                          ),
-                          clipBehavior: Clip.antiAlias,
-                          child: InkWell(
-                            key: const ValueKey('work-header-context'),
-                            onTap: onContextTap == null ? null : () => _unfocusAnd(onContextTap),
-                            child: Padding(
-                              padding: const EdgeInsets.fromLTRB(9, 3, 6, 3),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Container(
-                                    width: 6.5,
-                                    height: 6.5,
-                                    decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
-                                  ),
-                                  const SizedBox(width: 5),
-                                  Flexible(
-                                    child: Text(
-                                      contextSummary,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: theme.textTheme.labelSmall?.copyWith(
-                                        fontSize: 10.5,
-                                        fontWeight: FontWeight.w500,
-                                        height: 1.25,
-                                        color: colors.onSurfaceVariant,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 2),
-                                  Icon(
-                                    Icons.keyboard_arrow_down_rounded,
-                                    size: 13,
-                                    color: colors.onSurfaceVariant.withValues(alpha: 0.8),
-                                  ),
-                                ],
-                              ),
-                            ),
                           ),
                         ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                if (isWideDesktop) ...[
-                  _WorkHeaderActionButton(
-                    key: const ValueKey('work-header-metrics'),
-                    tooltip: t('节点监控', 'Node metrics'),
-                    onTap: () => _unfocusAnd(() => onMenu('metrics')),
-                    child: Icon(Icons.analytics_outlined, size: 18.5, color: colors.onSurface),
-                  ),
-                  const SizedBox(width: 6),
-                  _WorkHeaderActionButton(
-                    key: const ValueKey('work-header-storage'),
-                    tooltip: t('存储管理', 'Storage manager'),
-                    onTap: () => _unfocusAnd(() => onMenu('storage')),
-                    child: Icon(Icons.storage_rounded, size: 18.5, color: colors.onSurface),
-                  ),
-                  const SizedBox(width: 6),
-                  if (onToggleInspector != null) ...[
-                    _WorkHeaderActionButton(
-                      key: const ValueKey('work-header-toggle-inspector'),
-                      tooltip: inspectorVisible ? t('收起检视器', 'Hide inspector') : t('展开检视器', 'Show inspector'),
-                      onTap: () => _unfocusAnd(onToggleInspector),
-                      child: Icon(
-                        inspectorVisible ? Icons.vertical_split_rounded : Icons.vertical_split_outlined,
-                        size: 18.5,
-                        color: inspectorVisible ? colors.primary : colors.onSurface,
                       ),
+                      SizedBox(width: actionGap),
+                    ],
+                    _WorkHeaderActionButton(
+                      key: const ValueKey('work-header-new'),
+                      tooltip: t('新建工作', 'New work'),
+                      compact: narrow,
+                      onTap: () => _unfocusAnd(onNewSession),
+                      child: Icon(Icons.add_task_rounded, size: narrow ? 18 : 19, color: colors.primary),
                     ),
-                    const SizedBox(width: 6),
-                  ],
-                ],
-                if (onPickNode != null) ...[
-                  Builder(
-                    builder: (btnContext) => _WorkHeaderActionButton(
-                      key: const ValueKey('work-header-node-picker'),
-                      tooltip: t('选择云电脑', 'Select cloud computer'),
+                    SizedBox(width: actionGap),
+                    _WorkHeaderActionButton(
+                      key: const ValueKey('work-header-more'),
+                      tooltip: t('更多操作', 'More'),
+                      compact: narrow,
                       onTap: () {
                         FocusManager.instance.primaryFocus?.unfocus();
-                        onPickNode!(anchorRectOf(btnContext));
+                        _showMenu(context);
                       },
-                      child: Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          Icon(Icons.dns_outlined, size: 18.5, color: colors.onSurface),
-                          Positioned(
-                            right: -2,
-                            top: -2,
-                            child: Container(
-                              width: 7.5,
-                              height: 7.5,
-                              decoration: BoxDecoration(
-                                color: dotColor,
-                                shape: BoxShape.circle,
-                                border: Border.all(color: mew.glassSurface, width: 1.2),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
+                      child: Icon(Icons.more_horiz_rounded, size: narrow ? 19 : 20, color: colors.onSurface),
                     ),
-                  ),
-                  const SizedBox(width: 6),
-                ],
-                _WorkHeaderActionButton(
-                  key: const ValueKey('work-header-new'),
-                  tooltip: t('新建工作', 'New work'),
-                  onTap: () => _unfocusAnd(onNewSession),
-                  child: Icon(Icons.add_task_rounded, size: 19, color: colors.primary),
+                  ],
                 ),
-                const SizedBox(width: 6),
-                _WorkHeaderActionButton(
-                  key: const ValueKey('work-header-more'),
-                  tooltip: t('更多操作', 'More'),
-                  onTap: () {
-                    FocusManager.instance.primaryFocus?.unfocus();
-                    _showMenu(context);
-                  },
-                  child: Icon(Icons.more_horiz_rounded, size: 20, color: colors.onSurface),
-                ),
-              ],
-            ),
+              );
+            },
           ),
         ),
       ),
@@ -465,17 +488,25 @@ class WorkHeader extends StatelessWidget implements PreferredSizeWidget {
 }
 
 class _WorkHeaderActionButton extends StatelessWidget {
-  const _WorkHeaderActionButton({super.key, required this.tooltip, required this.onTap, required this.child});
+  const _WorkHeaderActionButton({
+    super.key,
+    required this.tooltip,
+    required this.onTap,
+    required this.child,
+    this.compact = false,
+  });
 
   final String tooltip;
   final VoidCallback? onTap;
   final Widget child;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final mew = MewThemeColors.of(context);
     final dark = theme.brightness == Brightness.dark;
+    final size = compact ? 36.0 : 39.0;
 
     return Semantics(
       button: true,
@@ -487,8 +518,8 @@ class _WorkHeaderActionButton extends StatelessWidget {
           onTap: onTap,
           scale: 0.90,
           child: Container(
-            width: 39,
-            height: 39,
+            width: size,
+            height: size,
             decoration: BoxDecoration(
               color: mew.glassSurface.withValues(alpha: dark ? 0.9 : 0.95),
               shape: BoxShape.circle,

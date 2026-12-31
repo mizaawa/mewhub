@@ -17,8 +17,15 @@ import 'state/tts.dart';
 import 'ui/theme.dart';
 import 'work/work.dart';
 
+/// Tunes Flutter's decoded image cache on desktop platforms so HiDPI / Wayland
+/// fractional-scaled surfaces do not bloat GPU texture memory or thrash on large
+/// conversation threads.
+void configureDesktopImageCache({ImageCache? cache, TargetPlatform? platform}) =>
+    MewPerf.configureDesktopImageCache(cache: cache, platform: platform);
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  configureDesktopImageCache();
   FlutterError.onError = (details) {
     debugPrint('FlutterError: ${details.exceptionAsString()}');
     if (kDebugMode) {
@@ -47,13 +54,12 @@ Future<void> main() async {
   if (!kIsWeb && Platform.isAndroid) {
     await Attachments.recoverLostChatPhotos();
   }
-  final store = await SettingsStore.load();
-  final db = await AppDatabase.open();
-  try {
-    await db.recordAppLaunch();
-  } catch (e, st) {
-    debugPrint('recordAppLaunch failed: $e\n$st');
-  }
+  final (store, db) = await (SettingsStore.load(), AppDatabase.open()).wait;
+  unawaited(
+    db.recordAppLaunch().catchError((Object e, StackTrace st) {
+      debugPrint('recordAppLaunch failed: $e\n$st');
+    }),
+  );
   final app = AppState(store: store, db: db);
   await app.init();
   final workState = WorkAppState(store: store, db: db);

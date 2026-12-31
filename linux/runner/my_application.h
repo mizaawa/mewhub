@@ -10,6 +10,14 @@ G_DECLARE_FINAL_TYPE(MyApplication,
                      GtkApplication)
 
 /**
+ * my_application_configure_environment:
+ *
+ * Applies Linux desktop/Wayland/KDE Plasma environment defaults (respecting
+ * explicit user overrides) before GTK initializes.
+ */
+void my_application_configure_environment();
+
+/**
  * my_application_new:
  *
  * Creates a new Flutter-based application.

@@ -716,8 +716,14 @@ void main() {
       );
       await _frames(tester, 12);
 
+      final apiKeysNav = find.byKey(const ValueKey('node-settings-nav-api-keys'));
+      await tester.scrollUntilVisible(apiKeysNav, 240, scrollable: find.byType(Scrollable).first);
+      await _frames(tester, 6);
+      await tester.tap(apiKeysNav);
+      await _frames(tester, 12);
+
       final updateBtn = find.byKey(const ValueKey('node-provider-update-key-prov-oa'));
-      await tester.scrollUntilVisible(updateBtn, 240, scrollable: find.byType(Scrollable).first);
+      await tester.scrollUntilVisible(updateBtn, 240, scrollable: find.byType(Scrollable).last);
       await _frames(tester, 6);
       expect(updateBtn, findsOneWidget);
 

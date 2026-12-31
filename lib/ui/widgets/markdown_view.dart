@@ -37,9 +37,17 @@ class MarkdownView extends StatefulWidget {
   static final RegExp _inlineParen = RegExp('${RegExp.escape('$_bs(')}([\\s\\S]+?)${RegExp.escape('$_bs)')}');
 
   /// Normalises backslash-bracket math delimiters to dollar signs.
-  static String normalizeMath(String s) => s
-      .replaceAllMapped(_displayParen, (m) => '\n\$\$${m.group(1)}\$\$\n')
-      .replaceAllMapped(_inlineParen, (m) => '\$${m.group(1)}\$');
+  static String normalizeMath(String s) {
+    if (!s.contains(r'\[') && !s.contains(r'\(')) return s;
+    var out = s;
+    if (out.contains(r'\[')) {
+      out = out.replaceAllMapped(_displayParen, (m) => '\n\$\$${m.group(1)}\$\$\n');
+    }
+    if (out.contains(r'\(')) {
+      out = out.replaceAllMapped(_inlineParen, (m) => '\$${m.group(1)}\$');
+    }
+    return out;
+  }
 
   @override
   State<MarkdownView> createState() => _MarkdownViewState();
@@ -54,6 +62,7 @@ class _MarkdownViewState extends State<MarkdownView> {
     md.ExtensionSet.gitHubFlavored.blockSyntaxes,
     md.ExtensionSet.gitHubFlavored.inlineSyntaxes,
   );
+  static final Map<(Brightness, int, int, int, int, int, double, String?), MarkdownStyleSheet> _sheetCache = {};
 
   String? _cachedData;
   bool? _cachedLatex;
@@ -67,12 +76,27 @@ class _MarkdownViewState extends State<MarkdownView> {
   Color? _cachedPrimary;
 
   String? _cachedText;
+  bool _cachedHasMath = false;
   md.ExtensionSet? _cachedExt;
   MarkdownStyleSheet? _cachedSheet;
   Widget? _cachedBody;
 
   MarkdownStyleSheet _sheet(ThemeData theme) {
     final scheme = theme.colorScheme;
+    final mew = MewThemeColors.resolve(theme);
+    final key = (
+      theme.brightness,
+      scheme.primary.toARGB32(),
+      scheme.onSurface.toARGB32(),
+      scheme.surfaceContainerHigh.toARGB32(),
+      scheme.outlineVariant.toARGB32(),
+      mew.inlineCode.toARGB32(),
+      widget.fontScale,
+      widget.fontFamily,
+    );
+    final existing = _sheetCache[key];
+    if (existing != null) return existing;
+
     final dark = theme.brightness == Brightness.dark;
     final fontScale = widget.fontScale;
     final body = theme.textTheme.bodyLarge!.copyWith(
@@ -80,7 +104,7 @@ class _MarkdownViewState extends State<MarkdownView> {
       height: 1.62,
       fontFamily: widget.fontFamily,
     );
-    return MarkdownStyleSheet.fromTheme(theme).copyWith(
+    final created = MarkdownStyleSheet.fromTheme(theme).copyWith(
       p: body,
       listBullet: body,
       h1: theme.textTheme.titleLarge?.copyWith(fontSize: 22 * fontScale, fontWeight: FontWeight.w700),
@@ -92,7 +116,7 @@ class _MarkdownViewState extends State<MarkdownView> {
         fontFamilyFallback: const ['Menlo', 'Courier'],
         fontSize: 13.5 * fontScale,
         backgroundColor: scheme.primary.withValues(alpha: dark ? 0.18 : 0.10),
-        color: MewThemeColors.resolve(theme).inlineCode,
+        color: mew.inlineCode,
       ),
       // The custom CodeBlock owns its surface and clipping. The markdown
       // package still decorates `pre`, which otherwise leaves a square halo.
@@ -121,6 +145,11 @@ class _MarkdownViewState extends State<MarkdownView> {
       ),
       blockSpacing: 10,
     );
+    if (_sheetCache.length >= 16) {
+      _sheetCache.clear();
+    }
+    _sheetCache[key] = created;
+    return created;
   }
 
   static void _handleTapLink(String text, String? href, String title) {
@@ -157,8 +186,11 @@ class _MarkdownViewState extends State<MarkdownView> {
     if (dataChanged || _cachedText == null || _cachedExt == null) {
       _cachedData = widget.data;
       _cachedLatex = widget.latex;
-      _cachedText = widget.latex ? MarkdownView.normalizeMath(widget.data) : widget.data;
-      _cachedExt = widget.latex ? _extWithLatex : _extPlain;
+      final normalized = widget.latex ? MarkdownView.normalizeMath(widget.data) : widget.data;
+      _cachedText = normalized;
+      // Avoid running LaTeX block/inline regex parsers on prose that contains no `$`.
+      _cachedHasMath = widget.latex && normalized.contains(r'$');
+      _cachedExt = _cachedHasMath ? _extWithLatex : _extPlain;
     }
 
     if (styleChanged || _cachedSheet == null) {
@@ -175,7 +207,7 @@ class _MarkdownViewState extends State<MarkdownView> {
     _cachedSelectable = widget.selectable;
 
     final sheet = _cachedSheet!;
-    final body = MarkdownBody(
+    final Widget body = MarkdownBody(
       data: _cachedText!,
       selectable: widget.selectable,
       softLineBreak: true,
@@ -183,13 +215,13 @@ class _MarkdownViewState extends State<MarkdownView> {
       extensionSet: _cachedExt!,
       builders: {
         'pre': _CodeBuilder(wrap: widget.codeWrap, lineNumbers: widget.lineNumbers, forExport: widget.forExport),
-        if (widget.latex) 'math': _MathBuilder(sheet.p!),
+        if (_cachedHasMath) 'math': _MathBuilder(sheet.p!),
       },
       onTapLink: _handleTapLink,
       imageBuilder: _buildImage,
     );
-    _cachedBody = body;
-    return body;
+    _cachedBody = widget.forExport ? body : RepaintBoundary(child: body);
+    return _cachedBody!;
   }
 }
 
@@ -276,6 +308,8 @@ class _MathBuilder extends MarkdownElementBuilder {
   }
 }
 
+final RegExp _asciiDigitsOnly = RegExp(r'^[0-9]+$');
+
 String _linearMath(ast.GreenNode? node) {
   String grouped(ast.GreenNode? n) {
     final value = _linearMath(n);
@@ -286,7 +320,7 @@ String _linearMath(ast.GreenNode? node) {
     String digits(ast.GreenNode? n, String alphabet, String prefix) {
       if (n == null) return '';
       final value = _linearMath(n);
-      if (!RegExp(r'^[0-9]+$').hasMatch(value)) return '$prefix${grouped(n)}';
+      if (!_asciiDigitsOnly.hasMatch(value)) return '$prefix${grouped(n)}';
       return value.codeUnits.map((d) => alphabet[d - 48]).join();
     }
 

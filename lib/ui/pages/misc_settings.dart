@@ -854,10 +854,11 @@ class NetworkSettingsPage extends StatelessWidget {
                 leading: const IconBadge(Icons.vpn_lock_outlined),
                 title: Text(t('HTTP 代理', 'HTTP proxy')),
                 subtitle: Text(
-                  defaultProxy?.displayName ??
-                      (s.proxies.isEmpty
-                          ? t('未设置 · 使用系统网络', 'Not set · Use system network')
-                          : t('${s.proxies.length} 个已保存，未设置默认代理', '${s.proxies.length} saved · No default proxy')),
+                  defaultProxy != null
+                      ? '${defaultProxy.schemeLabel} · ${defaultProxy.displayName}'
+                      : (s.proxies.isEmpty
+                            ? t('未设置 · 支持 HTTP / HTTPS / SOCKS5', 'Not set · Supports HTTP / HTTPS / SOCKS5')
+                            : t('${s.proxies.length} 个已保存，未设置默认代理', '${s.proxies.length} saved · No default proxy')),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -896,13 +897,13 @@ class ProxyManagerPage extends StatelessWidget {
     final settings = store.value;
     return Scaffold(
       appBar: AppBar(
-        title: Text(t('HTTP 代理', 'HTTP proxy')),
+        title: Text(t('网络代理', 'Network proxies')),
         actions: [
           IconButton(
             tooltip: t('添加代理', 'Add proxy'),
             icon: const Icon(Icons.add_rounded),
             onPressed: () async {
-              final proxy = await _showProxyEditor(context);
+              final proxy = await showProxyEditorSheet(context);
               if (proxy != null) store.upsertProxy(proxy);
             },
           ),
@@ -913,15 +914,15 @@ class ProxyManagerPage extends StatelessWidget {
           SettingsGroup(
             title: t('已保存的代理', 'Saved proxies'),
             footer: t(
-              '支持 host:port、http://、https://、socks5:// / socks5h:// 和 socks4:// / socks4a:// 地址。代理地址与认证信息保存在系统安全存储中。点击代理可设为默认，供应商也可单独选择。',
-              'Accepts host:port, http://, https://, socks5:// / socks5h:// and socks4:// / socks4a:// addresses. URLs and credentials are stored securely. Tap a proxy to make it the default; providers can also choose one individually.',
+              '支持 HTTP、HTTPS、SOCKS5 / SOCKS5h 和 SOCKS4 / SOCKS4a 代理（支持用户名/密码认证）。代理地址与认证信息保存在系统安全存储中。点击代理可设为默认，供应商与云电脑节点也可单独选择。',
+              'Supports HTTP, HTTPS, SOCKS5 / SOCKS5h, and SOCKS4 / SOCKS4a proxies (with optional authentication). URLs and credentials are stored securely. Tap a proxy to make it default; providers and Cloud PC nodes can also choose individually.',
             ),
             children: [
               if (settings.proxies.isEmpty)
                 ListTile(
                   leading: Icon(Icons.info_outline_rounded, color: Theme.of(context).colorScheme.onSurfaceVariant),
                   title: Text(t('还没有代理', 'No proxies yet')),
-                  subtitle: Text(t('点击右上角 + 添加一个代理', 'Tap + to add a proxy')),
+                  subtitle: Text(t('点击右上角 + 添加 HTTP 或 SOCKS5 代理', 'Tap + to add an HTTP or SOCKS5 proxy')),
                 ),
               for (final proxy in settings.proxies)
                 _ProxyListTile(
@@ -930,7 +931,7 @@ class ProxyManagerPage extends StatelessWidget {
                   onToggleDefault: () =>
                       store.update((x) => x.copyWith(defaultProxyId: x.defaultProxyId == proxy.id ? '' : proxy.id)),
                   onEdit: () async {
-                    final updated = await _showProxyEditor(context, existing: proxy);
+                    final updated = await showProxyEditorSheet(context, existing: proxy);
                     if (updated != null) store.upsertProxy(updated);
                   },
                   onDelete: () async {
@@ -952,7 +953,7 @@ class ProxyManagerPage extends StatelessWidget {
           ? FloatingActionButton.extended(
               shape: const StadiumBorder(),
               onPressed: () async {
-                final proxy = await _showProxyEditor(context);
+                final proxy = await showProxyEditorSheet(context);
                 if (proxy != null) store.upsertProxy(proxy);
               },
               icon: const Icon(Icons.add_rounded),
@@ -979,14 +980,6 @@ Future<void> _probeProxy(BuildContext context, ProxyConfig proxy, {required bool
   }
 }
 
-Future<ProxyConfig?> _showProxyEditor(BuildContext context, {ProxyConfig? existing}) =>
-    showModalBottomSheet<ProxyConfig>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (_) => _ProxyEditorSheet(existing: existing),
-    );
-
 class _ProxyListTile extends StatelessWidget {
   const _ProxyListTile({
     required this.proxy,
@@ -1007,19 +1000,20 @@ class _ProxyListTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final protocolLabel = () {
-      try {
-        return ProxyEndpoint.parse(proxy.url).schemeLabel;
-      } catch (_) {
-        return ProxyProtocol.http.label;
-      }
-    }();
+    final endpoint = proxy.endpoint;
+    final protocol = endpoint?.protocol ?? ProxyProtocol.http;
+    final protocolLabel = endpoint?.schemeLabel ?? ProxyProtocol.http.label;
     return ListTile(
-      leading: IconBadge(isDefault ? Icons.check_circle_outline_rounded : Icons.vpn_lock_outlined),
+      leading: IconBadge(
+        isDefault
+            ? Icons.check_circle_outline_rounded
+            : (protocol.isSocks5 ? Icons.vpn_lock_outlined : Icons.alt_route_rounded),
+      ),
       title: Row(
         children: [
           Expanded(child: Text(proxy.displayName, maxLines: 1, overflow: TextOverflow.ellipsis)),
-          if (isDefault)
+          if (isDefault) ...[
+            const SizedBox(width: 8),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
               decoration: BoxDecoration(color: scheme.primaryContainer, borderRadius: MewRadius.rPill),
@@ -1029,9 +1023,34 @@ class _ProxyListTile extends StatelessWidget {
                     ?.copyWith(color: scheme.onPrimaryContainer, fontWeight: FontWeight.w700),
               ),
             ),
+          ],
         ],
       ),
-      subtitle: Text('$protocolLabel · ${proxy.displayAddress}', maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: Padding(
+        padding: const EdgeInsets.only(top: 3),
+        child: Row(
+          children: [
+            ProxyProtocolBadge(protocol: protocol, schemeLabel: protocolLabel),
+            const SizedBox(width: 6),
+            if (proxy.hasCredentials) ...[
+              Icon(Icons.lock_outline_rounded, size: 13, color: scheme.onSurfaceVariant),
+              const SizedBox(width: 4),
+            ],
+            Expanded(
+              child: Text(
+                proxy.name.trim().isNotEmpty
+                    ? proxy.displayAddress
+                    : (proxy.hasCredentials
+                          ? t('已配置认证凭据', 'Credentials configured')
+                          : '${endpoint?.effectiveScheme ?? protocol.defaultScheme}://'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+              ),
+            ),
+          ],
+        ),
+      ),
       onTap: onToggleDefault,
       trailing: MewPopupMenuButton<String>(
         tooltip: t('管理代理', 'Manage proxy'),
@@ -1070,165 +1089,4 @@ class _ProxyListTile extends StatelessWidget {
       ),
     );
   }
-}
-
-class _ProxyEditorSheet extends StatefulWidget {
-  const _ProxyEditorSheet({this.existing});
-  final ProxyConfig? existing;
-
-  @override
-  State<_ProxyEditorSheet> createState() => _ProxyEditorSheetState();
-}
-
-class _ProxyEditorSheetState extends State<_ProxyEditorSheet> {
-  late final TextEditingController _name = TextEditingController(text: widget.existing?.name ?? '');
-  late final TextEditingController _url = TextEditingController(text: widget.existing?.url ?? '');
-  final _formKey = GlobalKey<FormState>();
-  late ProxyProtocol _protocol = _detectProtocol(_url.text);
-
-  ProxyProtocol _detectProtocol(String raw) {
-    final trimmed = raw.trim().toLowerCase();
-    if (trimmed.startsWith('https://')) return ProxyProtocol.https;
-    if (trimmed.startsWith('socks5://') || trimmed.startsWith('socks5h://')) return ProxyProtocol.socks5;
-    if (trimmed.startsWith('socks4://') || trimmed.startsWith('socks4a://')) return ProxyProtocol.socks4;
-    return ProxyProtocol.http;
-  }
-
-  String _hintFor(ProxyProtocol protocol) => switch (protocol) {
-    ProxyProtocol.http => 'http://user:pass@127.0.0.1:7890',
-    ProxyProtocol.https => 'https://user:pass@proxy.example.com:443',
-    ProxyProtocol.socks5 => 'socks5h://user:pass@127.0.0.1:1080',
-    ProxyProtocol.socks4 => 'socks4a://127.0.0.1:1080',
-  };
-
-  void _selectProtocol(ProxyProtocol next) {
-    final current = _url.text.trim();
-    final schemeIdx = current.indexOf('://');
-    final rewritten = schemeIdx >= 0
-        ? '${next.defaultScheme}://${current.substring(schemeIdx + 3)}'
-        : (current.isEmpty ? '${next.defaultScheme}://' : '${next.defaultScheme}://$current');
-    setState(() {
-      _protocol = next;
-      _url.value = TextEditingValue(
-        text: rewritten,
-        selection: TextSelection.collapsed(offset: rewritten.length),
-      );
-    });
-  }
-
-  @override
-  void dispose() {
-    _name.dispose();
-    _url.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => SingleChildScrollView(
-    padding: EdgeInsets.fromLTRB(20, 16, 20, MediaQuery.viewInsetsOf(context).bottom + 20),
-    child: Form(
-      key: _formKey,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            widget.existing == null ? t('添加代理', 'Add proxy') : t('编辑代理', 'Edit proxy'),
-            style: Theme.of(context).textTheme.titleLarge,
-          ),
-          const SizedBox(height: 12),
-          TextFormField(
-            controller: _name,
-            textCapitalization: TextCapitalization.words,
-            decoration: InputDecoration(
-              labelText: t('名称（可选）', 'Name (optional)'),
-              hintText: t('例如：东京节点', 'For example, Tokyo'),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Text(
-                t('协议', 'Protocol'),
-                style: Theme.of(context).textTheme.labelLarge
-                    ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
-              ),
-              const Spacer(),
-              MewDropdownButton<ProxyProtocol>(
-                key: const ValueKey('proxy-protocol-dropdown'),
-                value: _protocol,
-                compact: true,
-                title: t('代理协议', 'Proxy protocol'),
-                options: const [
-                  MewDropdownOption(
-                    value: ProxyProtocol.http,
-                    label: 'HTTP',
-                    subtitle: 'http:// · CONNECT / basic auth',
-                    icon: Icons.http_rounded,
-                  ),
-                  MewDropdownOption(
-                    value: ProxyProtocol.https,
-                    label: 'HTTPS',
-                    subtitle: 'https:// · TLS CONNECT tunnel',
-                    icon: Icons.lock_outline_rounded,
-                  ),
-                  MewDropdownOption(
-                    value: ProxyProtocol.socks5,
-                    label: 'SOCKS5 / 5h',
-                    subtitle: 'socks5:// · remote DNS & auth',
-                    icon: Icons.vpn_lock_outlined,
-                  ),
-                  MewDropdownOption(
-                    value: ProxyProtocol.socks4,
-                    label: 'SOCKS4 / 4a',
-                    subtitle: 'socks4:// · IPv4 & domain tunnel',
-                    icon: Icons.router_outlined,
-                  ),
-                ],
-                onChanged: _selectProtocol,
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          TextFormField(
-            controller: _url,
-            keyboardType: TextInputType.url,
-            autocorrect: false,
-            onChanged: (value) {
-              final detected = _detectProtocol(value);
-              if (detected != _protocol) setState(() => _protocol = detected);
-            },
-            decoration: InputDecoration(
-              labelText: t('代理地址', 'Proxy URL'),
-              hintText: _hintFor(_protocol),
-              helperText: 'http://、https://、socks5(h)://、socks4(a)://、host:port',
-            ),
-            validator: (value) {
-              try {
-                ProxyEndpoint.parse(value ?? '');
-                return null;
-              } catch (error) {
-                return '$error'.replaceFirst('FormatException: ', '');
-              }
-            },
-          ),
-          const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              onPressed: () {
-                if (!_formKey.currentState!.validate()) return;
-                Navigator.pop(
-                  context,
-                  widget.existing?.copyWith(name: _name.text.trim(), url: _url.text.trim()) ??
-                      ProxyConfig(name: _name.text.trim(), url: _url.text.trim()),
-                );
-              },
-              child: Text(t('保存', 'Save')),
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
 }

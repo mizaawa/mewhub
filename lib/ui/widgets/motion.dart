@@ -38,33 +38,30 @@ class MewMotion {
 
 /// Smooth dark-mode-safe route transition with gentle slide and fade.
 class MewPageRoute<T> extends PageRouteBuilder<T> {
-  MewPageRoute({
-    required WidgetBuilder builder,
-    super.settings,
-    Duration duration = MewMotion.emphasized,
-    bool slideFromBottom = false,
-  }) : super(
-         transitionDuration: duration,
-         reverseTransitionDuration: MewMotion.standard,
-         pageBuilder: (context, animation, secondaryAnimation) => builder(context),
-         transitionsBuilder: (context, animation, secondaryAnimation, child) {
-           if (MewMotion.reduceMotion(context)) return child;
-           final beginOffset = slideFromBottom ? const Offset(0, 0.06) : const Offset(0.05, 0);
-           final opacity = animation.drive(
-             Tween<double>(
-               begin: 0.0,
-               end: 1.0,
-             ).chain(CurveTween(curve: const Interval(0.0, 0.72, curve: Curves.easeOut))),
-           );
-           final position = animation.drive(
-             Tween<Offset>(begin: beginOffset, end: Offset.zero).chain(CurveTween(curve: MewMotion.decelerate)),
-           );
-           return FadeTransition(
-             opacity: opacity,
-             child: SlideTransition(position: position, child: child),
-           );
-         },
-       );
+  MewPageRoute({required WidgetBuilder builder, super.settings, Duration? duration, bool slideFromBottom = false})
+    : super(
+        transitionDuration: duration ?? (MewPerf.isLinux ? MewMotion.fast : MewMotion.emphasized),
+        reverseTransitionDuration: MewPerf.isLinux ? MewMotion.fast : MewMotion.standard,
+        pageBuilder: (context, animation, secondaryAnimation) => builder(context),
+        transitionsBuilder: (context, animation, secondaryAnimation, child) {
+          if (MewMotion.reduceMotion(context)) return child;
+          final shift = MewPerf.isLinux ? 0.025 : 0.05;
+          final beginOffset = slideFromBottom ? Offset(0, MewPerf.isLinux ? 0.035 : 0.06) : Offset(shift, 0);
+          final opacity = animation.drive(
+            Tween<double>(
+              begin: 0.0,
+              end: 1.0,
+            ).chain(CurveTween(curve: const Interval(0.0, 0.72, curve: Curves.easeOut))),
+          );
+          final position = animation.drive(
+            Tween<Offset>(begin: beginOffset, end: Offset.zero).chain(CurveTween(curve: MewMotion.decelerate)),
+          );
+          return FadeTransition(
+            opacity: opacity,
+            child: SlideTransition(position: position, child: child),
+          );
+        },
+      );
 }
 
 /// Shrinks slightly while pressed, springs back on release.
@@ -90,27 +87,39 @@ class Pressable extends StatefulWidget {
 }
 
 class _PressableState extends State<Pressable> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(
-    vsync: this,
-    duration: MewMotion.instant,
-    reverseDuration: const Duration(milliseconds: 240),
-  );
+  AnimationController? _c;
+
+  AnimationController _ensureController() {
+    var c = _c;
+    if (c == null) {
+      c = AnimationController(
+        vsync: this,
+        duration: MewMotion.instant,
+        reverseDuration: const Duration(milliseconds: 240),
+      );
+      _c = c;
+      if (mounted) setState(() {});
+    }
+    return c;
+  }
 
   @override
   void dispose() {
-    _c.dispose();
+    _c?.dispose();
     super.dispose();
   }
 
   void _pressDown(bool reduce) {
-    if (!reduce) _c.forward();
+    if (!reduce) unawaited(_ensureController().forward());
   }
 
   void _pressUp(bool reduce) {
+    final c = _c;
+    if (c == null) return;
     if (!reduce) {
-      _c.reverse();
-    } else if (_c.value != 0) {
-      _c.value = 0;
+      unawaited(c.reverse());
+    } else if (c.value != 0) {
+      c.value = 0;
     }
   }
 
@@ -118,6 +127,8 @@ class _PressableState extends State<Pressable> with SingleTickerProviderStateMix
   Widget build(BuildContext context) {
     final enabled = widget.onTap != null || widget.onLongPress != null;
     final reduce = MewMotion.reduceMotion(context);
+    final controller = _c;
+    final skipOpacityLayer = MewPerf.isLinux || widget.pressedOpacity >= 0.999;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTapDown: enabled ? (_) => _pressDown(reduce) : null,
@@ -126,26 +137,27 @@ class _PressableState extends State<Pressable> with SingleTickerProviderStateMix
       onTap: widget.onTap == null
           ? null
           : () {
-              if (widget.haptic) HapticFeedback.selectionClick();
+              if (widget.haptic) unawaited(HapticFeedback.selectionClick());
               widget.onTap!();
             },
       onLongPress: widget.onLongPress == null
           ? null
           : () {
-              HapticFeedback.mediumImpact();
+              unawaited(HapticFeedback.mediumImpact());
               widget.onLongPress!();
             },
-      child: reduce
+      child: reduce || controller == null
           ? widget.child
           : AnimatedBuilder(
-              animation: _c,
+              animation: controller,
               builder: (context, child) {
-                final t = _c.status == AnimationStatus.reverse
-                    ? MewMotion.decelerate.transform(_c.value)
-                    : Curves.easeOutCubic.transform(_c.value);
+                if (controller.value <= 0.0001) return child!;
+                final t = controller.status == AnimationStatus.reverse
+                    ? MewMotion.decelerate.transform(controller.value)
+                    : Curves.easeOutCubic.transform(controller.value);
                 final s = 1 - (1 - widget.scale) * t;
                 final scaled = Transform.scale(scale: s, child: child);
-                if (widget.pressedOpacity >= 0.999) return scaled;
+                if (skipOpacityLayer) return scaled;
                 return Opacity(opacity: lerpDouble(1.0, widget.pressedOpacity, t)!, child: scaled);
               },
               child: widget.child,
@@ -359,8 +371,27 @@ class MewAnimatedSurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final radius = borderRadius ?? MewRadius.rMd;
+    final effectiveDuration = MewMotion.duration(context, duration);
+    final decoration = BoxDecoration(
+      color: color,
+      borderRadius: radius,
+      border: borderColor == null ? null : Border.all(color: borderColor!, width: borderWidth),
+      boxShadow: boxShadow,
+    );
+    if (effectiveDuration == Duration.zero) {
+      return Container(
+        width: width,
+        height: height,
+        margin: margin,
+        padding: padding,
+        alignment: alignment,
+        clipBehavior: clipBehavior,
+        decoration: decoration,
+        child: child,
+      );
+    }
     return AnimatedContainer(
-      duration: MewMotion.duration(context, duration),
+      duration: effectiveDuration,
       curve: MewMotion.decelerate,
       width: width,
       height: height,
@@ -368,12 +399,7 @@ class MewAnimatedSurface extends StatelessWidget {
       padding: padding,
       alignment: alignment,
       clipBehavior: clipBehavior,
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: radius,
-        border: borderColor == null ? null : Border.all(color: borderColor!, width: borderWidth),
-        boxShadow: boxShadow,
-      ),
+      decoration: decoration,
       child: child,
     );
   }
@@ -412,7 +438,7 @@ class _MewAnimatedProgressBarState extends State<MewAnimatedProgressBar> with Si
   void _syncTicker(bool needTicker) {
     if (needTicker) {
       _indeterminate ??= AnimationController(vsync: this, duration: const Duration(milliseconds: 1350));
-      if (!_indeterminate!.isAnimating) _indeterminate!.repeat();
+      if (!_indeterminate!.isAnimating) unawaited(_indeterminate!.repeat());
     } else {
       _indeterminate?.stop();
     }
@@ -479,22 +505,21 @@ class _MewAnimatedProgressBarState extends State<MewAnimatedProgressBar> with Si
                       final w = constraints.maxWidth;
                       if (w <= 0) return const SizedBox.shrink();
                       final segmentWidth = w * 0.34;
+                      final segment = SizedBox(width: segmentWidth, height: widget.height, child: barFill());
                       if (reduce || _indeterminate == null) {
-                        return Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: SizedBox(width: segmentWidth, height: widget.height, child: barFill()),
-                        );
+                        return Align(alignment: AlignmentDirectional.centerStart, child: segment);
                       }
                       return AnimatedBuilder(
                         animation: _indeterminate!,
                         builder: (context, child) {
                           final t = Curves.easeInOutCubic.transform(_indeterminate!.value);
                           final left = lerpDouble(-segmentWidth, w, t)!;
-                          return Stack(
-                            children: [Positioned(left: left, top: 0, bottom: 0, width: segmentWidth, child: child!)],
+                          return Align(
+                            alignment: Alignment.centerLeft,
+                            child: Transform.translate(offset: Offset(left, 0), child: child),
                           );
                         },
-                        child: barFill(),
+                        child: segment,
                       );
                     },
                   ),
@@ -609,21 +634,22 @@ class TypingDots extends StatefulWidget {
 }
 
 class _TypingDotsState extends State<TypingDots> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100));
+  AnimationController? _c;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (MewMotion.reduceMotion(context)) {
-      _c.stop();
-    } else if (!_c.isAnimating) {
-      _c.repeat();
+      _c?.stop();
+    } else {
+      final controller = _c ??= AnimationController(vsync: this, duration: const Duration(milliseconds: 1100));
+      if (!controller.isAnimating) unawaited(controller.repeat());
     }
   }
 
   @override
   void dispose() {
-    _c.dispose();
+    _c?.dispose();
     super.dispose();
   }
 
@@ -631,52 +657,49 @@ class _TypingDotsState extends State<TypingDots> with SingleTickerProviderStateM
   Widget build(BuildContext context) {
     final color = widget.color ?? Theme.of(context).colorScheme.primary;
     final reduce = MewMotion.reduceMotion(context);
-    if (reduce) {
-      return RepaintBoundary(
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: List.generate(
-            3,
-            (i) => Padding(
-              padding: EdgeInsets.symmetric(horizontal: widget.size * 0.28),
-              child: Container(
-                width: widget.size,
-                height: widget.size,
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.45 + i * 0.2),
-                  shape: BoxShape.circle,
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-    }
+    final padX = widget.size * 0.28;
+    final totalWidth = 3 * (widget.size + 2 * padX);
+    final totalHeight = widget.size * 1.7;
     return RepaintBoundary(
-      child: AnimatedBuilder(
-        animation: _c,
-        builder: (context, _) => Row(
-          mainAxisSize: MainAxisSize.min,
-          children: List.generate(3, (i) {
-            final phase = (_c.value - i * 0.16) % 1.0;
-            final v = math.sin(phase * math.pi).clamp(0.0, 1.0);
-            return Padding(
-              padding: EdgeInsets.symmetric(horizontal: widget.size * 0.28),
-              child: Transform.translate(
-                offset: Offset(0, -v * widget.size * 0.7),
-                child: Container(
-                  width: widget.size,
-                  height: widget.size,
-                  decoration: BoxDecoration(
-                    color: color.withValues(alpha: 0.35 + 0.65 * v),
-                    shape: BoxShape.circle,
-                  ),
-                ),
-              ),
-            );
-          }),
-        ),
+      child: CustomPaint(
+        size: Size(totalWidth, totalHeight),
+        painter: _TypingDotsPainter(animation: reduce ? null : _c, color: color, dotSize: widget.size, padX: padX),
       ),
     );
   }
+}
+
+class _TypingDotsPainter extends CustomPainter {
+  _TypingDotsPainter({required this.animation, required this.color, required this.dotSize, required this.padX})
+    : super(repaint: animation);
+
+  final Animation<double>? animation;
+  final Color color;
+  final double dotSize;
+  final double padX;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final radius = dotSize * 0.5;
+    final cell = dotSize + 2 * padX;
+    final baseY = size.height - radius;
+    final anim = animation;
+    final paint = Paint()..style = PaintingStyle.fill;
+    for (var i = 0; i < 3; i++) {
+      final cx = i * cell + padX + radius;
+      if (anim == null) {
+        paint.color = color.withValues(alpha: 0.45 + i * 0.2);
+        canvas.drawCircle(Offset(cx, baseY), radius, paint);
+      } else {
+        final phase = (anim.value - i * 0.16) % 1.0;
+        final v = math.sin(phase * math.pi).clamp(0.0, 1.0);
+        paint.color = color.withValues(alpha: 0.35 + 0.65 * v);
+        canvas.drawCircle(Offset(cx, baseY - v * dotSize * 0.7), radius, paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_TypingDotsPainter old) =>
+      old.animation != animation || old.color != color || old.dotSize != dotSize || old.padX != padX;
 }

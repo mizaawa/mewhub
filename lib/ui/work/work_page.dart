@@ -1775,8 +1775,16 @@ class _WorkPageState extends State<WorkPage> {
                       final cp = checkpoints[index];
                       return ListTile(
                         leading: const Icon(Icons.restore_rounded),
-                        title: Text(cp.summary.isNotEmpty ? cp.summary : cp.checkpointId),
-                        subtitle: Text(cp.gitRef.isNotEmpty ? cp.gitRef : cp.checkpointId),
+                        title: Text(
+                          cp.summary.isNotEmpty ? cp.summary : cp.checkpointId,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        subtitle: Text(
+                          cp.gitRef.isNotEmpty ? cp.gitRef : cp.checkpointId,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                         trailing: FilledButton.tonal(
                           onPressed: () async {
                             Navigator.pop(ctx);
@@ -1876,11 +1884,15 @@ class _WorkPageState extends State<WorkPage> {
               const SizedBox(height: 12),
               Row(
                 children: [
-                  Text(
-                    t('远端节点', 'Remote Node'),
-                    style: Theme.of(ctx).textTheme.labelMedium?.copyWith(color: Theme.of(ctx).colorScheme.primary),
+                  Expanded(
+                    child: Text(
+                      t('远端节点', 'Remote Node'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(ctx).textTheme.labelMedium?.copyWith(color: Theme.of(ctx).colorScheme.primary),
+                    ),
                   ),
-                  const Spacer(),
+                  const SizedBox(width: 8),
                   Builder(
                     builder: (anchorCtx) => TextButton.icon(
                       style: TextButton.styleFrom(
@@ -2693,9 +2705,7 @@ class _WorkPageState extends State<WorkPage> {
             terminalOutput: controller?.terminalOutput ?? '',
             isRunning: isRunning,
             isOnline: isOnline,
-            topPadding: hasPermanentInspector
-                ? MediaQuery.paddingOf(context).top + 8
-                : MediaQuery.paddingOf(context).top + kToolbarHeight + 8,
+            topPadding: MediaQuery.paddingOf(context).top + kToolbarHeight + 8,
           ),
         );
 
@@ -3591,22 +3601,41 @@ class _WorkPageState extends State<WorkPage> {
             padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
             child: SegmentedButton<int>(
               key: const ValueKey('work-inspector-tabs'),
+              showSelectedIcon: false,
               style: ButtonStyle(visualDensity: VisualDensity.compact, tapTargetSize: MaterialTapTargetSize.shrinkWrap),
               segments: [
                 ButtonSegment(
                   value: 0,
                   icon: const Icon(Icons.difference_outlined, size: 15),
-                  label: Text(diffs.isEmpty ? 'Diff' : 'Diff (${diffs.length})', style: const TextStyle(fontSize: 12)),
+                  label: Text(
+                    diffs.isEmpty ? 'Diff' : 'Diff (${diffs.length})',
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12),
+                  ),
                 ),
                 ButtonSegment(
                   value: 1,
                   icon: const Icon(Icons.account_tree_outlined, size: 15),
-                  label: Text(t('文件', 'Files'), style: const TextStyle(fontSize: 12)),
+                  label: Text(
+                    t('文件', 'Files'),
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12),
+                  ),
                 ),
                 ButtonSegment(
                   value: 2,
                   icon: const Icon(Icons.terminal_rounded, size: 15),
-                  label: Text(t('终端', 'Terminal'), style: const TextStyle(fontSize: 12)),
+                  label: Text(
+                    t('终端', 'Terminal'),
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12),
+                  ),
                 ),
               ],
               selected: {_inspectorTab},
@@ -3689,16 +3718,21 @@ class _WorkPageState extends State<WorkPage> {
           padding: const EdgeInsets.fromLTRB(12, 8, 8, 4),
           child: Row(
             children: [
-              Text(
-                t('远端终端流', 'Remote Terminal Log'),
-                style: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700),
+              Expanded(
+                child: Text(
+                  t('远端终端流', 'Remote Terminal Log'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700),
+                ),
               ),
-              const Spacer(),
-              if (controller != null && isOnline && isCodex)
+              if (controller != null && isOnline && isCodex) ...[
+                const SizedBox(width: 6),
                 TextButton.icon(
                   key: const ValueKey('work-terminal-ps-btn'),
                   style: TextButton.styleFrom(
                     visualDensity: VisualDensity.compact,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                   ),
                   onPressed: () => unawaited(
@@ -3707,9 +3741,11 @@ class _WorkPageState extends State<WorkPage> {
                   icon: const Icon(Icons.developer_board_rounded, size: 15),
                   label: Text(t('后台终端', 'Processes'), style: const TextStyle(fontSize: 12)),
                 ),
+              ],
               if (terminalOutput.isNotEmpty)
                 IconButton(
                   tooltip: t('复制终端输出', 'Copy terminal output'),
+                  style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
                   visualDensity: VisualDensity.compact,
                   iconSize: 17,
                   onPressed: () => unawaited(copyText(context, terminalOutput)),
@@ -3884,6 +3920,7 @@ class _WorkTelemetryBar extends StatelessWidget {
     final dark = theme.brightness == Brightness.dark;
     final isUltra = executionTier == WorkExecutionTier.ultra;
     const ultraAccent = Color(0xFFB35F2C);
+    const pillMinHeight = 30.0;
     final policyTint = switch (approvalPolicy) {
       WorkApprovalPolicy.plan => scheme.tertiary,
       WorkApprovalPolicy.ask => scheme.primary,
@@ -3895,25 +3932,29 @@ class _WorkTelemetryBar extends StatelessWidget {
         : (activeAgentCount > 0 ? t('智能体 ($activeAgentCount)', 'Agents ($activeAgentCount)') : t('智能体', 'Agents'));
     final showPulse = activeAgentCount > 0 || (isRunning && isUltra);
 
-    return SizedBox(
+    return ConstrainedBox(
       key: const ValueKey('work-telemetry-bar'),
-      height: 38,
+      constraints: const BoxConstraints(minHeight: 38),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+        padding: const EdgeInsets.fromLTRB(12, 1, 12, 7),
         child: Row(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             // 1. Approval Policy Pill
-            MewDropdownButton<WorkApprovalPolicy>(
-              key: const ValueKey('work-policy-pill'),
-              value: approvalPolicy,
-              options: _policyOptions(scheme, mew),
-              compact: true,
-              tint: policyTint,
-              title: t('审批策略', 'Approval policy'),
-              maxPopoverWidth: 268,
-              onChanged: (policy) => unawaited(_handlePolicySelected(context, policy)),
+            ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: pillMinHeight),
+              child: MewDropdownButton<WorkApprovalPolicy>(
+                key: const ValueKey('work-policy-pill'),
+                value: approvalPolicy,
+                options: _policyOptions(scheme, mew),
+                compact: true,
+                tint: policyTint,
+                title: t('审批策略', 'Approval policy'),
+                maxPopoverWidth: 268,
+                onChanged: (policy) => unawaited(_handlePolicySelected(context, policy)),
+              ),
             ),
             const SizedBox(width: 6),
             // 2. Subagents Count Pill
@@ -3926,27 +3967,30 @@ class _WorkTelemetryBar extends StatelessWidget {
               child: InkWell(
                 key: const ValueKey('work-agents-pill'),
                 onTap: onOpenAgents,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (showPulse) ...[
-                        _PulsingDot(color: isUltra ? ultraAccent : mew.success),
-                        const SizedBox(width: 5),
-                      ] else ...[
-                        Icon(Icons.hub_outlined, size: 13.5, color: isUltra ? ultraAccent : scheme.onSurfaceVariant),
-                        const SizedBox(width: 4),
-                      ],
-                      Text(
-                        agentLabel,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          color: isUltra ? (dark ? const Color(0xFFF0AD7A) : ultraAccent) : scheme.onSurface,
-                          fontFeatures: const [FontFeature.tabularFigures()],
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: pillMinHeight),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (showPulse) ...[
+                          _PulsingDot(color: isUltra ? ultraAccent : mew.success),
+                          const SizedBox(width: 5),
+                        ] else ...[
+                          Icon(Icons.hub_outlined, size: 13.5, color: isUltra ? ultraAccent : scheme.onSurfaceVariant),
+                          const SizedBox(width: 4),
+                        ],
+                        Text(
+                          agentLabel,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: isUltra ? (dark ? const Color(0xFFF0AD7A) : ultraAccent) : scheme.onSurface,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -3960,22 +4004,25 @@ class _WorkTelemetryBar extends StatelessWidget {
               child: InkWell(
                 key: const ValueKey('work-skills-pill'),
                 onTap: onOpenSkills,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.auto_fix_high_rounded, size: 13.5, color: scheme.primary),
-                      const SizedBox(width: 4),
-                      Text(
-                        t('技能 ($skillCount)', 'Skills ($skillCount)'),
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          fontWeight: FontWeight.w600,
-                          color: scheme.onSurface,
-                          fontFeatures: const [FontFeature.tabularFigures()],
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: pillMinHeight),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.auto_fix_high_rounded, size: 13.5, color: scheme.primary),
+                        const SizedBox(width: 4),
+                        Text(
+                          t('技能 ($skillCount)', 'Skills ($skillCount)'),
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: scheme.onSurface,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -3998,40 +4045,43 @@ class _WorkTelemetryBar extends StatelessWidget {
               child: InkWell(
                 key: const ValueKey('work-diff-stats-pill'),
                 onTap: onOpenDiff,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.difference_outlined, size: 13.5, color: scheme.primary),
-                      const SizedBox(width: 4),
-                      Text(
-                        t('$filesChanged 文件', '$filesChanged files'),
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          fontWeight: FontWeight.w600,
-                          color: scheme.onSurface,
-                          fontFeatures: const [FontFeature.tabularFigures()],
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: pillMinHeight),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.difference_outlined, size: 13.5, color: scheme.primary),
+                        const SizedBox(width: 4),
+                        Text(
+                          t('$filesChanged 文件', '$filesChanged files'),
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: scheme.onSurface,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 5),
-                      Text(
-                        '+$additions',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: mew.success,
-                          fontWeight: FontWeight.w800,
-                          fontFeatures: const [FontFeature.tabularFigures()],
+                        const SizedBox(width: 5),
+                        Text(
+                          '+$additions',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: mew.success,
+                            fontWeight: FontWeight.w800,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 3),
-                      Text(
-                        '-$deletions',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: scheme.error,
-                          fontWeight: FontWeight.w800,
-                          fontFeatures: const [FontFeature.tabularFigures()],
+                        const SizedBox(width: 3),
+                        Text(
+                          '-$deletions',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: scheme.error,
+                            fontWeight: FontWeight.w800,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -4046,21 +4096,24 @@ class _WorkTelemetryBar extends StatelessWidget {
                 child: InkWell(
                   key: const ValueKey('work-files-pill'),
                   onTap: onOpenFiles,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.folder_outlined, size: 13.5, color: scheme.primary),
-                        const SizedBox(width: 4),
-                        Text(
-                          t('文件', 'Files'),
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            fontWeight: FontWeight.w600,
-                            color: scheme.onSurface,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: pillMinHeight),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.folder_outlined, size: 13.5, color: scheme.primary),
+                          const SizedBox(width: 4),
+                          Text(
+                            t('文件', 'Files'),
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: scheme.onSurface,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -4076,19 +4129,22 @@ class _WorkTelemetryBar extends StatelessWidget {
                 child: InkWell(
                   key: const ValueKey('work-git-pill'),
                   onTap: onOpenGit,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          '⎇ ${gitBranch.isNotEmpty ? gitBranch : 'main'} · ${t('提交/PR', 'Commit/PR')}',
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            fontWeight: FontWeight.w600,
-                            color: scheme.onSurface,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: pillMinHeight),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '⎇ ${gitBranch.isNotEmpty ? gitBranch : 'main'} · ${t('提交/PR', 'Commit/PR')}',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: scheme.onSurface,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -4570,10 +4626,17 @@ class _WorkEmptySessionStage extends StatelessWidget {
             children: [
               IconBadge(Icons.terminal_rounded, size: 62, iconSize: 28, color: scheme.primary),
               const SizedBox(height: 14),
-              Text(node.name, style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+              Text(
+                node.name,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+              ),
               const SizedBox(height: 4),
               Text(
                 workspacePath.isEmpty ? node.endpointLabel : workspacePath,
+                textAlign: TextAlign.center,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),

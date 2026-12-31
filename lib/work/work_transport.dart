@@ -100,8 +100,8 @@ class WorkTransportClient {
 
   WorkNode _node;
   WorkNodeSecrets _secrets;
-  final ProxyConfig? _proxy;
-  final bool _direct;
+  ProxyConfig? _proxy;
+  bool _direct;
   final Future<void> Function(String newToken)? _onTokenRefreshed;
   final void Function(int latencyMs)? _onLatencyMeasured;
   final void Function(WorkConnectionState state, String? error)? _onConnectionStateChanged;
@@ -129,6 +129,8 @@ class WorkTransportClient {
 
   WorkNode get node => _node;
   WorkNodeSecrets get secrets => _secrets;
+  ProxyConfig? get proxy => _proxy;
+  bool get direct => _direct;
   WorkConnectionState get connectionState => _connectionState;
   bool get isConnected =>
       _connectionState == WorkConnectionState.connected || _connectionState == WorkConnectionState.degradedSse;
@@ -143,23 +145,43 @@ class WorkTransportClient {
     _node = node;
     _secrets = secrets;
     if (pinChanged) {
-      // Allow in-flight requests to drain gracefully instead of abruptly tearing down shared socket.
-      final oldClient = _http;
-      final oldRaw = _rawHttp;
-      _rebuildHttpClient();
-      unawaited(
-        Future<void>.delayed(const Duration(seconds: 5), () {
-          try {
-            oldClient.close();
-            oldRaw.close();
-          } catch (_) {}
-        }),
-      );
+      _swapHttpClient();
     }
     if ((pinChanged || baseUriChanged) && _wantConnected && !_closed) {
       _reconnectAttempt = 0;
       unawaited(_connectInternal());
     }
+  }
+
+  /// Dynamically updates the client proxy configuration (e.g., switching
+  /// between Auto, Direct, HTTP, and SOCKS5) and reconnects active streams.
+  void updateProxy({ProxyConfig? proxy, bool? direct, bool clearProxy = false}) {
+    final nextProxy = clearProxy ? null : (proxy ?? _proxy);
+    final nextDirect = direct ?? _direct;
+    final proxyChanged = (_proxy?.url.trim() ?? '') != (nextProxy?.url.trim() ?? '') || _direct != nextDirect;
+    _proxy = nextProxy;
+    _direct = nextDirect;
+    if (!proxyChanged) return;
+    _swapHttpClient();
+    if (_wantConnected && !_closed) {
+      _reconnectAttempt = 0;
+      unawaited(_connectInternal());
+    }
+  }
+
+  void _swapHttpClient() {
+    // Allow in-flight requests to drain gracefully instead of abruptly tearing down shared sockets.
+    final oldClient = _http;
+    final oldRaw = _rawHttp;
+    _rebuildHttpClient();
+    unawaited(
+      Future<void>.delayed(const Duration(seconds: 5), () {
+        try {
+          oldClient.close();
+          oldRaw.close();
+        } catch (_) {}
+      }),
+    );
   }
 
   void _rebuildHttpClient() {

@@ -113,7 +113,7 @@ void main() {
     await tester.runAsync(() => tester.tap(find.text('相册')));
     await _waitUntil(
       tester,
-      () => find.byKey(const ValueKey('composer-photo-editor-0')).evaluate().isNotEmpty && editorReady(),
+      () => find.byKey(const ValueKey('composer-batch-photo-editor')).evaluate().isNotEmpty && editorReady(),
     );
   }
 
@@ -267,18 +267,26 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('gallery photos are edited individually before entering the composer', (tester) async {
+  testWidgets('gallery multi-select opens all photos together in one batch editor before entering the composer', (
+    tester,
+  ) async {
     await showComposer(tester);
     await tester.enterText(find.byType(TextField), 'draft');
     await chooseGallery(tester);
 
     expect(gallerySelections, 1);
     expect(sent, isEmpty);
-    expect(find.byKey(const ValueKey('composer-photo-editor-1')), findsNothing);
-    await confirmPhoto(tester);
-    await _waitUntil(tester, () => find.byKey(const ValueKey('composer-photo-editor-1')).evaluate().isNotEmpty);
-    expect(find.byKey(const ValueKey('composer-photo-editor-1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('composer-batch-photo-editor')), findsOneWidget);
+    expect(find.byKey(const ValueKey('batch-editor-counter')), findsOneWidget);
+    expect(find.text('1 / 2'), findsOneWidget);
+    expect(find.byKey(const ValueKey('batch-editor-thumb-0')), findsOneWidget);
+    expect(find.byKey(const ValueKey('batch-editor-thumb-1')), findsOneWidget);
     expect(find.descendant(of: find.byType(Composer, skipOffstage: false), matching: find.byType(Image)), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('batch-editor-thumb-1')));
+    await _waitUntil(tester, () => find.text('2 / 2').evaluate().isNotEmpty && editorReady());
+    await tester.tap(find.byKey(const ValueKey('image-editor-rotate')));
+    await tester.pumpAndSettle();
 
     await confirmPhoto(tester);
     await _waitUntil(
@@ -303,11 +311,10 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('cancelling a later gallery edit keeps confirmed photos and cleans picked originals', (tester) async {
+  testWidgets('cancelling batch gallery edit attaches nothing and cleans all picked originals', (tester) async {
     await showComposer(tester);
     await chooseGallery(tester);
-    await confirmPhoto(tester);
-    await _waitUntil(tester, () => find.byKey(const ValueKey('composer-photo-editor-1')).evaluate().isNotEmpty);
+    expect(find.byKey(const ValueKey('composer-batch-photo-editor')), findsOneWidget);
     await tester.runAsync(() => tester.tap(find.byKey(const ValueKey('image-editor-close'))));
     await _waitUntil(
       tester,
@@ -316,11 +323,12 @@ void main() {
           find
               .descendant(of: find.byType(Composer), matching: find.byType(CircularProgressIndicator))
               .evaluate()
-              .isEmpty,
+              .isEmpty &&
+          AppPaths.files.listSync().isEmpty,
     );
     expect(sent, isEmpty);
-    expect(find.descendant(of: find.byType(Composer), matching: find.byType(Image)), findsOneWidget);
-    expect(AppPaths.files.listSync(), hasLength(1));
+    expect(find.descendant(of: find.byType(Composer), matching: find.byType(Image)), findsNothing);
+    expect(AppPaths.files.listSync(), isEmpty);
     await tester.pumpWidget(const SizedBox());
   });
 }

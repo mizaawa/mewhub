@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/i18n.dart';
@@ -957,7 +959,7 @@ class WorkComposerState extends State<WorkComposer> with SingleTickerProviderSta
               ),
             ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 12, 0),
+            padding: const EdgeInsets.fromLTRB(14, 5, 14, 1),
             child: TextField(
               key: const ValueKey('work-composer-input'),
               controller: _text,
@@ -980,116 +982,136 @@ class WorkComposerState extends State<WorkComposer> with SingleTickerProviderSta
                 enabledBorder: InputBorder.none,
                 focusedBorder: InputBorder.none,
                 filled: false,
-                contentPadding: const EdgeInsets.symmetric(vertical: 11),
+                contentPadding: const EdgeInsets.symmetric(vertical: 10),
               ),
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Row(
-                    children: [
-                      _SlashToggleButton(
-                        key: const ValueKey('work-composer-slash'),
-                        active: paletteOpen,
-                        onTap: _toggleSlashPalette,
-                      ),
-                      if (widget.onPickAttachment != null) ...[
-                        const SizedBox(width: 6),
-                        _AttachIconButton(
-                          key: const ValueKey('work-composer-attach'),
-                          onTap: () {
-                            unfocus();
-                            widget.onPickAttachment!();
+            padding: const EdgeInsets.fromLTRB(9, 2, 9, 8),
+            child: LayoutBuilder(
+              builder: (context, rowBox) {
+                final compact = rowBox.maxWidth < 330;
+                final controlHeight = compact ? 30.0 : 32.0;
+                final sendSize = compact ? 34.0 : 36.0;
+                final gap = compact ? 5.0 : 6.0;
+                final sendGap = compact ? 6.0 : 8.0;
+                final sendTooltip = widget.isRunning && widget.isOnline
+                    ? t('发送至云端队列', 'Send to cloud queue')
+                    : (widget.isOnline ? t('发送任务', 'Send task') : t('加入离线待发队列', 'Queue offline'));
+                final reasoningDropdown = ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: controlHeight),
+                  child: MewDropdownButton<WorkReasoningEffort>(
+                    key: const ValueKey('work-composer-reasoning'),
+                    value: displayEffort,
+                    options: _reasoningOptions(availableEfforts),
+                    compact: true,
+                    leadingIcon: isUltraAccent ? Icons.auto_awesome_rounded : Icons.psychology_outlined,
+                    labelOverride: effortTriggerLabel,
+                    tint: isUltraAccent ? _kUltraAccent : scheme.tertiary,
+                    title: null,
+                    maxPopoverWidth: engine.supportsMultiAgentSwitch ? 288 : 268,
+                    footer: canToggleMultiAgent
+                        ? WorkMultiAgentFooterSwitch(
+                            key: const ValueKey('work-composer-ultracode-switch'),
+                            value: widget.executionTier == WorkExecutionTier.ultra,
+                            valueListenable: _multiAgentNotifier,
+                            engine: engine,
+                            onChanged: (enabled) => _toggleMultiAgent(enabled, displayEffort),
+                          )
+                        : null,
+                    onChanged: !canEditEffort
+                        ? null
+                        : (effort) {
+                            final nextTier = engine.supportsMultiAgentSwitch
+                                ? widget.executionTier
+                                : effort.impliedExecutionTier;
+                            if (widget.onReasoningAndTierChanged != null) {
+                              widget.onReasoningAndTierChanged!(effort, nextTier);
+                            } else {
+                              widget.onReasoningChanged?.call(effort);
+                              if (!engine.supportsMultiAgentSwitch) {
+                                widget.onExecutionTierChanged?.call(nextTier);
+                              }
+                            }
                           },
-                        ),
-                      ],
-                      const SizedBox(width: 6),
-                      Flexible(
-                        flex: 3,
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(maxWidth: isMultiAgentActive ? 172 : 148),
-                          child: MewDropdownButton<WorkReasoningEffort>(
-                            key: const ValueKey('work-composer-reasoning'),
-                            value: displayEffort,
-                            options: _reasoningOptions(availableEfforts),
-                            compact: true,
-                            leadingIcon: isUltraAccent ? Icons.auto_awesome_rounded : Icons.psychology_outlined,
-                            labelOverride: effortTriggerLabel,
-                            tint: isUltraAccent ? _kUltraAccent : scheme.tertiary,
-                            title: null,
-                            maxPopoverWidth: engine.supportsMultiAgentSwitch ? 288 : 268,
-                            footer: canToggleMultiAgent
-                                ? WorkMultiAgentFooterSwitch(
-                                    key: const ValueKey('work-composer-ultracode-switch'),
-                                    value: widget.executionTier == WorkExecutionTier.ultra,
-                                    valueListenable: _multiAgentNotifier,
-                                    engine: engine,
-                                    onChanged: (enabled) => _toggleMultiAgent(enabled, displayEffort),
-                                  )
-                                : null,
-                            onChanged: !canEditEffort
-                                ? null
-                                : (effort) {
-                                    final nextTier = engine.supportsMultiAgentSwitch
-                                        ? widget.executionTier
-                                        : effort.impliedExecutionTier;
-                                    if (widget.onReasoningAndTierChanged != null) {
-                                      widget.onReasoningAndTierChanged!(effort, nextTier);
-                                    } else {
-                                      widget.onReasoningChanged?.call(effort);
-                                      if (!engine.supportsMultiAgentSwitch) {
-                                        widget.onExecutionTierChanged?.call(nextTier);
-                                      }
-                                    }
-                                  },
+                  ),
+                );
+                final modelChip = _CompactChip(
+                  key: const ValueKey('work-composer-model'),
+                  icon: Icons.auto_awesome_rounded,
+                  label: widget.modelLabel.isEmpty ? t('选择模型', 'Select model') : widget.modelLabel,
+                  minHeight: controlHeight,
+                  compact: compact,
+                  onTap: () {
+                    unfocus();
+                    widget.onPickModel();
+                  },
+                );
+
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    _SlashToggleButton(
+                      key: const ValueKey('work-composer-slash'),
+                      active: paletteOpen,
+                      size: controlHeight,
+                      compact: compact,
+                      onTap: _toggleSlashPalette,
+                    ),
+                    if (widget.onPickAttachment != null) ...[
+                      SizedBox(width: gap),
+                      _AttachIconButton(
+                        key: const ValueKey('work-composer-attach'),
+                        size: controlHeight,
+                        compact: compact,
+                        onTap: () {
+                          unfocus();
+                          widget.onPickAttachment!();
+                        },
+                      ),
+                    ],
+                    SizedBox(width: gap),
+                    Expanded(
+                      child: _AdaptivePairRow(
+                        spacing: gap,
+                        firstPreferredFraction: isMultiAgentActive ? 0.50 : 0.46,
+                        firstMaxWidth: isMultiAgentActive ? 184.0 : 148.0,
+                        children: [reasoningDropdown, modelChip],
+                      ),
+                    ),
+                    SizedBox(width: sendGap),
+                    Semantics(
+                      button: true,
+                      enabled: canSend && !_sending,
+                      label: sendTooltip,
+                      child: Tooltip(
+                        message: sendTooltip,
+                        child: MewPressScale(
+                          onTap: canSend && !_sending ? _submit : null,
+                          scale: 0.9,
+                          child: AnimatedContainer(
+                            key: const ValueKey('work-composer-send'),
+                            duration: MewMotion.duration(context, MewMotion.fast),
+                            width: sendSize,
+                            height: sendSize,
+                            decoration: BoxDecoration(
+                              color: canSend ? scheme.primary : scheme.surfaceContainerHigh,
+                              shape: BoxShape.circle,
+                            ),
+                            child: Center(
+                              child: Icon(
+                                widget.isOnline ? Icons.arrow_upward_rounded : Icons.schedule_send_rounded,
+                                size: compact ? 19 : 20,
+                                color: canSend ? scheme.onPrimary : scheme.onSurfaceVariant.withValues(alpha: 0.55),
+                              ),
+                            ),
                           ),
                         ),
                       ),
-                      const SizedBox(width: 6),
-                      Flexible(
-                        flex: 2,
-                        child: _CompactChip(
-                          key: const ValueKey('work-composer-model'),
-                          icon: Icons.auto_awesome_rounded,
-                          label: widget.modelLabel.isEmpty ? t('选择模型', 'Select model') : widget.modelLabel,
-                          onTap: () {
-                            unfocus();
-                            widget.onPickModel();
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Tooltip(
-                  message: widget.isRunning && widget.isOnline
-                      ? t('发送至云端队列', 'Send to cloud queue')
-                      : (widget.isOnline ? t('发送任务', 'Send task') : t('加入离线待发队列', 'Queue offline')),
-                  child: MewPressScale(
-                    onTap: canSend && !_sending ? _submit : null,
-                    scale: 0.9,
-                    child: AnimatedContainer(
-                      key: const ValueKey('work-composer-send'),
-                      duration: MewMotion.duration(context, MewMotion.fast),
-                      width: 38,
-                      height: 38,
-                      decoration: BoxDecoration(
-                        color: canSend ? scheme.primary : scheme.surfaceContainerHigh,
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(
-                        widget.isOnline ? Icons.arrow_upward_rounded : Icons.schedule_send_rounded,
-                        size: 20,
-                        color: canSend ? scheme.onPrimary : scheme.onSurfaceVariant.withValues(alpha: 0.55),
-                      ),
                     ),
-                  ),
-                ),
-              ],
+                  ],
+                );
+              },
             ),
           ),
         ],
@@ -1434,74 +1456,82 @@ class WorkComposerState extends State<WorkComposer> with SingleTickerProviderSta
     final showBranch = !widget.isNoProject && widget.showBranchSelector && widget.selectedBranch.trim().isNotEmpty;
     final branchOptions = showBranch ? _buildBranchOptions() : const <MewDropdownOption<String>>[];
 
+    final projectPill = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 32),
+      child: MewDropdownButton<String>(
+        key: const ValueKey('work-composer-project'),
+        value: projectData.selectedValue,
+        options: projectData.options,
+        compact: true,
+        alignRight: false,
+        maxPopoverWidth: 268,
+        leadingIcon: widget.isNoProject ? Icons.auto_awesome_outlined : Icons.folder_outlined,
+        labelOverride: projectLabel,
+        footer: widget.onCreateWorkspace == null
+            ? null
+            : _DropdownFooterAction(
+                key: const ValueKey('work-composer-project-create'),
+                icon: Icons.add_rounded,
+                label: t('新建项目', 'New project'),
+                onTap: widget.onCreateWorkspace!,
+              ),
+        onChanged: widget.onSelectWorkspace == null
+            ? null
+            : (wsId) {
+                if (wsId != projectData.selectedValue) {
+                  unawaited(widget.onSelectWorkspace!(wsId));
+                }
+              },
+      ),
+    );
+
+    final Widget content;
+    if (showBranch) {
+      final branchPill = ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 32),
+        child: MewDropdownButton<String>(
+          key: const ValueKey('work-composer-branch'),
+          value: widget.selectedBranch,
+          options: branchOptions,
+          compact: true,
+          alignRight: false,
+          maxPopoverWidth: 256,
+          leadingIcon: Icons.call_split_rounded,
+          tint: scheme.secondary,
+          labelOverride: widget.selectedBranch,
+          enabled: !widget.branchSwitching && widget.availableBranches.isNotEmpty,
+          footer: widget.onCreateBranch == null
+              ? null
+              : _DropdownFooterAction(
+                  key: const ValueKey('work-composer-branch-create'),
+                  icon: Icons.add_rounded,
+                  label: t('新建分支', 'New branch'),
+                  onTap: widget.onCreateBranch!,
+                ),
+          onChanged: widget.onSelectBranch == null
+              ? null
+              : (branch) {
+                  if (branch != widget.selectedBranch) {
+                    unawaited(widget.onSelectBranch!(branch));
+                  }
+                },
+        ),
+      );
+      content = _AdaptivePairRow(
+        spacing: 8,
+        firstPreferredFraction: 0.60,
+        firstMaxWidth: 268,
+        secondMaxWidth: 256,
+        children: [projectPill, branchPill],
+      );
+    } else {
+      content = Align(alignment: Alignment.centerLeft, child: projectPill);
+    }
+
     return Padding(
       key: const ValueKey('work-composer-context-bar'),
-      padding: const EdgeInsets.fromLTRB(4, 0, 4, 7),
-      child: Row(
-        children: [
-          Flexible(
-            flex: 3,
-            child: MewDropdownButton<String>(
-              key: const ValueKey('work-composer-project'),
-              value: projectData.selectedValue,
-              options: projectData.options,
-              compact: true,
-              alignRight: false,
-              maxPopoverWidth: 268,
-              leadingIcon: widget.isNoProject ? Icons.auto_awesome_outlined : Icons.folder_outlined,
-              labelOverride: projectLabel,
-              footer: widget.onCreateWorkspace == null
-                  ? null
-                  : _DropdownFooterAction(
-                      key: const ValueKey('work-composer-project-create'),
-                      icon: Icons.add_rounded,
-                      label: t('新建项目', 'New project'),
-                      onTap: widget.onCreateWorkspace!,
-                    ),
-              onChanged: widget.onSelectWorkspace == null
-                  ? null
-                  : (wsId) {
-                      if (wsId != projectData.selectedValue) {
-                        unawaited(widget.onSelectWorkspace!(wsId));
-                      }
-                    },
-            ),
-          ),
-          if (showBranch) ...[
-            const SizedBox(width: 8),
-            Flexible(
-              flex: 2,
-              child: MewDropdownButton<String>(
-                key: const ValueKey('work-composer-branch'),
-                value: widget.selectedBranch,
-                options: branchOptions,
-                compact: true,
-                alignRight: false,
-                maxPopoverWidth: 256,
-                leadingIcon: Icons.call_split_rounded,
-                tint: scheme.secondary,
-                labelOverride: widget.selectedBranch,
-                enabled: !widget.branchSwitching && widget.availableBranches.isNotEmpty,
-                footer: widget.onCreateBranch == null
-                    ? null
-                    : _DropdownFooterAction(
-                        key: const ValueKey('work-composer-branch-create'),
-                        icon: Icons.add_rounded,
-                        label: t('新建分支', 'New branch'),
-                        onTap: widget.onCreateBranch!,
-                      ),
-                onChanged: widget.onSelectBranch == null
-                    ? null
-                    : (branch) {
-                        if (branch != widget.selectedBranch) {
-                          unawaited(widget.onSelectBranch!(branch));
-                        }
-                      },
-              ),
-            ),
-          ],
-        ],
-      ),
+      padding: const EdgeInsets.fromLTRB(2, 0, 2, 7),
+      child: content,
     );
   }
 }
@@ -1545,26 +1575,35 @@ class _DropdownFooterAction extends StatelessWidget {
 }
 
 class _AttachIconButton extends StatelessWidget {
-  const _AttachIconButton({super.key, required this.onTap});
+  const _AttachIconButton({super.key, required this.onTap, this.size = 32, this.compact = false});
 
   final VoidCallback onTap;
+  final double size;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final mew = MewThemeColors.of(context);
-    return Tooltip(
-      message: t('添加图片或文件附件', 'Attach image or file'),
-      child: Material(
-        color: mew.cardSurface,
-        shape: StadiumBorder(side: BorderSide(color: mew.cardBorder, width: 0.8)),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: SizedBox(
-            width: 30,
-            height: 29,
-            child: Center(child: Icon(Icons.add_photo_alternate_outlined, size: 16, color: scheme.onSurfaceVariant)),
+    final label = t('添加图片或文件附件', 'Attach image or file');
+    return Semantics(
+      button: true,
+      label: label,
+      child: Tooltip(
+        message: label,
+        child: Material(
+          color: mew.cardSurface,
+          shape: CircleBorder(side: BorderSide(color: mew.cardBorder, width: 0.85)),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: SizedBox(
+              width: size,
+              height: size,
+              child: Center(
+                child: Icon(Icons.attach_file_rounded, size: compact ? 16 : 17, color: scheme.onSurfaceVariant),
+              ),
+            ),
           ),
         ),
       ),
@@ -2147,15 +2186,18 @@ class _WorkMultiAgentFooterSwitchState extends State<WorkMultiAgentFooterSwitch>
                     children: [
                       Row(
                         children: [
-                          Text(
-                            widget.engine.multiAgentModeName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.labelLarge?.copyWith(
-                              fontSize: 12.8,
-                              fontWeight: FontWeight.w700,
-                              color: titleColor,
-                              height: 1.15,
+                          Flexible(
+                            flex: 2,
+                            child: Text(
+                              widget.engine.multiAgentModeName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelLarge?.copyWith(
+                                fontSize: 12.8,
+                                fontWeight: FontWeight.w700,
+                                color: titleColor,
+                                height: 1.15,
+                              ),
                             ),
                           ),
                           const SizedBox(width: 6),
@@ -2249,10 +2291,18 @@ class _WorkMultiAgentFooterSwitchState extends State<WorkMultiAgentFooterSwitch>
 }
 
 class _SlashToggleButton extends StatelessWidget {
-  const _SlashToggleButton({super.key, required this.active, required this.onTap});
+  const _SlashToggleButton({
+    super.key,
+    required this.active,
+    required this.onTap,
+    this.size = 32,
+    this.compact = false,
+  });
 
   final bool active;
   final VoidCallback onTap;
+  final double size;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -2260,31 +2310,37 @@ class _SlashToggleButton extends StatelessWidget {
     final scheme = theme.colorScheme;
     final mew = MewThemeColors.of(context);
     final dark = theme.brightness == Brightness.dark;
+    final label = t('命令面板 (/)', 'Actions palette (/)');
 
-    return Tooltip(
-      message: t('命令面板 (/)', 'Actions palette (/)'),
-      child: Material(
-        color: active ? scheme.primary.withValues(alpha: dark ? 0.24 : 0.14) : mew.cardSurface,
-        shape: StadiumBorder(
-          side: BorderSide(
-            color: active ? scheme.primary.withValues(alpha: 0.56) : mew.cardBorder,
-            width: active ? 1.0 : 0.8,
+    return Semantics(
+      button: true,
+      toggled: active,
+      label: label,
+      child: Tooltip(
+        message: label,
+        child: Material(
+          color: active ? scheme.primary.withValues(alpha: dark ? 0.24 : 0.14) : mew.cardSurface,
+          shape: CircleBorder(
+            side: BorderSide(
+              color: active ? scheme.primary.withValues(alpha: 0.56) : mew.cardBorder,
+              width: active ? 1.0 : 0.85,
+            ),
           ),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: SizedBox(
-            width: 30,
-            height: 29,
-            child: Center(
-              child: Text(
-                '/',
-                style: theme.textTheme.labelLarge?.copyWith(
-                  color: active ? scheme.primary : scheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w800,
-                  fontSize: 13.5,
-                  height: 1.0,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: SizedBox(
+              width: size,
+              height: size,
+              child: Center(
+                child: Text(
+                  '/',
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    color: active ? scheme.primary : scheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w800,
+                    fontSize: compact ? 13.0 : 13.5,
+                    height: 1.0,
+                  ),
                 ),
               ),
             ),
@@ -2296,42 +2352,64 @@ class _SlashToggleButton extends StatelessWidget {
 }
 
 class _CompactChip extends StatelessWidget {
-  const _CompactChip({super.key, required this.icon, required this.label, required this.onTap});
+  const _CompactChip({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.minHeight = 32,
+    this.compact = false,
+  });
 
   final IconData icon;
   final String label;
   final VoidCallback onTap;
+  final double minHeight;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final mew = MewThemeColors.of(context);
-    return Material(
-      color: mew.cardSurface,
-      shape: StadiumBorder(side: BorderSide(color: mew.cardBorder, width: 0.8)),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 14, color: scheme.onSurfaceVariant),
-              const SizedBox(width: 4),
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w600,
-                  ),
+    return Semantics(
+      button: true,
+      label: '${t('切换模型', 'Switch model')}: $label',
+      child: Tooltip(
+        message: label,
+        child: Material(
+          color: mew.cardSurface,
+          shape: StadiumBorder(side: BorderSide(color: mew.cardBorder, width: 0.85)),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: minHeight),
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 9, vertical: 4),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(icon, size: compact ? 13.5 : 14.5, color: scheme.onSurfaceVariant),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          fontSize: compact ? 11.8 : 12.4,
+                          height: 1.2,
+                          letterSpacing: 0.0,
+                          color: scheme.onSurface.withValues(alpha: 0.88),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ],
+            ),
           ),
         ),
       ),
@@ -2382,7 +2460,7 @@ class WorkCloudQueueBar extends StatelessWidget {
 
     final Widget barCard = Container(
       key: const ValueKey('work-cloud-queue-bar'),
-      height: 38,
+      constraints: const BoxConstraints(minHeight: 38),
       decoration: BoxDecoration(
         color: cardBg,
         borderRadius: BorderRadius.circular(13),
@@ -2506,7 +2584,7 @@ class WorkCloudQueueBar extends StatelessWidget {
     );
 
     return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
+      padding: EdgeInsets.only(top: hasMore && !expanded ? 5 : 0, bottom: 6),
       child: hasMore && !expanded
           ? Stack(
               clipBehavior: Clip.none,
@@ -2779,4 +2857,260 @@ String _queueItemPreview(WorkQueuedMessage item) {
   if (cleaned.isNotEmpty) return cleaned;
   if (item.images.isNotEmpty) return t('图片附件', 'Image attachment');
   return t('待发消息', 'Queued message');
+}
+
+/// Lays out up to two sibling pills horizontally using water-filling width
+/// allocation: when one pill uses less than its fair share, 100% of its unused
+/// horizontal space is donated to the sibling pill before either ellipsizes.
+class _AdaptivePairRow extends MultiChildRenderObjectWidget {
+  const _AdaptivePairRow({
+    required this.spacing,
+    this.firstPreferredFraction = 0.5,
+    this.firstMaxWidth = double.infinity,
+    this.secondMaxWidth = double.infinity,
+    required super.children,
+  });
+
+  final double spacing;
+  final double firstPreferredFraction;
+  final double firstMaxWidth;
+  final double secondMaxWidth;
+
+  @override
+  _RenderAdaptivePairRow createRenderObject(BuildContext context) => _RenderAdaptivePairRow(
+    spacing,
+    firstPreferredFraction,
+    firstMaxWidth,
+    secondMaxWidth,
+    Directionality.of(context),
+  );
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderAdaptivePairRow renderObject) {
+    renderObject
+      ..spacing = spacing
+      ..firstPreferredFraction = firstPreferredFraction
+      ..firstMaxWidth = firstMaxWidth
+      ..secondMaxWidth = secondMaxWidth
+      ..textDirection = Directionality.of(context);
+  }
+}
+
+class _AdaptivePairParentData extends ContainerBoxParentData<RenderBox> {}
+
+class _RenderAdaptivePairRow extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, _AdaptivePairParentData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, _AdaptivePairParentData> {
+  _RenderAdaptivePairRow(
+    this._spacing,
+    this._firstPreferredFraction,
+    this._firstMaxWidth,
+    this._secondMaxWidth,
+    this._textDirection,
+  );
+
+  double _spacing;
+  double get spacing => _spacing;
+  set spacing(double value) {
+    if (_spacing == value) return;
+    _spacing = value;
+    markNeedsLayout();
+  }
+
+  double _firstPreferredFraction;
+  double get firstPreferredFraction => _firstPreferredFraction;
+  set firstPreferredFraction(double value) {
+    if (_firstPreferredFraction == value) return;
+    _firstPreferredFraction = value;
+    markNeedsLayout();
+  }
+
+  double _firstMaxWidth;
+  double get firstMaxWidth => _firstMaxWidth;
+  set firstMaxWidth(double value) {
+    if (_firstMaxWidth == value) return;
+    _firstMaxWidth = value;
+    markNeedsLayout();
+  }
+
+  double _secondMaxWidth;
+  double get secondMaxWidth => _secondMaxWidth;
+  set secondMaxWidth(double value) {
+    if (_secondMaxWidth == value) return;
+    _secondMaxWidth = value;
+    markNeedsLayout();
+  }
+
+  TextDirection _textDirection;
+  TextDirection get textDirection => _textDirection;
+  set textDirection(TextDirection value) {
+    if (_textDirection == value) return;
+    _textDirection = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _AdaptivePairParentData) {
+      child.parentData = _AdaptivePairParentData();
+    }
+  }
+
+  ({RenderBox? first, RenderBox? second}) _pair() {
+    final first = firstChild;
+    final second = first == null ? null : childAfter(first);
+    return (first: first, second: second);
+  }
+
+  @override
+  double computeMinIntrinsicWidth(double height) {
+    final pair = _pair();
+    if (pair.first == null) return 0.0;
+    if (pair.second == null) return math.min(firstMaxWidth, pair.first!.getMinIntrinsicWidth(height));
+    return math.min(firstMaxWidth, pair.first!.getMinIntrinsicWidth(height)) +
+        spacing +
+        math.min(secondMaxWidth, pair.second!.getMinIntrinsicWidth(height));
+  }
+
+  @override
+  double computeMaxIntrinsicWidth(double height) {
+    final pair = _pair();
+    if (pair.first == null) return 0.0;
+    if (pair.second == null) return math.min(firstMaxWidth, pair.first!.getMaxIntrinsicWidth(height));
+    return math.min(firstMaxWidth, pair.first!.getMaxIntrinsicWidth(height)) +
+        spacing +
+        math.min(secondMaxWidth, pair.second!.getMaxIntrinsicWidth(height));
+  }
+
+  @override
+  double computeMinIntrinsicHeight(double width) {
+    final pair = _pair();
+    if (pair.first == null) return 0.0;
+    final h1 = pair.first!.getMinIntrinsicHeight(width);
+    final h2 = pair.second?.getMinIntrinsicHeight(width) ?? 0.0;
+    return math.max(h1, h2);
+  }
+
+  @override
+  double computeMaxIntrinsicHeight(double width) {
+    final pair = _pair();
+    if (pair.first == null) return 0.0;
+    final h1 = pair.first!.getMaxIntrinsicHeight(width);
+    final h2 = pair.second?.getMaxIntrinsicHeight(width) ?? 0.0;
+    return math.max(h1, h2);
+  }
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) {
+    final pair = _pair();
+    final first = pair.first;
+    if (first == null) return constraints.smallest;
+    final maxH = constraints.maxHeight;
+    final second = pair.second;
+    if (second == null) {
+      final cap = constraints.hasBoundedWidth ? math.min(constraints.maxWidth, firstMaxWidth) : firstMaxWidth;
+      final s1 = first.getDryLayout(BoxConstraints(maxWidth: cap, maxHeight: maxH));
+      return constraints.constrain(s1);
+    }
+    if (!constraints.hasBoundedWidth) {
+      final s1 = first.getDryLayout(BoxConstraints(maxWidth: firstMaxWidth, maxHeight: maxH));
+      final s2 = second.getDryLayout(BoxConstraints(maxWidth: secondMaxWidth, maxHeight: maxH));
+      return constraints.constrain(Size(s1.width + spacing + s2.width, math.max(s1.height, s2.height)));
+    }
+    final budget = math.max(0.0, constraints.maxWidth - spacing);
+    final firstCap = math.min(budget, firstMaxWidth);
+    final secondCap = math.min(budget, secondMaxWidth);
+    final s1Nat = first.getDryLayout(BoxConstraints(maxWidth: firstCap, maxHeight: maxH));
+    final s2Nat = second.getDryLayout(BoxConstraints(maxWidth: secondCap, maxHeight: maxH));
+    final firstShare = math.min(firstCap, budget * firstPreferredFraction);
+    final secondShare = math.min(secondCap, math.max(0.0, budget - firstShare));
+
+    final Size s1;
+    final Size s2;
+    if (s1Nat.width <= firstShare) {
+      s1 = s1Nat;
+      final rem2 = math.min(secondCap, math.max(0.0, budget - s1.width));
+      s2 = second.getDryLayout(BoxConstraints(maxWidth: rem2, maxHeight: maxH));
+    } else if (s2Nat.width <= secondShare) {
+      s2 = s2Nat;
+      final rem1 = math.min(firstCap, math.max(0.0, budget - s2.width));
+      s1 = first.getDryLayout(BoxConstraints(maxWidth: rem1, maxHeight: maxH));
+    } else {
+      s1 = first.getDryLayout(BoxConstraints(maxWidth: firstShare, maxHeight: maxH));
+      final rem2 = math.min(secondCap, math.max(0.0, budget - s1.width));
+      s2 = second.getDryLayout(BoxConstraints(maxWidth: rem2, maxHeight: maxH));
+    }
+    return constraints.constrain(Size(s1.width + spacing + s2.width, math.max(s1.height, s2.height)));
+  }
+
+  @override
+  void performLayout() {
+    final pair = _pair();
+    final first = pair.first;
+    if (first == null) {
+      size = constraints.smallest;
+      return;
+    }
+    final maxH = constraints.maxHeight;
+    final second = pair.second;
+    if (second == null) {
+      final cap = constraints.hasBoundedWidth ? math.min(constraints.maxWidth, firstMaxWidth) : firstMaxWidth;
+      first.layout(BoxConstraints(maxWidth: cap, maxHeight: maxH), parentUsesSize: true);
+      size = constraints.constrain(first.size);
+      final pd = first.parentData! as _AdaptivePairParentData;
+      final x = textDirection == TextDirection.rtl ? size.width - first.size.width : 0.0;
+      pd.offset = Offset(x, (size.height - first.size.height) / 2);
+      return;
+    }
+
+    if (!constraints.hasBoundedWidth) {
+      first.layout(BoxConstraints(maxWidth: firstMaxWidth, maxHeight: maxH), parentUsesSize: true);
+      second.layout(BoxConstraints(maxWidth: secondMaxWidth, maxHeight: maxH), parentUsesSize: true);
+    } else {
+      final budget = math.max(0.0, constraints.maxWidth - spacing);
+      final firstCap = math.min(budget, firstMaxWidth);
+      final secondCap = math.min(budget, secondMaxWidth);
+      final firstNatural = first.getDryLayout(BoxConstraints(maxWidth: firstCap, maxHeight: maxH)).width;
+      final secondNatural = second.getDryLayout(BoxConstraints(maxWidth: secondCap, maxHeight: maxH)).width;
+      final firstShare = math.min(firstCap, budget * firstPreferredFraction);
+      final secondShare = math.min(secondCap, math.max(0.0, budget - firstShare));
+
+      if (firstNatural <= firstShare) {
+        first.layout(BoxConstraints(maxWidth: firstShare, maxHeight: maxH), parentUsesSize: true);
+        final rem2 = math.min(secondCap, math.max(0.0, budget - first.size.width));
+        second.layout(BoxConstraints(maxWidth: rem2, maxHeight: maxH), parentUsesSize: true);
+      } else if (secondNatural <= secondShare) {
+        second.layout(BoxConstraints(maxWidth: secondShare, maxHeight: maxH), parentUsesSize: true);
+        final rem1 = math.min(firstCap, math.max(0.0, budget - second.size.width));
+        first.layout(BoxConstraints(maxWidth: rem1, maxHeight: maxH), parentUsesSize: true);
+      } else {
+        first.layout(BoxConstraints(maxWidth: firstShare, maxHeight: maxH), parentUsesSize: true);
+        final rem2 = math.min(secondCap, math.max(0.0, budget - first.size.width));
+        second.layout(BoxConstraints(maxWidth: rem2, maxHeight: maxH), parentUsesSize: true);
+      }
+    }
+
+    final contentWidth = first.size.width + spacing + second.size.width;
+    final contentHeight = math.max(first.size.height, second.size.height);
+    size = constraints.constrain(Size(contentWidth, contentHeight));
+
+    final firstPd = first.parentData! as _AdaptivePairParentData;
+    final secondPd = second.parentData! as _AdaptivePairParentData;
+    if (textDirection == TextDirection.rtl) {
+      final firstX = size.width - first.size.width;
+      firstPd.offset = Offset(firstX, (size.height - first.size.height) / 2);
+      secondPd.offset = Offset(firstX - spacing - second.size.width, (size.height - second.size.height) / 2);
+    } else {
+      firstPd.offset = Offset(0.0, (size.height - first.size.height) / 2);
+      secondPd.offset = Offset(first.size.width + spacing, (size.height - second.size.height) / 2);
+    }
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      defaultHitTestChildren(result, position: position);
+
+  @override
+  void paint(PaintingContext context, Offset offset) => defaultPaint(context, offset);
 }

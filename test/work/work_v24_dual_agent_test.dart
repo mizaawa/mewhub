@@ -511,7 +511,13 @@ void main() {
       await tester.pumpWidget(wrap(const WorkNodeDetailPage(nodeId: 'n-unchecked'), work));
       await _pumpFrames(tester);
 
-      final scrollable = find.byType(Scrollable).first;
+      final opsNav1 = find.byKey(const ValueKey('node-settings-nav-server-ops'));
+      await tester.scrollUntilVisible(opsNav1, 250, scrollable: find.byType(Scrollable).first);
+      await _pumpFrames(tester);
+      await tester.tap(opsNav1);
+      await _pumpFrames(tester);
+
+      final scrollable = find.byType(Scrollable).last;
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('node-detail-version-mismatch-banner')),
         250,
@@ -571,7 +577,13 @@ void main() {
       await tester.pumpWidget(wrap(const WorkNodeDetailPage(nodeId: 'n-claude-latest'), work));
       await _pumpFrames(tester);
 
-      final scrollable = find.byType(Scrollable).first;
+      final opsNav2 = find.byKey(const ValueKey('node-settings-nav-server-ops'));
+      await tester.scrollUntilVisible(opsNav2, 250, scrollable: find.byType(Scrollable).first);
+      await _pumpFrames(tester);
+      await tester.tap(opsNav2);
+      await _pumpFrames(tester);
+
+      final scrollable = find.byType(Scrollable).last;
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('node-detail-version-mismatch-banner')),
         250,
@@ -627,7 +639,13 @@ void main() {
       await tester.pumpWidget(wrap(const WorkNodeDetailPage(nodeId: 'n-update'), work));
       await _pumpFrames(tester);
 
-      final scrollable = find.byType(Scrollable).first;
+      final opsNav3 = find.byKey(const ValueKey('node-settings-nav-server-ops'));
+      await tester.scrollUntilVisible(opsNav3, 250, scrollable: find.byType(Scrollable).first);
+      await _pumpFrames(tester);
+      await tester.tap(opsNav3);
+      await _pumpFrames(tester);
+
+      final scrollable = find.byType(Scrollable).last;
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('node-detail-remote-upgrade-btn')),
         250,
@@ -1145,6 +1163,7 @@ void main() {
       addTearDown(tester.view.reset);
 
       final sentPrompts = <String, List<String>>{'n-codex': [], 'n-claude': []};
+      final createdSessions = <String, List<Map<String, dynamic>>>{'n-codex': [], 'n-claude': []};
       final sockets = <WebSocket>[];
       final servers = <HttpServer>[];
 
@@ -1195,17 +1214,19 @@ void main() {
                 }),
               );
             case 'POST /api/v1/sessions':
-              req.response.write(
-                jsonEncode({
-                  'session_id': 'sess-$nodeId',
-                  'node_id': nodeId,
-                  'workspace_id': body['workspace_id'] ?? '',
-                  'title': body['title'] ?? '',
-                  'engine_id': body['engine_id'] ?? engineId,
-                }),
-              );
+              final session = <String, dynamic>{
+                'session_id': 'sess-$nodeId',
+                'node_id': nodeId,
+                'workspace_id': body['workspace_id'] ?? '',
+                'title': body['title'] ?? '',
+                'engine_id': body['engine_id'] ?? engineId,
+              };
+              createdSessions[nodeId]!
+                ..removeWhere((s) => s['session_id'] == session['session_id'])
+                ..add(session);
+              req.response.write(jsonEncode(session));
             case 'GET /api/v1/sessions':
-              req.response.write(jsonEncode({'sessions': const []}));
+              req.response.write(jsonEncode({'sessions': createdSessions[nodeId]!}));
             case 'GET /api/v1/workspaces':
               req.response.write(jsonEncode({'workspaces': const []}));
             default:
@@ -1271,6 +1292,7 @@ void main() {
           work.selectNode('n-codex');
           await work.connectNode('n-codex');
           await work.createSession(nodeId: 'n-codex', workspacePath: 'ws-1', title: 'Codex Session');
+          await Future<void>.delayed(const Duration(milliseconds: 80));
         });
         addTearDown(() async {
           work.dispose();
@@ -1312,6 +1334,7 @@ void main() {
           work.selectNode('n-claude');
           await work.connectNode('n-claude');
           await work.createSession(nodeId: 'n-claude', workspacePath: 'ws-2', title: 'Claude Session');
+          await Future<void>.delayed(const Duration(milliseconds: 80));
         });
         await _pumpFrames(tester, 12);
 
@@ -1550,10 +1573,15 @@ void main() {
 
       await tester.pumpWidget(wrap(const WorkNodeDetailPage(nodeId: 'n-rl'), work));
       await _pumpFrames(tester);
+      final opsNav = find.byKey(const ValueKey('node-settings-nav-server-ops'));
+      await tester.scrollUntilVisible(opsNav, 250, scrollable: find.byType(Scrollable).first);
+      await _pumpFrames(tester);
+      await tester.tap(opsNav);
+      await _pumpFrames(tester);
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('node-detail-check-update-btn')),
         250,
-        scrollable: find.byType(Scrollable).first,
+        scrollable: find.byType(Scrollable).last,
       );
       await _pumpFrames(tester);
 

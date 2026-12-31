@@ -558,7 +558,14 @@ void main() {
     tester.view.physicalSize = const Size(1200, 900);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(_wrapApp(store: h.store, app: h.app, work: work, child: const DataManagementPage()));
+    await tester.pumpWidget(
+      _wrapApp(
+        store: h.store,
+        app: h.app,
+        work: work,
+        child: const DataManagementPage(initialScope: StorageScope.remote),
+      ),
+    );
     await _pumpUntil(
       tester,
       () =>
@@ -658,7 +665,14 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
 
-      await tester.pumpWidget(_wrapApp(store: h.store, app: h.app, work: work, child: const DataManagementPage()));
+      await tester.pumpWidget(
+        _wrapApp(
+          store: h.store,
+          app: h.app,
+          work: work,
+          child: const DataManagementPage(initialScope: StorageScope.remote),
+        ),
+      );
       await _pumpUntil(
         tester,
         () =>
@@ -804,15 +818,28 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await tester.pump();
 
-    expect(find.byKey(const ValueKey('node-metrics-card')), findsOneWidget);
-    expect(find.byKey(const ValueKey('node-detail-storage-tile')), findsOneWidget);
+    expect(find.byKey(const ValueKey('node-hero-telemetry-glance')), findsOneWidget);
+    final storageTile = find.byKey(const ValueKey('node-detail-storage-tile'));
+    await tester.scrollUntilVisible(storageTile, 300, scrollable: find.byType(Scrollable).first);
+    expect(storageTile, findsOneWidget);
 
-    final mainScrollable = find.byType(Scrollable).first;
-    // Scroll down to elevated Version Management card
+    // Open Updates, Telemetry & Ops secondary sub-page.
+    final opsNav = find.byKey(const ValueKey('node-settings-nav-server-ops'));
+    await tester.scrollUntilVisible(opsNav, -300, scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(opsNav);
+    await tester.pumpAndSettle();
+    await tester.tap(opsNav);
+    await tester.pumpAndSettle();
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('node-metrics-card')), findsOneWidget);
+
+    final opsScrollable = find.byType(Scrollable).last;
     await tester.scrollUntilVisible(
       find.byKey(const ValueKey('node-detail-check-update-btn')),
       300,
-      scrollable: mainScrollable,
+      scrollable: opsScrollable,
     );
     await tester.pump();
     expect(find.byKey(const ValueKey('node-detail-check-update-btn')), findsOneWidget);
@@ -847,12 +874,11 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('node-detail-version-mismatch-banner')),
+      find.byKey(const ValueKey('node-policy-interval-dropdown')),
       300,
-      scrollable: mainScrollable,
+      scrollable: opsScrollable,
     );
     await tester.pump();
-    expect(find.byKey(const ValueKey('node-detail-version-mismatch-banner')), findsOneWidget);
     expect(find.byKey(const ValueKey('node-policy-auto-check-switch')), findsOneWidget);
     expect(find.byKey(const ValueKey('node-policy-auto-apply-switch')), findsOneWidget);
     expect(find.byKey(const ValueKey('node-policy-interval-dropdown')), findsOneWidget);
@@ -860,9 +886,27 @@ void main() {
     expect(find.textContaining('限流冷却'), findsOneWidget);
 
     await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('node-detail-deploy-opencode-btn')),
+      300,
+      scrollable: opsScrollable,
+    );
+    await tester.pump();
+    expect(find.byKey(const ValueKey('node-detail-deploy-claude-btn')), findsOneWidget);
+    expect(find.byKey(const ValueKey('node-detail-deploy-opencode-btn')), findsOneWidget);
+
+    // Return to overview and open Engine & Runtime Policy secondary sub-page.
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    final engineNav = find.byKey(const ValueKey('node-settings-nav-engine'));
+    await tester.ensureVisible(engineNav);
+    await tester.tap(engineNav);
+    await tester.pumpAndSettle();
+
+    final engineScrollable = find.byType(Scrollable).last;
+    await tester.scrollUntilVisible(
       find.byKey(const ValueKey('node-detail-reasoning-dropdown')),
       300,
-      scrollable: mainScrollable,
+      scrollable: engineScrollable,
     );
     await tester.pump();
     expect(find.text('Codex CLI 策略与默认档位'), findsOneWidget);
@@ -871,8 +915,6 @@ void main() {
     expect(find.byType(SegmentedButton<WorkExecutionTier>), findsNothing);
     expect(find.byKey(const ValueKey('node-detail-coding-engines-tile')), findsNothing);
     expect(find.byKey(const ValueKey('node-detail-sandbox-network-switch')), findsOneWidget);
-    expect(find.byKey(const ValueKey('node-detail-deploy-claude-btn')), findsOneWidget);
-    expect(find.byKey(const ValueKey('node-detail-deploy-opencode-btn')), findsOneWidget);
 
     // Open effort dropdown and verify no "思考强度" text and 6 unified options exist
     await tester.tap(find.byKey(const ValueKey('node-detail-reasoning-dropdown')));

@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:math' as math;
+import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -672,8 +674,11 @@ class _SidebarNoticeCardState extends State<_SidebarNoticeCard> {
   }
 }
 
+/// Visual emblem kind rendered inside [SidebarModeToggle] segments.
+enum SidebarModeGlyph { local, cloud }
+
 /// Dual-mode segmented capsule placed beneath [SidebarTodayUsage] for toggling
-/// smoothly between Chat Mode and Remote Work Mode.
+/// smoothly between Local (on-device chat) and Cloud (remote workspace) modes.
 class SidebarModeToggle extends StatelessWidget {
   const SidebarModeToggle({
     super.key,
@@ -700,10 +705,15 @@ class SidebarModeToggle extends StatelessWidget {
 
     final animDuration = MewMotion.duration(context, MewMotion.fast);
 
+    final activePillColor = dark
+        ? Color.alphaBlend(scheme.primary.withValues(alpha: 0.10), mew.elevatedSurface)
+        : mew.elevatedSurface;
+    final activePillBorder = dark ? scheme.primary.withValues(alpha: 0.28) : mew.cardBorder.withValues(alpha: 0.75);
+
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
       child: Container(
-        padding: const EdgeInsets.all(4),
+        padding: const EdgeInsets.all(3.5),
         decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topCenter,
@@ -716,55 +726,58 @@ class SidebarModeToggle extends StatelessWidget {
           borderRadius: MewRadius.rPill,
           border: Border.all(color: mew.cardBorder.withValues(alpha: 0.82), width: 0.85),
         ),
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: IgnorePointer(
-                child: AnimatedAlign(
-                  alignment: isWork ? Alignment.centerRight : Alignment.centerLeft,
-                  duration: animDuration,
-                  curve: MewMotion.decelerate,
-                  child: FractionallySizedBox(
-                    widthFactor: 0.5,
-                    heightFactor: 1.0,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: mew.elevatedSurface,
-                        borderRadius: MewRadius.rPill,
-                        border: Border.all(color: mew.cardBorder.withValues(alpha: dark ? 0.80 : 0.72), width: 0.7),
-                        boxShadow: MewShadows.soft(context),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 36),
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: AnimatedAlign(
+                    alignment: isWork ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
+                    duration: animDuration,
+                    curve: MewMotion.decelerate,
+                    child: FractionallySizedBox(
+                      widthFactor: 0.5,
+                      heightFactor: 1.0,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: activePillColor,
+                          borderRadius: MewRadius.rPill,
+                          border: Border.all(color: activePillBorder, width: 0.75),
+                          boxShadow: MewShadows.soft(context),
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
-            Row(
-              children: [
-                Expanded(
-                  child: _ModeSegment(
-                    key: const ValueKey('sidebar-mode-chat'),
-                    selected: !isWork,
-                    icon: Icons.chat_bubble_outline_rounded,
-                    label: t('聊天', 'Chat'),
-                    onTap: () => onChanged(AppWorkspaceMode.chat),
+              Row(
+                children: [
+                  Expanded(
+                    child: _ModeSegment(
+                      key: const ValueKey('sidebar-mode-chat'),
+                      selected: !isWork,
+                      glyph: SidebarModeGlyph.local,
+                      label: t('本地', 'Local'),
+                      onTap: () => onChanged(AppWorkspaceMode.chat),
+                    ),
                   ),
-                ),
-                Expanded(
-                  child: _ModeSegment(
-                    key: const ValueKey('sidebar-mode-work'),
-                    selected: isWork,
-                    icon: Icons.bolt_rounded,
-                    label: t('工作', 'Work'),
-                    badgeCount: pendingApprovals,
-                    unreadCompletedCount: pendingApprovals == 0 ? unreadCompletedCount : 0,
-                    runningDot: pendingApprovals == 0 && unreadCompletedCount == 0 && runningCount > 0,
-                    onTap: () => onChanged(AppWorkspaceMode.work),
+                  Expanded(
+                    child: _ModeSegment(
+                      key: const ValueKey('sidebar-mode-work'),
+                      selected: isWork,
+                      glyph: SidebarModeGlyph.cloud,
+                      label: t('云端', 'Cloud'),
+                      badgeCount: pendingApprovals,
+                      unreadCompletedCount: pendingApprovals == 0 ? unreadCompletedCount : 0,
+                      runningDot: pendingApprovals == 0 && unreadCompletedCount == 0 && runningCount > 0,
+                      onTap: () => onChanged(AppWorkspaceMode.work),
+                    ),
                   ),
-                ),
-              ],
-            ),
-          ],
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -775,7 +788,7 @@ class _ModeSegment extends StatelessWidget {
   const _ModeSegment({
     super.key,
     required this.selected,
-    required this.icon,
+    required this.glyph,
     required this.label,
     required this.onTap,
     this.badgeCount = 0,
@@ -784,7 +797,7 @@ class _ModeSegment extends StatelessWidget {
   });
 
   final bool selected;
-  final IconData icon;
+  final SidebarModeGlyph glyph;
   final String label;
   final VoidCallback onTap;
   final int badgeCount;
@@ -799,73 +812,329 @@ class _ModeSegment extends StatelessWidget {
     final dark = theme.brightness == Brightness.dark;
     final animDuration = MewMotion.duration(context, MewMotion.fast);
 
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      child: Material(
+        color: Colors.transparent,
         borderRadius: MewRadius.rPill,
-        hoverColor: selected ? Colors.transparent : scheme.primary.withValues(alpha: dark ? 0.12 : 0.06),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 15.5, color: selected ? scheme.primary : scheme.onSurfaceVariant),
-              const SizedBox(width: 5),
-              Flexible(
-                child: AnimatedDefaultTextStyle(
-                  duration: animDuration,
-                  curve: MewMotion.decelerate,
-                  style: (theme.textTheme.labelLarge ?? const TextStyle()).copyWith(
-                    fontSize: 13,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                    color: selected ? scheme.onSurface : scheme.onSurfaceVariant,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          borderRadius: MewRadius.rPill,
+          hoverColor: selected ? Colors.transparent : scheme.primary.withValues(alpha: dark ? 0.12 : 0.06),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7.5),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SidebarModeIcon(
+                  key: ValueKey(
+                    glyph == SidebarModeGlyph.local ? 'sidebar-mode-icon-local' : 'sidebar-mode-icon-cloud',
                   ),
-                  child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  glyph: glyph,
+                  selected: selected,
+                  size: 17.5,
                 ),
-              ),
-              if (badgeCount > 0) ...[
-                const SizedBox(width: 5),
-                Container(
-                  constraints: const BoxConstraints(minWidth: 16),
-                  height: 16,
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(color: scheme.error, borderRadius: MewRadius.rPill),
-                  child: Text(
-                    badgeCount > 9 ? '9+' : '$badgeCount',
-                    style: TextStyle(color: scheme.onError, fontSize: 9.5, fontWeight: FontWeight.w800, height: 1),
-                  ),
-                ),
-              ] else if (unreadCompletedCount > 0) ...[
-                const SizedBox(width: 5),
-                Container(
-                  key: const ValueKey('sidebar-mode-work-unread'),
-                  constraints: const BoxConstraints(minWidth: 16),
-                  height: 16,
-                  padding: const EdgeInsets.symmetric(horizontal: 4.5),
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(color: mew.success, borderRadius: MewRadius.rPill),
-                  child: Text(
-                    unreadCompletedCount > 9 ? '9+' : '$unreadCompletedCount',
-                    style: const TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.w800, height: 1),
-                  ),
-                ),
-              ] else if (runningDot) ...[
                 const SizedBox(width: 6),
-                Container(
-                  width: 7,
-                  height: 7,
-                  decoration: BoxDecoration(color: mew.success, shape: BoxShape.circle),
+                Flexible(
+                  child: AnimatedDefaultTextStyle(
+                    duration: animDuration,
+                    curve: MewMotion.decelerate,
+                    style: (theme.textTheme.labelLarge ?? const TextStyle()).copyWith(
+                      fontSize: 13.2,
+                      height: 1.2,
+                      leadingDistribution: TextLeadingDistribution.even,
+                      letterSpacing: -0.1,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                      color: selected ? scheme.onSurface : scheme.onSurfaceVariant,
+                    ),
+                    child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ),
                 ),
+                if (badgeCount > 0) ...[
+                  const SizedBox(width: 5),
+                  Container(
+                    constraints: const BoxConstraints(minWidth: 16),
+                    height: 16,
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(color: scheme.error, borderRadius: MewRadius.rPill),
+                    child: Text(
+                      badgeCount > 9 ? '9+' : '$badgeCount',
+                      style: TextStyle(color: scheme.onError, fontSize: 9.5, fontWeight: FontWeight.w800, height: 1),
+                    ),
+                  ),
+                ] else if (unreadCompletedCount > 0) ...[
+                  const SizedBox(width: 5),
+                  Container(
+                    key: const ValueKey('sidebar-mode-work-unread'),
+                    constraints: const BoxConstraints(minWidth: 16),
+                    height: 16,
+                    padding: const EdgeInsets.symmetric(horizontal: 4.5),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(color: mew.success, borderRadius: MewRadius.rPill),
+                    child: Text(
+                      unreadCompletedCount > 9 ? '9+' : '$unreadCompletedCount',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w800,
+                        height: 1,
+                      ),
+                    ),
+                  ),
+                ] else if (runningDot) ...[
+                  const SizedBox(width: 6),
+                  Container(
+                    width: 7,
+                    height: 7,
+                    decoration: BoxDecoration(color: mew.success, shape: BoxShape.circle),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),
     );
   }
+}
+
+/// Bespoke animated dual-tone vector emblem for the sidebar Local / Cloud mode
+/// switcher, crafted with rounded strokes and warm backlit tint when selected.
+class SidebarModeIcon extends StatelessWidget {
+  const SidebarModeIcon({super.key, required this.glyph, required this.selected, this.size = 17.5});
+
+  final SidebarModeGlyph glyph;
+  final bool selected;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final mew = MewThemeColors.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    final duration = MewMotion.duration(context, MewMotion.fast);
+
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(end: selected ? 1.0 : 0.0),
+      duration: duration,
+      curve: MewMotion.decelerate,
+      builder: (context, progress, _) => SizedBox.square(
+        dimension: size,
+        child: CustomPaint(
+          painter: glyph == SidebarModeGlyph.local
+              ? _LocalModeGlyphPainter(
+                  progress: progress,
+                  activeColor: scheme.primary,
+                  inactiveColor: scheme.onSurfaceVariant,
+                  accentGlow: mew.accentGlow,
+                  dark: dark,
+                )
+              : _CloudModeGlyphPainter(
+                  progress: progress,
+                  activeColor: scheme.primary,
+                  inactiveColor: scheme.onSurfaceVariant,
+                  accentGlow: mew.accentGlow,
+                  dark: dark,
+                ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Minimalist on-device local AI glyph: rounded display bezel + floating base
+/// deck + sculpted 4-point AI spark inside with dual-tone backlit fill.
+class _LocalModeGlyphPainter extends CustomPainter {
+  const _LocalModeGlyphPainter({
+    required this.progress,
+    required this.activeColor,
+    required this.inactiveColor,
+    required this.accentGlow,
+    required this.dark,
+  });
+
+  final double progress;
+  final Color activeColor;
+  final Color inactiveColor;
+  final Color accentGlow;
+  final bool dark;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final scale = w / 18.0;
+    final strokeColor = Color.lerp(inactiveColor, activeColor, progress)!;
+    final strokeWidth = lerpDouble(1.55, 1.70, progress)! * scale;
+
+    final screenRect = Rect.fromLTRB(w * 0.145, h * 0.155, w * 0.855, h * 0.675);
+    final screenRRect = RRect.fromRectAndRadius(screenRect, Radius.circular(w * 0.155));
+
+    // Dual-tone backlit glass wash inside the device display when active.
+    if (progress > 0.01) {
+      final fillPaint = Paint()
+        ..style = PaintingStyle.fill
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            accentGlow.withValues(alpha: (dark ? 0.28 : 0.22) * progress),
+            activeColor.withValues(alpha: (dark ? 0.14 : 0.11) * progress),
+          ],
+        ).createShader(screenRect);
+      canvas.drawRRect(screenRRect, fillPaint);
+    }
+
+    // Crisp 4-point AI spark centered inside the screen.
+    final cx = w * 0.50;
+    final cy = screenRect.center.dy;
+    final sparkR = w * lerpDouble(0.132, 0.152, progress)!;
+    if (progress > 0.01) {
+      canvas.drawCircle(
+        Offset(cx, cy),
+        sparkR * 0.85,
+        Paint()..color = accentGlow.withValues(alpha: (dark ? 0.24 : 0.20) * progress),
+      );
+    }
+    final sparkPath = Path()
+      ..moveTo(cx, cy - sparkR)
+      ..quadraticBezierTo(cx, cy, cx + sparkR, cy)
+      ..quadraticBezierTo(cx, cy, cx, cy + sparkR)
+      ..quadraticBezierTo(cx, cy, cx - sparkR, cy)
+      ..quadraticBezierTo(cx, cy, cx, cy - sparkR)
+      ..close();
+    final sparkColor = Color.lerp(inactiveColor.withValues(alpha: 0.78), activeColor, progress)!;
+    canvas.drawPath(sparkPath, Paint()..color = sparkColor);
+
+    final strokePaint = Paint()
+      ..color = strokeColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    canvas.drawRRect(screenRRect, strokePaint);
+
+    // Sleek floating device deck base line.
+    final basePaint = Paint()
+      ..color = strokeColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth * 1.04
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(Offset(w * 0.105, h * 0.84), Offset(w * 0.895, h * 0.84), basePaint);
+  }
+
+  @override
+  bool shouldRepaint(_LocalModeGlyphPainter oldDelegate) =>
+      oldDelegate.progress != progress ||
+      oldDelegate.activeColor != activeColor ||
+      oldDelegate.inactiveColor != inactiveColor ||
+      oldDelegate.accentGlow != accentGlow ||
+      oldDelegate.dark != dark;
+}
+
+/// Sculpted architectural cloud-node glyph: smooth multi-lobe cloud silhouette
+/// with an inner compute core dot, delicate orbital signal arc, and warm
+/// dual-tone wash when active.
+class _CloudModeGlyphPainter extends CustomPainter {
+  const _CloudModeGlyphPainter({
+    required this.progress,
+    required this.activeColor,
+    required this.inactiveColor,
+    required this.accentGlow,
+    required this.dark,
+  });
+
+  final double progress;
+  final Color activeColor;
+  final Color inactiveColor;
+  final Color accentGlow;
+  final bool dark;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final scale = w / 18.0;
+    final strokeColor = Color.lerp(inactiveColor, activeColor, progress)!;
+    final strokeWidth = lerpDouble(1.55, 1.70, progress)! * scale;
+
+    final cloud = Path()
+      ..moveTo(w * 0.26, h * 0.78)
+      ..cubicTo(w * 0.155, h * 0.78, w * 0.095, h * 0.71, w * 0.095, h * 0.625)
+      ..cubicTo(w * 0.095, h * 0.54, w * 0.155, h * 0.475, w * 0.245, h * 0.472)
+      ..cubicTo(w * 0.265, h * 0.31, w * 0.385, h * 0.205, w * 0.53, h * 0.205)
+      ..cubicTo(w * 0.675, h * 0.205, w * 0.78, h * 0.315, w * 0.785, h * 0.468)
+      ..cubicTo(w * 0.855, h * 0.482, w * 0.905, h * 0.545, w * 0.905, h * 0.625)
+      ..cubicTo(w * 0.905, h * 0.715, w * 0.84, h * 0.78, w * 0.745, h * 0.78)
+      ..close();
+
+    // Dual-tone interior glow wash when selected.
+    if (progress > 0.01) {
+      final bounds = Rect.fromLTRB(w * 0.095, h * 0.205, w * 0.905, h * 0.78);
+      final fillPaint = Paint()
+        ..style = PaintingStyle.fill
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            accentGlow.withValues(alpha: (dark ? 0.28 : 0.22) * progress),
+            activeColor.withValues(alpha: (dark ? 0.14 : 0.11) * progress),
+          ],
+        ).createShader(bounds);
+      canvas.drawPath(cloud, fillPaint);
+    }
+
+    // Inner remote-compute core node + subtle upper signal orbit arc.
+    final nodeCenter = Offset(w * 0.515, h * 0.605);
+    if (progress > 0.01) {
+      canvas.drawCircle(
+        nodeCenter,
+        w * 0.145,
+        Paint()..color = accentGlow.withValues(alpha: (dark ? 0.28 : 0.24) * progress),
+      );
+    }
+    final nodeRadius = w * lerpDouble(0.068, 0.082, progress)!;
+    final nodeColor = Color.lerp(inactiveColor.withValues(alpha: 0.78), activeColor, progress)!;
+    canvas.drawCircle(nodeCenter, nodeRadius, Paint()..color = nodeColor);
+
+    final arcRadius = w * 0.195;
+    final arcPaint = Paint()
+      ..color = Color.lerp(inactiveColor.withValues(alpha: 0.62), activeColor.withValues(alpha: 0.92), progress)!
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.25 * scale
+      ..strokeCap = StrokeCap.round;
+    canvas.drawArc(
+      Rect.fromCircle(center: nodeCenter, radius: arcRadius),
+      -math.pi * 0.78,
+      math.pi * 0.56,
+      false,
+      arcPaint,
+    );
+
+    final strokePaint = Paint()
+      ..color = strokeColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    canvas.drawPath(cloud, strokePaint);
+  }
+
+  @override
+  bool shouldRepaint(_CloudModeGlyphPainter oldDelegate) =>
+      oldDelegate.progress != progress ||
+      oldDelegate.activeColor != activeColor ||
+      oldDelegate.inactiveColor != inactiveColor ||
+      oldDelegate.accentGlow != accentGlow ||
+      oldDelegate.dark != dark;
 }
 
 class SidebarQuickLinks extends StatelessWidget {
@@ -973,7 +1242,7 @@ class _SidebarTodayUsageState extends State<SidebarTodayUsage> {
     final mew = MewThemeColors.of(context);
     final dark = Theme.of(context).brightness == Brightness.dark;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
       child: DecoratedBox(
         decoration: BoxDecoration(
           borderRadius: MewRadius.rMd,
@@ -1007,7 +1276,7 @@ class _SidebarTodayUsageState extends State<SidebarTodayUsage> {
               Navigator.of(context).pushNamed('/settings/stats');
             },
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 13, 16, 13),
+              padding: const EdgeInsets.fromLTRB(15, 12, 15, 12),
               child: FutureBuilder<List<Map<String, Object?>>>(
                 future: _future,
                 builder: (context, snapshot) {
@@ -1029,9 +1298,12 @@ class _SidebarTodayUsageState extends State<SidebarTodayUsage> {
                           Expanded(
                             child: Text(
                               t('今日 Token', 'Today’s tokens'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: Theme.of(context).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600),
                             ),
                           ),
+                          const SizedBox(width: 8),
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
                             decoration: BoxDecoration(
@@ -1043,8 +1315,15 @@ class _SidebarTodayUsageState extends State<SidebarTodayUsage> {
                                 '缓存 ${(cacheRate * 100).toStringAsFixed(1)}%',
                                 'Cache ${(cacheRate * 100).toStringAsFixed(1)}%',
                               ),
-                              style: Theme.of(context).textTheme.labelSmall
-                                  ?.copyWith(color: scheme.primary, fontWeight: FontWeight.w600, fontSize: 10.5),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                                color: scheme.primary,
+                                fontWeight: FontWeight.w600,
+                                fontSize: 10.5,
+                                height: 1.15,
+                                leadingDistribution: TextLeadingDistribution.even,
+                              ),
                             ),
                           ),
                         ],
@@ -1052,30 +1331,18 @@ class _SidebarTodayUsageState extends State<SidebarTodayUsage> {
                       const SizedBox(height: 4),
                       Text(
                         statisticsNumber(total),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.titleMedium
                             ?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -0.3),
                       ),
                       const SizedBox(height: 8),
-                      ClipRRect(
-                        borderRadius: MewRadius.rPill,
-                        child: Row(
-                          children: [
-                            Expanded(
-                              flex: input == 0 ? 1 : input,
-                              child: Container(height: 7, color: scheme.primary),
-                            ),
-                            const SizedBox(width: 2),
-                            Expanded(
-                              flex: output == 0 ? 1 : output,
-                              child: Container(height: 7, color: scheme.tertiary),
-                            ),
-                          ],
-                        ),
-                      ),
+                      _usageRatioBar(scheme, input, output),
                       const SizedBox(height: 8),
                       Row(
                         children: [
                           Expanded(child: _usageLabel(context, scheme.primary, t('输入', 'Input'), input)),
+                          const SizedBox(width: 8),
                           Expanded(child: _usageLabel(context, scheme.tertiary, t('输出', 'Output'), output)),
                         ],
                       ),
@@ -1092,7 +1359,58 @@ class _SidebarTodayUsageState extends State<SidebarTodayUsage> {
     );
   }
 
+  Widget _usageRatioBar(ColorScheme scheme, int input, int output) {
+    final safeInput = math.max(0, input);
+    final safeOutput = math.max(0, output);
+    final total = safeInput + safeOutput;
+    if (total == 0) {
+      return ClipRRect(
+        borderRadius: MewRadius.rPill,
+        child: Row(
+          children: [
+            Expanded(child: Container(height: 7, color: scheme.primary.withValues(alpha: 0.34))),
+            const SizedBox(width: 2),
+            Expanded(child: Container(height: 7, color: scheme.tertiary.withValues(alpha: 0.34))),
+          ],
+        ),
+      );
+    }
+    if (safeOutput == 0) {
+      return ClipRRect(
+        borderRadius: MewRadius.rPill,
+        child: Container(height: 7, color: scheme.primary),
+      );
+    }
+    if (safeInput == 0) {
+      return ClipRRect(
+        borderRadius: MewRadius.rPill,
+        child: Container(height: 7, color: scheme.tertiary),
+      );
+    }
+    // Keep both active segments visibly rounded without 1px sliver clipping
+    // when input/output differ by orders of magnitude.
+    final inputFlex = ((safeInput / total) * 1000).round().clamp(32, 968);
+    final outputFlex = 1000 - inputFlex;
+    return ClipRRect(
+      borderRadius: MewRadius.rPill,
+      child: Row(
+        children: [
+          Expanded(
+            flex: inputFlex,
+            child: Container(height: 7, color: scheme.primary),
+          ),
+          const SizedBox(width: 2),
+          Expanded(
+            flex: outputFlex,
+            child: Container(height: 7, color: scheme.tertiary),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _usageLabel(BuildContext context, Color color, String label, int value) => Row(
+    crossAxisAlignment: CrossAxisAlignment.center,
     children: [
       Container(
         width: 7,
@@ -1100,7 +1418,15 @@ class _SidebarTodayUsageState extends State<SidebarTodayUsage> {
         decoration: BoxDecoration(color: color, shape: BoxShape.circle),
       ),
       const SizedBox(width: 5),
-      Text('$label  ${statisticsNumber(value)}', style: Theme.of(context).textTheme.labelSmall),
+      Flexible(
+        child: Text(
+          '$label  ${statisticsNumber(value)}',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: Theme.of(context).textTheme.labelSmall
+              ?.copyWith(height: 1.2, leadingDistribution: TextLeadingDistribution.even),
+        ),
+      ),
     ],
   );
 }
@@ -1132,13 +1458,15 @@ class SidebarChatToolbar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 10, 6, 6),
+      padding: const EdgeInsets.fromLTRB(12, 8, 6, 6),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Expanded(
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   _folderChip(context, null, t('聊天', 'Chats')),
                   for (final folder in folders) _folderChip(context, folder, folder.name),
@@ -1146,17 +1474,23 @@ class SidebarChatToolbar extends StatelessWidget {
                     key: const ValueKey('sidebar-new-folder'),
                     style: TextButton.styleFrom(
                       shape: const StadiumBorder(),
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                      minimumSize: const Size(0, 34),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       visualDensity: VisualDensity.compact,
                     ),
                     onPressed: onNewFolder,
-                    icon: const Icon(Icons.create_new_folder_outlined, size: 18),
-                    label: Text(t('新建', 'New')),
+                    icon: const Icon(Icons.create_new_folder_outlined, size: 17.5),
+                    label: Text(
+                      t('新建', 'New'),
+                      style: const TextStyle(height: 1.2, leadingDistribution: TextLeadingDistribution.even),
+                    ),
                   ),
                 ],
               ),
             ),
           ),
+          const SizedBox(width: 4),
           MewPopupMenuButton<bool>(
             key: const ValueKey('sidebar-sort'),
             tooltip: t('聊天记录排序', 'Sort conversations'),
@@ -1182,30 +1516,37 @@ class SidebarChatToolbar extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(right: 5),
       child: Builder(
-        builder: (chipContext) => InkWell(
-          key: folder == null ? const ValueKey('sidebar-chat-tab') : ValueKey('sidebar-folder-${folder.id}'),
+        builder: (chipContext) => Material(
+          color: Colors.transparent,
           borderRadius: MewRadius.rPill,
-          hoverColor: scheme.primary.withValues(alpha: dark ? 0.12 : 0.06),
-          onTap: () => onSelectFolder(folder?.id),
-          onLongPress: folder == null ? null : () => unawaited(_folderMenu(chipContext, folder)),
-          child: AnimatedContainer(
-            duration: disableAnim ? Duration.zero : const Duration(milliseconds: 180),
-            curve: Curves.easeOutCubic,
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            decoration: BoxDecoration(
-              color: selected ? scheme.secondaryContainer : Colors.transparent,
-              borderRadius: MewRadius.rPill,
-              border: Border.all(
-                color: selected ? scheme.primary.withValues(alpha: 0.25) : Colors.transparent,
-                width: 0.8,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            key: folder == null ? const ValueKey('sidebar-chat-tab') : ValueKey('sidebar-folder-${folder.id}'),
+            borderRadius: MewRadius.rPill,
+            hoverColor: scheme.primary.withValues(alpha: dark ? 0.12 : 0.06),
+            onTap: () => onSelectFolder(folder?.id),
+            onLongPress: folder == null ? null : () => unawaited(_folderMenu(chipContext, folder)),
+            child: AnimatedContainer(
+              duration: disableAnim ? Duration.zero : const Duration(milliseconds: 180),
+              curve: Curves.easeOutCubic,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7.5),
+              decoration: BoxDecoration(
+                color: selected ? scheme.secondaryContainer : Colors.transparent,
+                borderRadius: MewRadius.rPill,
+                border: Border.all(
+                  color: selected ? scheme.primary.withValues(alpha: 0.25) : Colors.transparent,
+                  width: 0.8,
+                ),
               ),
-            ),
-            child: Text(
-              label,
-              style: TextStyle(
-                color: selected ? scheme.onSecondaryContainer : scheme.onSurfaceVariant,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                fontSize: 13.5,
+              child: Text(
+                label,
+                style: TextStyle(
+                  color: selected ? scheme.onSecondaryContainer : scheme.onSurfaceVariant,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                  fontSize: 13.5,
+                  height: 1.2,
+                  leadingDistribution: TextLeadingDistribution.even,
+                ),
               ),
             ),
           ),
@@ -1263,7 +1604,7 @@ class SidebarBottomActions extends StatelessWidget {
     return SafeArea(
       top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+        padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
         child: Row(
           children: [
             for (final entry in entries)
@@ -1276,6 +1617,10 @@ class SidebarBottomActions extends StatelessWidget {
                         key: ValueKey('sidebar-nav-${entry.$4}'),
                         tooltip: entry.$2,
                         style: IconButton.styleFrom(
+                          fixedSize: const Size(42, 42),
+                          minimumSize: const Size(38, 38),
+                          padding: EdgeInsets.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           shape: RoundedRectangleBorder(
                             borderRadius: MewRadius.rPill,
                             side: BorderSide(color: mew.cardBorder.withValues(alpha: dark ? 0.72 : 0.78), width: 0.75),
@@ -1287,12 +1632,12 @@ class SidebarBottomActions extends StatelessWidget {
                           hoverColor: scheme.primary.withValues(alpha: dark ? 0.16 : 0.09),
                         ),
                         onPressed: () => onNavigate(entry.$3),
-                        icon: Icon(entry.$1, size: 20.5),
+                        icon: Icon(entry.$1, size: 20),
                       ),
                       if (entry.$4 == 'favorites' && bookmarksCount > 0)
                         Positioned(
-                          right: 2,
-                          top: 2,
+                          right: -2,
+                          top: -2,
                           child: IgnorePointer(
                             child: Container(
                               constraints: const BoxConstraints(minWidth: 16),

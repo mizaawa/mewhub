@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -112,71 +113,67 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
       right: 0,
       top: MediaQuery.paddingOf(context).top + kToolbarHeight + 6,
       child: Center(
-        child: FadeTransition(
-          opacity: _c,
-          child: AnimatedBuilder(
-            animation: _curve,
-            builder: (context, child) => Transform.translate(
-              offset: Offset(0, -12 * (1 - _curve.value)),
-              child: Transform.scale(scale: 0.93 + 0.07 * _curve.value, child: child),
-            ),
-            child: Dismissible(
-              key: const ValueKey('toast'),
-              direction: DismissDirection.up,
-              onDismissed: (_) => widget.onClosed(),
-              child: Material(
-                color: Colors.transparent,
-                child: Container(
-                  constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width - 40),
-                  padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
-                  decoration: BoxDecoration(
-                    color: bg,
-                    borderRadius: MewRadius.rPill,
-                    border: Border.all(color: Colors.white.withValues(alpha: 0.10), width: 0.8),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.20),
-                        blurRadius: 20,
-                        offset: const Offset(0, 7),
-                      ),
-                    ],
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        widget.error ? Icons.error_outline_rounded : Icons.check_circle_rounded,
-                        color: accent,
-                        size: 18,
-                      ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          widget.message,
-                          maxLines: 3,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodyMedium?.copyWith(color: fg, height: 1.3),
+        child: RepaintBoundary(
+          child: FadeTransition(
+            opacity: _c,
+            child: AnimatedBuilder(
+              animation: _curve,
+              builder: (context, child) => Transform.translate(
+                offset: Offset(0, -12 * (1 - _curve.value)),
+                child: Transform.scale(scale: 0.93 + 0.07 * _curve.value, child: child),
+              ),
+              child: Dismissible(
+                key: const ValueKey('toast'),
+                direction: DismissDirection.up,
+                onDismissed: (_) => widget.onClosed(),
+                child: Material(
+                  color: Colors.transparent,
+                  child: Container(
+                    constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width - 40),
+                    padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+                    decoration: BoxDecoration(
+                      color: bg,
+                      borderRadius: MewRadius.rPill,
+                      border: Border.all(color: Colors.white.withValues(alpha: 0.10), width: 0.8),
+                      boxShadow: MewShadows.floating(context),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          widget.error ? Icons.error_outline_rounded : Icons.check_circle_rounded,
+                          color: accent,
+                          size: 18,
                         ),
-                      ),
-                      const SizedBox(width: 6),
-                      Semantics(
-                        button: true,
-                        label: t('关闭提示', 'Dismiss'),
-                        child: InkResponse(
-                          onTap: _dismiss,
-                          radius: 18,
-                          child: Container(
-                            width: 28,
-                            height: 28,
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.12),
-                              shape: BoxShape.circle,
-                            ),
-                            child: Icon(Icons.close_rounded, size: 15, color: fg),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            widget.message,
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodyMedium?.copyWith(color: fg, height: 1.3),
                           ),
                         ),
-                      ),
-                    ],
+                        const SizedBox(width: 6),
+                        Semantics(
+                          button: true,
+                          label: t('关闭提示', 'Dismiss'),
+                          child: InkResponse(
+                            onTap: _dismiss,
+                            radius: 18,
+                            child: Container(
+                              width: 28,
+                              height: 28,
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.12),
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(Icons.close_rounded, size: 15, color: fg),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -498,13 +495,13 @@ class _MewCardState extends State<MewCard> {
         onTap: widget.onTap == null
             ? null
             : () {
-                HapticFeedback.selectionClick();
+                unawaited(HapticFeedback.selectionClick());
                 widget.onTap!();
               },
         onLongPress: widget.onLongPress == null
             ? null
             : () {
-                HapticFeedback.mediumImpact();
+                unawaited(HapticFeedback.mediumImpact());
                 widget.onLongPress!();
               },
         child: content,
@@ -533,6 +530,68 @@ class _MewCardState extends State<MewCard> {
       );
     }
     return box;
+  }
+}
+
+/// Adaptive frosted surface container that renders a real-time [BackdropFilter]
+/// on mobile GPUs where blur is cheap, and automatically degrades to a crisp,
+/// high-opacity luxury tinted surface on Linux / desktop / reduced-motion to
+/// prevent full-surface GPU readback stalls under Wayland / KWin.
+class MewFrostedSurface extends StatelessWidget {
+  const MewFrostedSurface({
+    super.key,
+    required this.child,
+    this.padding,
+    this.margin,
+    this.borderRadius,
+    this.baseColor,
+    this.border,
+    this.boxShadow,
+    this.sigma = 12.0,
+    this.isolateRepaint = true,
+  });
+
+  final Widget child;
+  final EdgeInsetsGeometry? padding;
+  final EdgeInsetsGeometry? margin;
+  final BorderRadius? borderRadius;
+  final Color? baseColor;
+  final BoxBorder? border;
+  final List<BoxShadow>? boxShadow;
+  final double sigma;
+  final bool isolateRepaint;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final mew = MewThemeColors.resolve(theme);
+    final dark = theme.brightness == Brightness.dark;
+    final useBlur = MewPerf.shouldUseBackdropBlur(context);
+    final radius = borderRadius ?? MewRadius.rMd;
+    final fill = MewPerf.frostedSurface(context, baseColor: baseColor);
+    final effectiveBorder =
+        border ?? Border.all(color: mew.cardBorder.withValues(alpha: dark ? 0.88 : 0.94), width: 0.85);
+
+    Widget surface = Container(
+      padding: padding,
+      decoration: BoxDecoration(color: fill, borderRadius: radius, border: effectiveBorder, boxShadow: boxShadow),
+      child: child,
+    );
+
+    if (useBlur && sigma > 0) {
+      surface = ClipRRect(
+        borderRadius: radius,
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+          child: surface,
+        ),
+      );
+    }
+
+    if (margin != null) {
+      surface = Padding(padding: margin!, child: surface);
+    }
+    return isolateRepaint ? RepaintBoundary(child: surface) : surface;
   }
 }
 
@@ -844,16 +903,23 @@ class AvatarView extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final mew = MewThemeColors.of(context);
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final cachePx = (size * dpr).round().clamp(32, 512);
     Widget inner;
     if (value.startsWith('asset:')) {
+      final isAppIcon = value == 'asset:assets/images/icon.png';
+      final assetCachePx = isAppIcon ? (size * 1.4 * dpr).round().clamp(48, 512) : cachePx;
       inner = Image.asset(
         value.substring('asset:'.length),
         fit: BoxFit.cover,
         width: size,
         height: size,
+        cacheWidth: assetCachePx,
+        cacheHeight: assetCachePx,
+        filterQuality: FilterQuality.medium,
         errorBuilder: (context, error, stack) => _mono(context),
       );
-      if (value == 'asset:assets/images/icon.png') {
+      if (isAppIcon) {
         inner = Transform.scale(scale: 1.35, child: inner);
       }
     } else if (value.isNotEmpty && _isImage) {
@@ -862,6 +928,9 @@ class AvatarView extends StatelessWidget {
         fit: BoxFit.cover,
         width: size,
         height: size,
+        cacheWidth: cachePx,
+        cacheHeight: cachePx,
+        filterQuality: FilterQuality.medium,
         errorBuilder: (context, error, stack) => _mono(context),
       );
     } else if (value.isNotEmpty) {

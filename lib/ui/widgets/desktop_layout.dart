@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -18,6 +20,9 @@ const double kReadableChatMaxWidth = 880.0;
 /// Maximum readable width for the Work timeline and composer on desktop.
 const double kReadableWorkMaxWidth = 940.0;
 
+/// Height of MewHub's custom frameless desktop window title bar on Windows.
+const double kDesktopWindowTitleBarHeight = 36.0;
+
 /// Platform detection helpers for MewHub's native desktop builds.
 abstract final class MewDesktop {
   static bool get isDesktop =>
@@ -27,6 +32,12 @@ abstract final class MewDesktop {
           defaultTargetPlatform == TargetPlatform.macOS);
 
   static bool get isMacOS => !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
+
+  static bool get isWindows => !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
+
+  /// True on native Windows builds where the Win32 runner strips the system
+  /// caption bar and Flutter paints the custom integrated window title bar.
+  static bool get hasCustomWindowChrome => !kIsWeb && Platform.isWindows;
 
   static String get primaryModifierLabel => isMacOS ? '⌘' : 'Ctrl';
 }

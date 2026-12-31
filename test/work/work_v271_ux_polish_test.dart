@@ -450,8 +450,14 @@ void main() {
           );
           await _frames(tester);
 
+          final engineNav = find.byKey(const ValueKey('node-settings-nav-engine'));
+          await tester.scrollUntilVisible(engineNav, 300, scrollable: find.byType(Scrollable).first);
+          await _frames(tester);
+          await tester.tap(engineNav);
+          await _frames(tester);
+
           final sw = find.byKey(const ValueKey('node-detail-sandbox-network-switch'));
-          await tester.scrollUntilVisible(sw, 300, scrollable: find.byType(Scrollable).first);
+          await tester.scrollUntilVisible(sw, 300, scrollable: find.byType(Scrollable).last);
           await _frames(tester);
           expect(tester.widget<SwitchListTile>(sw).value, isTrue);
 
@@ -579,8 +585,14 @@ void main() {
       );
       await _frames(tester);
       expect(find.byKey(const ValueKey('node-detail-coding-engines-tile')), findsNothing);
+      final engineNav = find.byKey(const ValueKey('node-settings-nav-engine'));
+      await tester.scrollUntilVisible(engineNav, 300, scrollable: find.byType(Scrollable).first);
+      await _frames(tester);
+      await tester.tap(engineNav);
+      await _frames(tester);
+      expect(find.byKey(const ValueKey('node-detail-coding-engines-tile')), findsNothing);
       final sandboxSwitch = find.byKey(const ValueKey('node-detail-sandbox-network-switch'));
-      await tester.scrollUntilVisible(sandboxSwitch, 300, scrollable: find.byType(Scrollable).first);
+      await tester.scrollUntilVisible(sandboxSwitch, 300, scrollable: find.byType(Scrollable).last);
       expect(sandboxSwitch, findsOneWidget);
 
       // 4. WorkPreferencesPage omits work-pref-coding-engines-tile.

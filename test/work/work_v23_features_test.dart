@@ -1371,7 +1371,14 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
 
-      await tester.pumpWidget(_wrap(store: h.store, app: h.app, work: work, child: const DataManagementPage()));
+      await tester.pumpWidget(
+        _wrap(
+          store: h.store,
+          app: h.app,
+          work: work,
+          child: const DataManagementPage(initialScope: StorageScope.remote),
+        ),
+      );
       await _pumpUntil(tester, () => find.text('Registered App').evaluate().isNotEmpty);
 
       expect(find.byKey(const ValueKey('storage-new-project-btn')), findsOneWidget);
@@ -1734,8 +1741,14 @@ void main() {
         );
         await _frames(tester);
 
+        final engineNav = find.byKey(const ValueKey('node-settings-nav-engine'));
+        await tester.scrollUntilVisible(engineNav, 300, scrollable: find.byType(Scrollable).first);
+        await _frames(tester);
+        await tester.tap(engineNav);
+        await _frames(tester);
+
         final nodeSwitch = find.byKey(const ValueKey('node-detail-sandbox-network-switch'));
-        await tester.scrollUntilVisible(nodeSwitch, 300, scrollable: find.byType(Scrollable).first);
+        await tester.scrollUntilVisible(nodeSwitch, 300, scrollable: find.byType(Scrollable).last);
         await _frames(tester);
         expect(nodeSwitch, findsOneWidget);
         expect(tester.widget<SwitchListTile>(nodeSwitch).value, isTrue);

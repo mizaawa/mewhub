@@ -270,6 +270,77 @@ class MewRadius {
   static const BorderRadius rPill = BorderRadius.all(Radius.circular(pill));
 }
 
+/// Adaptive visual-effects policy tuned for smooth rendering on Linux desktop
+/// (especially Wayland + KDE Plasma / KWin) without sacrificing visual craft.
+abstract final class MewPerf {
+  /// Whether [platform] (or [defaultTargetPlatform]) is native Linux desktop.
+  static bool isLinuxPlatform([TargetPlatform? platform]) =>
+      !kIsWeb && (platform ?? defaultTargetPlatform) == TargetPlatform.linux;
+
+  /// Whether [platform] (or [defaultTargetPlatform]) is any native desktop OS.
+  static bool isDesktopPlatform([TargetPlatform? platform]) {
+    if (kIsWeb) return false;
+    final target = platform ?? defaultTargetPlatform;
+    return target == TargetPlatform.linux || target == TargetPlatform.windows || target == TargetPlatform.macOS;
+  }
+
+  static bool get isLinux => isLinuxPlatform();
+
+  static bool get isDesktop => isDesktopPlatform();
+
+  /// Real-time `BackdropFilter(ImageFilter.blur)` forces expensive full-surface
+  /// GPU readbacks / multi-pass blurs on every frame. Disable it on Linux and
+  /// desktop platforms (and when reduced motion is active), falling back to
+  /// crisp, high-opacity frosted surfaces.
+  static bool shouldUseBackdropBlur(BuildContext context, {TargetPlatform? platform}) {
+    if (MediaQuery.disableAnimationsOf(context)) return false;
+    return !isDesktopPlatform(platform);
+  }
+
+  /// Simplifies stacked multi-pass Gaussian shadows on Linux where HiDPI /
+  /// Wayland fractional-scale buffers multiply blur kernel pixel cost.
+  static bool shouldSimplifyShadows(BuildContext context, {TargetPlatform? platform}) =>
+      isLinuxPlatform(platform) || MediaQuery.disableAnimationsOf(context);
+
+  /// Target surface alpha for frosted overlays depending on whether live blur
+  /// is active.
+  static double frostedOpacity({required bool dark, required bool blurEnabled}) =>
+      dark ? (blurEnabled ? 0.84 : 0.94) : (blurEnabled ? 0.88 : 0.96);
+
+  /// Resolves an adaptive frosted surface color: slightly translucent when live
+  /// backdrop blur is enabled, or crisp high-opacity luxury tint when disabled.
+  static Color frostedSurface(BuildContext context, {Color? baseColor, TargetPlatform? platform}) {
+    final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    final mew = MewThemeColors.resolve(theme);
+    final blurEnabled = shouldUseBackdropBlur(context, platform: platform);
+    final base = baseColor ?? mew.glassSurface;
+    return base.withValues(
+      alpha: frostedOpacity(dark: dark, blurEnabled: blurEnabled),
+    );
+  }
+
+  /// Minimum interval between incremental Markdown tail ticks while streaming.
+  /// Linux uses a slightly calmer cadence (~25 Hz) to cut GTK3/Wayland
+  /// full-window re-layout and frame commit pressure while remaining smooth.
+  static Duration streamingTickInterval([TargetPlatform? platform]) =>
+      isLinuxPlatform(platform) ? const Duration(milliseconds: 40) : const Duration(milliseconds: 24);
+
+  /// Tunes Flutter's decoded image cache on desktop platforms so HiDPI / Wayland
+  /// fractional-scaled surfaces do not bloat GPU texture memory or thrash on
+  /// large conversation threads.
+  static void configureDesktopImageCache({ImageCache? cache, TargetPlatform? platform}) {
+    final target = cache ?? PaintingBinding.instance.imageCache;
+    if (isLinuxPlatform(platform)) {
+      target.maximumSize = 250;
+      target.maximumSizeBytes = 96 << 20;
+    } else if (isDesktopPlatform(platform)) {
+      target.maximumSize = 400;
+      target.maximumSizeBytes = 128 << 20;
+    }
+  }
+}
+
 /// Tailored elevation shadows calibrated for both warm milk-white and espresso-night themes.
 class MewShadows {
   const MewShadows._();
@@ -278,8 +349,18 @@ class MewShadows {
   static List<BoxShadow> soft(BuildContext context) {
     final theme = Theme.of(context);
     final mew = MewThemeColors.resolve(theme);
+    final simplify = MewPerf.shouldSimplifyShadows(context);
     if (theme.brightness == Brightness.dark) {
-      return [BoxShadow(color: mew.shadowColor.withValues(alpha: 0.22), blurRadius: 12, offset: const Offset(0, 4))];
+      return [
+        BoxShadow(
+          color: mew.shadowColor.withValues(alpha: simplify ? 0.18 : 0.22),
+          blurRadius: simplify ? 7 : 12,
+          offset: Offset(0, simplify ? 2 : 4),
+        ),
+      ];
+    }
+    if (simplify) {
+      return [BoxShadow(color: mew.shadowColor.withValues(alpha: 0.06), blurRadius: 8, offset: const Offset(0, 2))];
     }
     return [
       BoxShadow(color: mew.shadowColor.withValues(alpha: 0.055), blurRadius: 14, offset: const Offset(0, 4)),
@@ -291,11 +372,18 @@ class MewShadows {
   static List<BoxShadow> popover(BuildContext context) {
     final theme = Theme.of(context);
     final mew = MewThemeColors.resolve(theme);
+    final simplify = MewPerf.shouldSimplifyShadows(context);
     if (theme.brightness == Brightness.dark) {
+      if (simplify) {
+        return [BoxShadow(color: Colors.black.withValues(alpha: 0.44), blurRadius: 16, offset: const Offset(0, 6))];
+      }
       return [
         BoxShadow(color: Colors.black.withValues(alpha: 0.52), blurRadius: 28, offset: const Offset(0, 12)),
         BoxShadow(color: Colors.black.withValues(alpha: 0.28), blurRadius: 8, offset: const Offset(0, 2)),
       ];
+    }
+    if (simplify) {
+      return [BoxShadow(color: mew.shadowColor.withValues(alpha: 0.13), blurRadius: 14, offset: const Offset(0, 6))];
     }
     return [
       BoxShadow(color: mew.shadowColor.withValues(alpha: 0.14), blurRadius: 26, offset: const Offset(0, 10)),
@@ -307,8 +395,18 @@ class MewShadows {
   static List<BoxShadow> floating(BuildContext context) {
     final theme = Theme.of(context);
     final mew = MewThemeColors.resolve(theme);
+    final simplify = MewPerf.shouldSimplifyShadows(context);
     if (theme.brightness == Brightness.dark) {
-      return [BoxShadow(color: Colors.black.withValues(alpha: 0.36), blurRadius: 20, offset: const Offset(0, 8))];
+      return [
+        BoxShadow(
+          color: Colors.black.withValues(alpha: simplify ? 0.30 : 0.36),
+          blurRadius: simplify ? 12 : 20,
+          offset: Offset(0, simplify ? 4 : 8),
+        ),
+      ];
+    }
+    if (simplify) {
+      return [BoxShadow(color: mew.shadowColor.withValues(alpha: 0.09), blurRadius: 12, offset: const Offset(0, 4))];
     }
     return [
       BoxShadow(color: mew.shadowColor.withValues(alpha: 0.10), blurRadius: 20, offset: const Offset(0, 6)),
@@ -785,6 +883,33 @@ class _ThemedSharedAxisTransitions extends PageTransitionsBuilder {
   );
 }
 
+// Lightweight single-layer transition for Linux desktop (especially Wayland /
+// KDE Plasma HiDPI buffers), avoiding SharedAxisTransition's dual full-screen
+// offscreen OpacityLayers and opaque fill overdraw during route pushes.
+class _LinuxFastPageTransitions extends PageTransitionsBuilder {
+  const _LinuxFastPageTransitions();
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    if (MediaQuery.disableAnimationsOf(context)) return child;
+    const curve = Cubic(0.22, 1.0, 0.36, 1.0);
+    final opacity = animation.drive(CurveTween(curve: curve));
+    final position = animation.drive(
+      Tween<Offset>(begin: const Offset(0.025, 0), end: Offset.zero).chain(CurveTween(curve: curve)),
+    );
+    return FadeTransition(
+      opacity: opacity,
+      child: SlideTransition(position: position, child: child),
+    );
+  }
+}
+
 // Value-equal WidgetStateProperty so MewTheme.light(i) == MewTheme.light(i)
 // always holds and MaterialApp never restarts theme animations unnecessarily.
 @immutable
@@ -827,8 +952,15 @@ class _ScrollbarColorProperty implements WidgetStateProperty<Color> {
 }
 
 class MewTheme {
-  static ThemeData light(int accent) => _build(Brightness.light, accentColorAt(accent));
-  static ThemeData dark(int accent) => _build(Brightness.dark, accentColorAt(accent));
+  static final Map<(Brightness, int, TargetPlatform), ThemeData> _cache = {};
+
+  static ThemeData light(int accent) => _cached(Brightness.light, accentColorAt(accent));
+  static ThemeData dark(int accent) => _cached(Brightness.dark, accentColorAt(accent));
+
+  static ThemeData _cached(Brightness b, Color accent) {
+    final key = (b, accent.toARGB32(), defaultTargetPlatform);
+    return _cache.putIfAbsent(key, () => _build(b, accent));
+  }
 
   static ColorScheme _scheme(Brightness b, Color accent) {
     final dark = b == Brightness.dark;
@@ -866,7 +998,10 @@ class MewTheme {
       colorScheme: scheme,
       brightness: b,
       scaffoldBackgroundColor: scheme.surface,
-      splashFactory: InkSparkle.splashFactory,
+      // Avoid InkSparkle's custom GLSL fragment shader on desktop (especially
+      // Linux OpenGL/Wayland) to prevent tap-time shader compilation/uniform
+      // frame spikes; InkRipple renders crisp pure geometry with zero shaders.
+      splashFactory: MewPerf.isDesktop ? InkRipple.splashFactory : InkSparkle.splashFactory,
       // Press feedback tinted with the accent instead of Material's neutral
       // grey, so ripples and highlights belong to the milk / caramel palette.
       splashColor: scheme.primary.withValues(alpha: dark ? 0.16 : 0.10),
@@ -903,7 +1038,7 @@ class MewTheme {
           TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
           TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
           TargetPlatform.windows: _ThemedSharedAxisTransitions(),
-          TargetPlatform.linux: _ThemedSharedAxisTransitions(),
+          TargetPlatform.linux: _LinuxFastPageTransitions(),
         },
       ),
       appBarTheme: AppBarTheme(

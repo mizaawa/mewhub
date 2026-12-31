@@ -9,6 +9,7 @@ import '../../core/i18n.dart';
 import '../../data/proxy_config.dart';
 import '../../state/settings_store.dart';
 import '../../work/work.dart';
+import '../settings/network_options.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/mew_dropdown.dart';
@@ -111,6 +112,7 @@ class _WorkServerDeployPageState extends State<WorkServerDeployPage> {
   String? _selectedOfflineFileName;
   String? _formError;
   String? _proxyError;
+  ProxyProtocol _proxyProtocol = ProxyProtocol.http;
   bool _copiedMainCmd = false;
   bool _copiedOfflineCmd = false;
   Timer? _copiedMainTimer;
@@ -379,17 +381,37 @@ class _WorkServerDeployPageState extends State<WorkServerDeployPage> {
     }
   }
 
+  void _onProxyProtocolChanged(ProxyProtocol next) {
+    final raw = _proxyCtrl.text.trim();
+    setState(() {
+      _proxyProtocol = next;
+      if (raw.isNotEmpty) {
+        final rewritten = ProxyEndpoint.rewriteScheme(raw, next, swapSuggestedPort: true);
+        _proxyCtrl.value = TextEditingValue(
+          text: rewritten,
+          selection: TextSelection.collapsed(offset: rewritten.length),
+        );
+      }
+    });
+    _parseClientProxy();
+  }
+
   ProxyConfig? _parseClientProxy({bool setValidationError = true}) {
     final raw = _proxyCtrl.text.trim();
     if (raw.isEmpty) {
       if (setValidationError) setState(() => _proxyError = null);
       return null;
     }
+    final detected = raw.contains('://') ? ProxyEndpoint.detectProtocol(raw, fallback: _proxyProtocol) : _proxyProtocol;
+    if (setValidationError &&
+        detected != _proxyProtocol &&
+        (detected == ProxyProtocol.http || detected == ProxyProtocol.socks5)) {
+      _proxyProtocol = detected;
+    }
     try {
-      ProxyEndpoint.parse(raw);
+      final endpoint = ProxyEndpoint.parse(raw, defaultProtocol: _proxyProtocol);
       if (setValidationError) setState(() => _proxyError = null);
-      final normalized = raw.contains('://') ? raw : 'http://$raw';
-      return ProxyConfig(url: normalized);
+      return ProxyConfig.fromEndpoint(endpoint: endpoint);
     } on FormatException catch (e) {
       if (setValidationError) {
         setState(() => _proxyError = t('代理格式无效：${e.message}', 'Invalid proxy URL: ${e.message}'));
@@ -1314,7 +1336,11 @@ class _WorkServerDeployPageState extends State<WorkServerDeployPage> {
                                 if (_withDevTools)
                                   MewPillBadge(label: t('开发工具链', 'DevTools'), compact: true, color: scheme.secondary),
                                 if (_proxyCtrl.text.trim().isNotEmpty)
-                                  MewPillBadge(label: t('代理', 'Proxy'), compact: true, color: scheme.tertiary),
+                                  MewPillBadge(
+                                    label: t('${_proxyProtocol.label} 代理', '${_proxyProtocol.label} Proxy'),
+                                    compact: true,
+                                    color: scheme.tertiary,
+                                  ),
                               ],
                             ),
                           ],
@@ -1527,49 +1553,26 @@ class _WorkServerDeployPageState extends State<WorkServerDeployPage> {
         ],
         if (includeProxyAndOffline) ...[
           const SizedBox(height: 10),
-          TextField(
-            key: const ValueKey('deploy-proxy-field'),
+          ClientProxyInputSection(
+            fieldKey: const ValueKey('deploy-proxy-field'),
+            protocol: _proxyProtocol,
+            onProtocolChanged: _onProxyProtocolChanged,
             controller: _proxyCtrl,
             enabled: !_deploying,
-            autocorrect: false,
-            keyboardType: TextInputType.url,
-            decoration: InputDecoration(
-              isDense: true,
-              labelText: t('客户端代理（HTTP / SOCKS5，可选）', 'Client proxy (HTTP / SOCKS5, opt)'),
-              hintText: 'http://127.0.0.1:7890',
-              prefixIcon: const Icon(Icons.alt_route_rounded, size: 18),
-              errorText: _proxyError,
-            ),
+            labelText: t('客户端代理（HTTP / SOCKS5，可选）', 'Client proxy (HTTP / SOCKS5, opt)'),
+            errorText: _proxyError,
+            savedProxies: savedProxies,
             onChanged: (_) => _parseClientProxy(),
-          ),
-          if (savedProxies.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final p in savedProxies)
-                  ActionChip(
-                    visualDensity: VisualDensity.compact,
-                    label: Text(p.displayName, maxLines: 1, overflow: TextOverflow.ellipsis),
-                    onPressed: _deploying
-                        ? null
-                        : () {
-                            _proxyCtrl.text = p.url;
-                            _parseClientProxy();
-                          },
-                  ),
-              ],
-            ),
-          ],
-          Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Text(
-              t(
-                '用于部署完成后自动配对节点时的手机端 HTTPS 握手。',
-                'Used for the app-side HTTPS handshake when auto-pairing after deployment.',
-              ),
-              style: theme.textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
+            onSelectSavedProxy: (p) {
+              setState(() {
+                _proxyCtrl.text = p.url;
+                _proxyProtocol = p.isSocks5 ? ProxyProtocol.socks5 : ProxyProtocol.http;
+              });
+              _parseClientProxy();
+            },
+            helperText: t(
+              '用于部署完成后自动配对节点时的手机端 HTTPS 握手，支持 HTTP 与 SOCKS5（含认证）。',
+              'Used for the app-side HTTPS handshake when auto-pairing after deployment. Supports HTTP and SOCKS5 (with optional auth).',
             ),
           ),
         ],

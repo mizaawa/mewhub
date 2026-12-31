@@ -10,9 +10,11 @@ import '../../data/proxy_config.dart';
 import '../../data/settings.dart';
 import '../../state/settings_store.dart';
 import '../../work/work.dart';
+import '../settings/network_options.dart';
 import '../settings/qr_pages.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/desktop_layout.dart';
 import '../widgets/motion.dart';
 import '../widgets/provider_logo.dart';
 import 'work_install_guide_card.dart';
@@ -209,124 +211,135 @@ class WorkNodesPage extends StatelessWidget {
           ? ListView(
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 40),
               children: [
-                EntranceFx(
-                  index: 0,
-                  child: Container(
-                    padding: const EdgeInsets.all(20),
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [
-                          scheme.primaryContainer.withValues(alpha: dark ? 0.42 : 0.62),
-                          mew.cardSurface,
-                        ],
-                      ),
-                      borderRadius: MewRadius.rLg,
-                      border: Border.all(color: scheme.primary.withValues(alpha: dark ? 0.30 : 0.22)),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            IconBadge(Icons.dns_outlined, color: scheme.primary, size: 44, iconSize: 22),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
+                MewReadableColumn(
+                  maxWidth: 820,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      EntranceFx(
+                        index: 0,
+                        child: Container(
+                          padding: const EdgeInsets.all(20),
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [
+                                scheme.primaryContainer.withValues(alpha: dark ? 0.42 : 0.62),
+                                mew.cardSurface,
+                              ],
+                            ),
+                            borderRadius: MewRadius.rLg,
+                            border: Border.all(color: scheme.primary.withValues(alpha: dark ? 0.30 : 0.22)),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(
-                                    t('连接你的第一台云电脑服务器', 'Connect your first cloud server'),
-                                    style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    t(
-                                      '通过 SSH 自动部署或手动脚本启动服务端，端到端加密驱动远端 Codex CLI、Claude Code 与 OpenCode。',
-                                      'Deploy via SSH or shell script and drive remote Codex CLI, Claude Code & OpenCode over E2EE.',
-                                    ),
-                                    style: theme.textTheme.bodySmall?.copyWith(
-                                      color: scheme.onSurfaceVariant,
-                                      height: 1.4,
+                                  IconBadge(Icons.dns_outlined, color: scheme.primary, size: 44, iconSize: 22),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          t('连接你的第一台云电脑服务器', 'Connect your first cloud server'),
+                                          style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          t(
+                                            '通过 SSH 自动部署或手动脚本启动服务端，端到端加密驱动远端 Codex CLI、Claude Code 与 OpenCode。',
+                                            'Deploy via SSH or shell script and drive remote Codex CLI, Claude Code & OpenCode over E2EE.',
+                                          ),
+                                          style: theme.textTheme.bodySmall?.copyWith(
+                                            color: scheme.onSurfaceVariant,
+                                            height: 1.4,
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
                                 ],
                               ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 14),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 6,
-                          children: const [
-                            _AgentPillBadge(agent: WorkDeployAgent.codex, showPort: true),
-                            _AgentPillBadge(agent: WorkDeployAgent.claude, showPort: true),
-                            _AgentPillBadge(agent: WorkDeployAgent.opencode, showPort: true),
-                          ],
-                        ),
-                        const SizedBox(height: 18),
-                        SizedBox(
-                          width: double.infinity,
-                          child: FilledButton.icon(
-                            key: const ValueKey('work-nodes-ssh-deploy-btn'),
-                            style: FilledButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 16),
-                            ),
-                            onPressed: () => _openDeployCenter(context),
-                            icon: const Icon(Icons.rocket_launch_rounded, size: 18),
-                            label: Text(
-                              t('部署新服务器（SSH / 手动）', 'Deploy New Server (SSH / Script)'),
-                              textAlign: TextAlign.center,
-                            ),
+                              const SizedBox(height: 14),
+                              const Wrap(
+                                spacing: 8,
+                                runSpacing: 6,
+                                children: [
+                                  _AgentPillBadge(agent: WorkDeployAgent.codex, showPort: true),
+                                  _AgentPillBadge(agent: WorkDeployAgent.claude, showPort: true),
+                                  _AgentPillBadge(agent: WorkDeployAgent.opencode, showPort: true),
+                                ],
+                              ),
+                              const SizedBox(height: 18),
+                              SizedBox(
+                                width: double.infinity,
+                                child: FilledButton.icon(
+                                  key: const ValueKey('work-nodes-ssh-deploy-btn'),
+                                  style: FilledButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 16),
+                                  ),
+                                  onPressed: () => _openDeployCenter(context),
+                                  icon: const Icon(Icons.rocket_launch_rounded, size: 18),
+                                  label: Text(
+                                    t('部署新服务器（SSH / 手动）', 'Deploy New Server (SSH / Script)'),
+                                    textAlign: TextAlign.center,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              SizedBox(
+                                width: double.infinity,
+                                child: OutlinedButton.icon(
+                                  key: const ValueKey('work-nodes-empty-add-btn'),
+                                  style: OutlinedButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 16),
+                                  ),
+                                  onPressed: () => _openConnectPage(context),
+                                  icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
+                                  label: Text(
+                                    t('连接已有节点（扫码 / 密钥）', 'Connect Existing Node (QR / Secret)'),
+                                    textAlign: TextAlign.center,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                        const SizedBox(height: 8),
-                        SizedBox(
-                          width: double.infinity,
-                          child: OutlinedButton.icon(
-                            key: const ValueKey('work-nodes-empty-add-btn'),
-                            style: OutlinedButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 16),
-                            ),
-                            onPressed: () => _openConnectPage(context),
-                            icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
-                            label: Text(
-                              t('连接已有节点（扫码 / 密钥）', 'Connect Existing Node (QR / Secret)'),
-                              textAlign: TextAlign.center,
-                            ),
+                      ),
+                      const SizedBox(height: 12),
+                      EntranceFx(
+                        index: 1,
+                        child: MewCard(
+                          padding: const EdgeInsets.all(14),
+                          borderRadius: MewRadius.rLg,
+                          color: scheme.surfaceContainerLow,
+                          borderColor: mew.subtleBorder,
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(Icons.layers_outlined, size: 18, color: scheme.primary),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  t(
+                                    '同一台服务器支持并存部署 Codex CLI（:8443）、Claude Code（:8445）与 OpenCode（:8447）三个隔离实例，互不干扰。',
+                                    'Co-host Codex CLI (:8443), Claude Code (:8445), and OpenCode (:8447) as isolated instances on the same server.',
+                                  ),
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: scheme.onSurfaceVariant,
+                                    height: 1.4,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                EntranceFx(
-                  index: 1,
-                  child: MewCard(
-                    padding: const EdgeInsets.all(14),
-                    borderRadius: MewRadius.rLg,
-                    color: scheme.surfaceContainerLow,
-                    borderColor: mew.subtleBorder,
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(Icons.layers_outlined, size: 18, color: scheme.primary),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            t(
-                              '同一台服务器支持并存部署 Codex CLI（:8443）、Claude Code（:8445）与 OpenCode（:8447）三个隔离实例，互不干扰。',
-                              'Co-host Codex CLI (:8443), Claude Code (:8445), and OpenCode (:8447) as isolated instances on the same server.',
-                            ),
-                            style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant, height: 1.4),
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
               ],
@@ -334,61 +347,69 @@ class WorkNodesPage extends StatelessWidget {
           : ListView(
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 40),
               children: [
-                EntranceFx(
-                  index: 0,
-                  child: _NodesTopActionBar(
-                    onDeploy: () => _openDeployCenter(context),
-                    onConnect: () => _openConnectPage(context),
-                  ),
-                ),
-                if (nodes.length >= 2) ...[
-                  const SizedBox(height: 16),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 2),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            t(
-                              '已配置 ${nodes.length} 台节点 · $onlineCount 台在线',
-                              '${nodes.length} nodes configured · $onlineCount online',
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.labelMedium?.copyWith(
-                              color: scheme.onSurfaceVariant,
-                              fontWeight: FontWeight.w600,
+                MewReadableColumn(
+                  maxWidth: 820,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      EntranceFx(
+                        index: 0,
+                        child: _NodesTopActionBar(
+                          onDeploy: () => _openDeployCenter(context),
+                          onConnect: () => _openConnectPage(context),
+                        ),
+                      ),
+                      if (nodes.length >= 2) ...[
+                        const SizedBox(height: 16),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 2),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  t(
+                                    '已配置 ${nodes.length} 台节点 · $onlineCount 台在线',
+                                    '${nodes.length} nodes configured · $onlineCount online',
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.labelMedium?.copyWith(
+                                    color: scheme.onSurfaceVariant,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                      ] else
+                        const SizedBox(height: 14),
+                      for (var i = 0; i < nodes.length; i++)
+                        EntranceFx(
+                          index: i + 1,
+                          child: Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: _WorkNodeCard(
+                              node: nodes[i],
+                              work: work!,
+                              syncedProviderCount: settings.work.syncedProvidersFor(nodes[i].id).length,
+                              isActive: work.activeNodeId == nodes[i].id,
+                              onSelect: () {
+                                unawaited(HapticFeedback.selectionClick());
+                                work.selectNode(nodes[i].id);
+                              },
+                              onReconnect: () {
+                                unawaited(HapticFeedback.selectionClick());
+                                unawaited(work.connectNode(nodes[i].id));
+                              },
+                              onTap: () => _openDetailPage(context, nodes[i].id),
                             ),
                           ),
                         ),
-                      ],
-                    ),
+                    ],
                   ),
-                  const SizedBox(height: 8),
-                ] else
-                  const SizedBox(height: 14),
-                for (var i = 0; i < nodes.length; i++)
-                  EntranceFx(
-                    index: i + 1,
-                    child: Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: _WorkNodeCard(
-                        node: nodes[i],
-                        work: work!,
-                        syncedProviderCount: settings.work.syncedProvidersFor(nodes[i].id).length,
-                        isActive: work.activeNodeId == nodes[i].id,
-                        onSelect: () {
-                          unawaited(HapticFeedback.selectionClick());
-                          work.selectNode(nodes[i].id);
-                        },
-                        onReconnect: () {
-                          unawaited(HapticFeedback.selectionClick());
-                          unawaited(work.connectNode(nodes[i].id));
-                        },
-                        onTap: () => _openDetailPage(context, nodes[i].id),
-                      ),
-                    ),
-                  ),
+                ),
               ],
             ),
     );
@@ -653,50 +674,55 @@ class _WorkNodeCard extends StatelessWidget {
                 onSelect: onSelect,
                 onReconnect: onReconnect,
               ),
-              const SizedBox(width: 2),
+              const SizedBox(width: 6),
               Icon(Icons.chevron_right_rounded, size: 19, color: scheme.onSurfaceVariant.withValues(alpha: 0.65)),
             ],
           ),
           const SizedBox(height: 9),
 
           // Row 2: color-coded agent badge + monospace host:port + live latency/status
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              _AgentPillBadge(agent: agent),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
-                decoration: BoxDecoration(
-                  color: mew.codeSurface,
-                  borderRadius: MewRadius.rSm,
-                  border: Border.all(color: mew.subtleBorder, width: 0.8),
-                ),
-                child: Text(
-                  node.endpointLabel,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    fontFamily: 'monospace',
-                    fontFamilyFallback: const ['Menlo', 'Courier'],
-                    color: scheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w600,
-                    height: 1.15,
+          LayoutBuilder(
+            builder: (context, constraints) => Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                _AgentPillBadge(agent: agent),
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: constraints.maxWidth),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+                    decoration: BoxDecoration(
+                      color: mew.codeSurface,
+                      borderRadius: MewRadius.rSm,
+                      border: Border.all(color: mew.subtleBorder, width: 0.8),
+                    ),
+                    child: Text(
+                      node.endpointLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        fontFamily: 'monospace',
+                        fontFamilyFallback: const ['Menlo', 'Courier'],
+                        color: scheme.onSurfaceVariant,
+                        fontWeight: FontWeight.w600,
+                        height: 1.15,
+                      ),
+                    ),
                   ),
                 ),
-              ),
-              MewPillBadge(
-                label: isOnline
-                    ? (latency != null ? '${latency}ms' : t('在线', 'Online'))
-                    : isConnecting
-                    ? t('连接中…', 'Connecting…')
-                    : t('离线', 'Offline'),
-                color: statusColor,
-                dot: true,
-                compact: true,
-              ),
-            ],
+                MewPillBadge(
+                  label: isOnline
+                      ? (latency != null ? '${latency}ms' : t('在线', 'Online'))
+                      : isConnecting
+                      ? t('连接中…', 'Connecting…')
+                      : t('离线', 'Offline'),
+                  color: statusColor,
+                  dot: true,
+                  compact: true,
+                ),
+              ],
+            ),
           ),
 
           Padding(
@@ -884,6 +910,7 @@ class _WorkNodeConnectPageState extends State<WorkNodeConnectPage> {
   bool _useTls = true;
   int _selectedQuickPort = WorkDeployAgent.codex.defaultPort;
   String _selectedProxyMode = ''; // '', 'direct', saved proxy id, or 'custom'
+  ProxyProtocol _selectedProxyProtocol = ProxyProtocol.http;
   bool _connecting = false;
   WorkPairPayload? _parsedPair;
   String? _pinnedSpkiPin;
@@ -1144,8 +1171,9 @@ class _WorkNodeConnectPageState extends State<WorkNodeConnectPage> {
     if (rawProxy.isEmpty) {
       return (proxy: null, direct: false, clientProxyId: '', isNewCustom: false, error: null);
     }
+    final ProxyEndpoint parsed;
     try {
-      ProxyEndpoint.parse(rawProxy);
+      parsed = ProxyEndpoint.parse(rawProxy, defaultProtocol: _selectedProxyProtocol);
     } on FormatException catch (e) {
       return (
         proxy: null,
@@ -1155,23 +1183,25 @@ class _WorkNodeConnectPageState extends State<WorkNodeConnectPage> {
         error: t('客户端代理格式无效：${e.message}', 'Invalid client proxy URL: ${e.message}'),
       );
     }
+    final normalizedUrl = parsed.toUrl();
     for (final p in settings.proxies) {
-      if (p.url.trim() == rawProxy) {
+      if (p.url.trim() == rawProxy || p.url.trim() == normalizedUrl) {
         return (proxy: p, direct: false, clientProxyId: p.id, isNewCustom: false, error: null);
       }
     }
-    final customProxy = ProxyConfig(url: rawProxy);
+    final customProxy = ProxyConfig.fromEndpoint(endpoint: parsed);
     return (proxy: customProxy, direct: false, clientProxyId: customProxy.id, isNewCustom: true, error: null);
   }
 
   String _proxySummary(AppSettings settings) {
     if (_selectedProxyMode == 'direct') return t('直连', 'Direct');
     if (_selectedProxyMode == 'custom' || (_selectedProxyMode.isEmpty && _proxyCtrl.text.trim().isNotEmpty)) {
-      return t('自定义代理', 'Custom proxy');
+      final proto = ProxyEndpoint.detectProtocol(_proxyCtrl.text.trim(), fallback: _selectedProxyProtocol);
+      return t('${proto.label} 自定义代理', '${proto.label} custom proxy');
     }
     if (_selectedProxyMode.isNotEmpty) {
       for (final p in settings.proxies) {
-        if (p.id == _selectedProxyMode) return p.displayName;
+        if (p.id == _selectedProxyMode) return '${p.schemeLabel} · ${p.displayName}';
       }
     }
     return t('自动代理', 'Auto proxy');
@@ -1790,421 +1820,500 @@ class _WorkNodeConnectPageState extends State<WorkNodeConnectPage> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 44),
         children: [
-          // Tier 1: Slim Quick-Pair Bar
-          EntranceFx(index: 0, child: _buildQuickPairBar(context)),
-          const SizedBox(height: 20),
-
-          // Tier 2: Main Connection Form Card (calm single border + hairline rows)
-          EntranceFx(
-            index: 1,
+          MewReadableColumn(
+            maxWidth: 780,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
-                  child: Text(
-                    t('服务器连接信息', 'Node Endpoint & Credentials'),
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: 0.2,
-                    ),
-                  ),
-                ),
-                MewCard(
-                  padding: EdgeInsets.zero,
-                  borderRadius: MewRadius.rLg,
-                  borderColor: mew.cardBorder.withValues(alpha: dark ? 0.88 : 0.92),
+                // Tier 1: Slim Quick-Pair Bar
+                EntranceFx(index: 0, child: _buildQuickPairBar(context)),
+                const SizedBox(height: 20),
+
+                // Tier 2: Main Connection Form Card (calm single border + hairline rows)
+                EntranceFx(
+                  index: 1,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      // Row 1: Split Host + Custom Port
-                      IntrinsicHeight(
-                        child: Row(
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+                        child: Text(
+                          t('服务器连接信息', 'Node Endpoint & Credentials'),
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 0.2,
+                          ),
+                        ),
+                      ),
+                      MewCard(
+                        padding: EdgeInsets.zero,
+                        borderRadius: MewRadius.rLg,
+                        borderColor: mew.cardBorder.withValues(alpha: dark ? 0.88 : 0.92),
+                        child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Expanded(
-                              flex: 7,
-                              child: _FlushFieldCell(
-                                focusNode: _addressFocus,
-                                label: t('服务器地址', 'Host or URL'),
-                                child: TextField(
-                                  key: const ValueKey('work-connect-address-field'),
-                                  controller: _addressCtrl,
-                                  focusNode: _addressFocus,
-                                  autocorrect: false,
-                                  keyboardType: TextInputType.url,
-                                  textInputAction: TextInputAction.next,
-                                  style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
-                                  decoration: _flushInputDecoration(context, hintText: 'work.example.com'),
-                                  onChanged: (_) => _onAddressChanged(),
-                                ),
-                              ),
-                            ),
-                            Center(child: Container(width: 0.75, height: 38, color: mew.subtleBorder)),
-                            SizedBox(
-                              width: 108,
-                              child: _FlushFieldCell(
-                                focusNode: _portFocus,
-                                label: t('端口', 'Port'),
-                                isError: portInvalid,
-                                padding: const EdgeInsets.fromLTRB(12, 12, 14, 11),
-                                child: TextField(
-                                  key: const ValueKey('work-connect-port-field'),
-                                  controller: _portCtrl,
-                                  focusNode: _portFocus,
-                                  autocorrect: false,
-                                  keyboardType: TextInputType.number,
-                                  textInputAction: TextInputAction.next,
-                                  inputFormatters: [
-                                    FilteringTextInputFormatter.digitsOnly,
-                                    LengthLimitingTextInputFormatter(5),
-                                  ],
-                                  style: theme.textTheme.bodyMedium?.copyWith(
-                                    fontFamily: 'monospace',
-                                    fontFamilyFallback: const ['Menlo', 'Courier'],
-                                    fontFeatures: const [FontFeature.tabularFigures()],
-                                    fontWeight: FontWeight.w600,
-                                    color: portInvalid ? scheme.error : scheme.onSurface,
+                            // Row 1: Split Host + Custom Port
+                            IntrinsicHeight(
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Expanded(
+                                    flex: 7,
+                                    child: _FlushFieldCell(
+                                      focusNode: _addressFocus,
+                                      label: t('服务器地址', 'Host or URL'),
+                                      child: TextField(
+                                        key: const ValueKey('work-connect-address-field'),
+                                        controller: _addressCtrl,
+                                        focusNode: _addressFocus,
+                                        autocorrect: false,
+                                        keyboardType: TextInputType.url,
+                                        textInputAction: TextInputAction.next,
+                                        style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
+                                        decoration: _flushInputDecoration(context, hintText: 'work.example.com'),
+                                        onChanged: (_) => _onAddressChanged(),
+                                      ),
+                                    ),
                                   ),
-                                  decoration: _flushInputDecoration(context, hintText: '1-65535'),
-                                  onChanged: _onPortChanged,
-                                ),
+                                  Container(
+                                    width: 0.75,
+                                    margin: const EdgeInsets.symmetric(vertical: 12),
+                                    color: mew.subtleBorder,
+                                  ),
+                                  SizedBox(
+                                    width: 108,
+                                    child: _FlushFieldCell(
+                                      focusNode: _portFocus,
+                                      label: t('端口', 'Port'),
+                                      isError: portInvalid,
+                                      padding: const EdgeInsets.fromLTRB(12, 12, 14, 11),
+                                      child: TextField(
+                                        key: const ValueKey('work-connect-port-field'),
+                                        controller: _portCtrl,
+                                        focusNode: _portFocus,
+                                        autocorrect: false,
+                                        keyboardType: TextInputType.number,
+                                        textInputAction: TextInputAction.next,
+                                        inputFormatters: [
+                                          FilteringTextInputFormatter.digitsOnly,
+                                          LengthLimitingTextInputFormatter(5),
+                                        ],
+                                        style: theme.textTheme.bodyMedium?.copyWith(
+                                          fontFamily: 'monospace',
+                                          fontFamilyFallback: const ['Menlo', 'Courier'],
+                                          fontFeatures: const [FontFeature.tabularFigures()],
+                                          fontWeight: FontWeight.w600,
+                                          color: portInvalid ? scheme.error : scheme.onSurface,
+                                        ),
+                                        decoration: _flushInputDecoration(context, hintText: '1-65535'),
+                                        onChanged: _onPortChanged,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                          ],
-                        ),
-                      ),
 
-                      // Row 1b: Subtle preset & custom port strip
-                      Container(
-                        width: double.infinity,
-                        color: presetStripBg,
-                        padding: const EdgeInsets.fromLTRB(14, 8, 14, 9),
-                        child: Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Text(
-                              t('快捷端口', 'Presets'),
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: scheme.onSurfaceVariant.withValues(alpha: 0.76),
-                                fontSize: 11,
-                                fontWeight: FontWeight.w500,
+                            // Row 1b: Subtle preset & custom port strip
+                            Container(
+                              width: double.infinity,
+                              color: presetStripBg,
+                              padding: const EdgeInsets.fromLTRB(14, 8, 14, 9),
+                              child: Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Text(
+                                    t('快捷端口', 'Presets'),
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: scheme.onSurfaceVariant.withValues(alpha: 0.76),
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                  _QuickPortChip(
+                                    key: const ValueKey('work-connect-port-8443'),
+                                    agent: WorkDeployAgent.codex,
+                                    selected: currentPort == WorkDeployAgent.codex.defaultPort,
+                                    onTap: () => _selectQuickPort(WorkDeployAgent.codex.defaultPort),
+                                  ),
+                                  _QuickPortChip(
+                                    key: const ValueKey('work-connect-port-8445'),
+                                    agent: WorkDeployAgent.claude,
+                                    selected: currentPort == WorkDeployAgent.claude.defaultPort,
+                                    onTap: () => _selectQuickPort(WorkDeployAgent.claude.defaultPort),
+                                  ),
+                                  _QuickPortChip(
+                                    key: const ValueKey('work-connect-port-8447'),
+                                    agent: WorkDeployAgent.opencode,
+                                    selected: currentPort == WorkDeployAgent.opencode.defaultPort,
+                                    onTap: () => _selectQuickPort(WorkDeployAgent.opencode.defaultPort),
+                                  ),
+                                  if (showCustomPortBadge)
+                                    _CustomPortBadge(
+                                      key: const ValueKey('work-connect-port-custom-badge'),
+                                      port: currentPort,
+                                    ),
+                                ],
                               ),
                             ),
-                            _QuickPortChip(
-                              key: const ValueKey('work-connect-port-8443'),
-                              agent: WorkDeployAgent.codex,
-                              selected: currentPort == WorkDeployAgent.codex.defaultPort,
-                              onTap: () => _selectQuickPort(WorkDeployAgent.codex.defaultPort),
-                            ),
-                            _QuickPortChip(
-                              key: const ValueKey('work-connect-port-8445'),
-                              agent: WorkDeployAgent.claude,
-                              selected: currentPort == WorkDeployAgent.claude.defaultPort,
-                              onTap: () => _selectQuickPort(WorkDeployAgent.claude.defaultPort),
-                            ),
-                            _QuickPortChip(
-                              key: const ValueKey('work-connect-port-8447'),
-                              agent: WorkDeployAgent.opencode,
-                              selected: currentPort == WorkDeployAgent.opencode.defaultPort,
-                              onTap: () => _selectQuickPort(WorkDeployAgent.opencode.defaultPort),
-                            ),
-                            if (showCustomPortBadge)
-                              _CustomPortBadge(
-                                key: const ValueKey('work-connect-port-custom-badge'),
-                                port: currentPort,
+
+                            Divider(height: 0.75, thickness: 0.75, color: mew.subtleBorder),
+
+                            // Row 2: Access Secret
+                            _FlushFieldCell(
+                              focusNode: _secretFocus,
+                              label: t('访问密钥', 'Access Secret'),
+                              padding: const EdgeInsets.fromLTRB(14, 11, 6, 10),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: TextField(
+                                      key: const ValueKey('work-connect-secret-field'),
+                                      controller: _secretCtrl,
+                                      focusNode: _secretFocus,
+                                      obscureText: _obscureSecret,
+                                      autocorrect: false,
+                                      enableSuggestions: false,
+                                      textInputAction: TextInputAction.next,
+                                      style: theme.textTheme.bodyMedium?.copyWith(
+                                        fontFamily: _obscureSecret ? null : 'monospace',
+                                        fontFamilyFallback: _obscureSecret ? null : const ['Menlo', 'Courier'],
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                      decoration: _flushInputDecoration(context, hintText: 'mew_live_...'),
+                                      onChanged: (_) {
+                                        if (_errorText != null) setState(() => _errorText = null);
+                                      },
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: t('粘贴', 'Paste'),
+                                    visualDensity: VisualDensity.compact,
+                                    padding: EdgeInsets.zero,
+                                    constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+                                    color: scheme.onSurfaceVariant,
+                                    icon: const Icon(Icons.content_paste_rounded, size: 17),
+                                    onPressed: _pasteSecret,
+                                  ),
+                                  IconButton(
+                                    tooltip: _obscureSecret ? t('显示', 'Show') : t('隐藏', 'Hide'),
+                                    visualDensity: VisualDensity.compact,
+                                    padding: EdgeInsets.zero,
+                                    constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+                                    color: scheme.onSurfaceVariant,
+                                    icon: Icon(
+                                      _obscureSecret ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                                      size: 18,
+                                    ),
+                                    onPressed: () => setState(() => _obscureSecret = !_obscureSecret),
+                                  ),
+                                ],
                               ),
-                          ],
-                        ),
-                      ),
+                            ),
 
-                      Divider(height: 0.75, thickness: 0.75, color: mew.subtleBorder),
+                            Divider(height: 0.75, thickness: 0.75, color: mew.subtleBorder),
 
-                      // Row 2: Access Secret
-                      _FlushFieldCell(
-                        focusNode: _secretFocus,
-                        label: t('访问密钥', 'Access Secret'),
-                        padding: const EdgeInsets.fromLTRB(14, 11, 6, 10),
-                        child: Row(
-                          children: [
-                            Expanded(
+                            // Row 3: Optional Node Name
+                            _FlushFieldCell(
+                              focusNode: _nameFocus,
+                              label: t('节点名称（可选）', 'Alias (optional)'),
                               child: TextField(
-                                key: const ValueKey('work-connect-secret-field'),
-                                controller: _secretCtrl,
-                                focusNode: _secretFocus,
-                                obscureText: _obscureSecret,
-                                autocorrect: false,
-                                enableSuggestions: false,
-                                textInputAction: TextInputAction.next,
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  fontFamily: _obscureSecret ? null : 'monospace',
-                                  fontFamilyFallback: _obscureSecret ? null : const ['Menlo', 'Courier'],
-                                  fontWeight: FontWeight.w500,
+                                key: const ValueKey('work-connect-name-field'),
+                                controller: _nameCtrl,
+                                focusNode: _nameFocus,
+                                textInputAction: TextInputAction.done,
+                                style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
+                                decoration: _flushInputDecoration(
+                                  context,
+                                  hintText: t('如：东京主力机 / 家用工作站', 'e.g. Tokyo Rig / Home Workstation'),
                                 ),
-                                decoration: _flushInputDecoration(context, hintText: 'mew_live_...'),
-                                onChanged: (_) {
-                                  if (_errorText != null) setState(() => _errorText = null);
-                                },
+                                onSubmitted: (_) => unawaited(_testAndConnect()),
                               ),
-                            ),
-                            IconButton(
-                              tooltip: t('粘贴', 'Paste'),
-                              visualDensity: VisualDensity.compact,
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-                              color: scheme.onSurfaceVariant,
-                              icon: const Icon(Icons.content_paste_rounded, size: 17),
-                              onPressed: _pasteSecret,
-                            ),
-                            IconButton(
-                              tooltip: _obscureSecret ? t('显示', 'Show') : t('隐藏', 'Hide'),
-                              visualDensity: VisualDensity.compact,
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-                              color: scheme.onSurfaceVariant,
-                              icon: Icon(
-                                _obscureSecret ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-                                size: 18,
-                              ),
-                              onPressed: () => setState(() => _obscureSecret = !_obscureSecret),
                             ),
                           ],
-                        ),
-                      ),
-
-                      Divider(height: 0.75, thickness: 0.75, color: mew.subtleBorder),
-
-                      // Row 3: Optional Node Name
-                      _FlushFieldCell(
-                        focusNode: _nameFocus,
-                        label: t('节点名称（可选）', 'Alias (optional)'),
-                        child: TextField(
-                          key: const ValueKey('work-connect-name-field'),
-                          controller: _nameCtrl,
-                          focusNode: _nameFocus,
-                          textInputAction: TextInputAction.done,
-                          style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
-                          decoration: _flushInputDecoration(
-                            context,
-                            hintText: t('如：东京主力机 / 家用工作站', 'e.g. Tokyo Rig / Home Workstation'),
-                          ),
-                          onSubmitted: (_) => unawaited(_testAndConnect()),
                         ),
                       ),
                     ],
                   ),
                 ),
-              ],
-            ),
-          ),
 
-          const SizedBox(height: 12),
+                const SizedBox(height: 12),
 
-          // Tier 3: Quiet Collapsible Advanced Card
-          EntranceFx(
-            index: 2,
-            child: MewCard(
-              padding: EdgeInsets.zero,
-              borderRadius: MewRadius.rLg,
-              borderColor: mew.subtleBorder,
-              color: mew.cardSurface,
-              child: Theme(
-                data: theme.copyWith(dividerColor: Colors.transparent),
-                child: ExpansionTile(
-                  key: const ValueKey('work-connect-advanced-tile'),
-                  tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
-                  childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-                  leading: Icon(Icons.tune_rounded, size: 19, color: scheme.onSurfaceVariant),
-                  title: Text(
-                    t('高级连接选项', 'Advanced options'),
-                    style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
-                  ),
-                  subtitle: Text(
-                    advancedSummary,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant, fontSize: 11.5),
-                  ),
-                  children: [
-                    Divider(height: 1, thickness: 0.75, color: mew.subtleBorder),
-                    SwitchListTile(
-                      key: const ValueKey('work-connect-tls-switch'),
-                      contentPadding: const EdgeInsets.symmetric(vertical: 2),
-                      dense: true,
-                      title: Text(t('启用 HTTPS / TLS 加密', 'Enable HTTPS / TLS encryption')),
-                      subtitle: Text(
-                        t('显式填写 http:// 或 https:// 时以 URL 协议为准', 'Explicit URL scheme overrides this toggle'),
-                        style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant, fontSize: 11.5),
-                      ),
-                      value: _useTls,
-                      onChanged: (value) => setState(() => _useTls = value),
-                    ),
-                    const SizedBox(height: 6),
-                    if (settings.proxies.isNotEmpty) ...[
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: [
-                            ChoiceChip(
-                              label: Text(t('自动', 'Auto')),
-                              selected: _selectedProxyMode.isEmpty,
-                              visualDensity: VisualDensity.compact,
-                              onSelected: (_) => setState(() {
-                                _selectedProxyMode = '';
-                                _proxyCtrl.clear();
-                              }),
-                            ),
-                            ChoiceChip(
-                              label: Text(t('直连', 'Direct')),
-                              selected: _selectedProxyMode == 'direct',
-                              visualDensity: VisualDensity.compact,
-                              onSelected: (_) => setState(() {
-                                _selectedProxyMode = 'direct';
-                                _proxyCtrl.clear();
-                              }),
-                            ),
-                            for (final proxy in settings.proxies)
-                              ChoiceChip(
-                                label: Text(proxy.displayName, maxLines: 1, overflow: TextOverflow.ellipsis),
-                                selected: _selectedProxyMode == proxy.id,
-                                visualDensity: VisualDensity.compact,
-                                onSelected: (_) => setState(() {
-                                  _selectedProxyMode = proxy.id;
-                                  _proxyCtrl.text = proxy.url;
-                                }),
-                              ),
-                          ],
+                // Tier 3: Quiet Collapsible Advanced Card
+                EntranceFx(
+                  index: 2,
+                  child: MewCard(
+                    padding: EdgeInsets.zero,
+                    borderRadius: MewRadius.rLg,
+                    borderColor: mew.subtleBorder,
+                    color: mew.cardSurface,
+                    child: Theme(
+                      data: theme.copyWith(dividerColor: Colors.transparent),
+                      child: ExpansionTile(
+                        key: const ValueKey('work-connect-advanced-tile'),
+                        tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+                        childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+                        leading: Icon(Icons.tune_rounded, size: 19, color: scheme.onSurfaceVariant),
+                        title: Text(
+                          t('高级连接选项', 'Advanced options'),
+                          style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
                         ),
-                      ),
-                      const SizedBox(height: 10),
-                    ],
-                    Container(
-                      padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
-                      decoration: BoxDecoration(color: proxyBoxBg, borderRadius: MewRadius.rSm),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                        subtitle: Text(
+                          advancedSummary,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant, fontSize: 11.5),
+                        ),
                         children: [
-                          Text(
-                            t('客户端连接代理（HTTP / SOCKS5）', 'Client proxy (HTTP / SOCKS5)'),
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: scheme.onSurfaceVariant,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
+                          Divider(height: 1, thickness: 0.75, color: mew.subtleBorder),
+                          SwitchListTile(
+                            key: const ValueKey('work-connect-tls-switch'),
+                            contentPadding: const EdgeInsets.symmetric(vertical: 2),
+                            dense: true,
+                            title: Text(t('启用 HTTPS / TLS 加密', 'Enable HTTPS / TLS encryption')),
+                            subtitle: Text(
+                              t('显式填写 http:// 或 https:// 时以 URL 协议为准', 'Explicit URL scheme overrides this toggle'),
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: scheme.onSurfaceVariant,
+                                fontSize: 11.5,
+                              ),
+                            ),
+                            value: _useTls,
+                            onChanged: (value) => setState(() => _useTls = value),
+                          ),
+                          const SizedBox(height: 6),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: [
+                                ChoiceChip(
+                                  label: Text(t('自动', 'Auto')),
+                                  selected: _selectedProxyMode.isEmpty,
+                                  visualDensity: VisualDensity.compact,
+                                  onSelected: (_) => setState(() {
+                                    _selectedProxyMode = '';
+                                    _proxyCtrl.clear();
+                                  }),
+                                ),
+                                ChoiceChip(
+                                  label: Text(t('直连', 'Direct')),
+                                  selected: _selectedProxyMode == 'direct',
+                                  visualDensity: VisualDensity.compact,
+                                  onSelected: (_) => setState(() {
+                                    _selectedProxyMode = 'direct';
+                                    _proxyCtrl.clear();
+                                  }),
+                                ),
+                                for (final proxy in settings.proxies)
+                                  ChoiceChip(
+                                    label: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Flexible(
+                                          child: Text(proxy.displayName, maxLines: 1, overflow: TextOverflow.ellipsis),
+                                        ),
+                                        const SizedBox(width: 5),
+                                        ProxyProtocolBadge(protocol: proxy.protocol, schemeLabel: proxy.schemeLabel),
+                                      ],
+                                    ),
+                                    selected: _selectedProxyMode == proxy.id,
+                                    visualDensity: VisualDensity.compact,
+                                    onSelected: (_) => setState(() {
+                                      _selectedProxyMode = proxy.id;
+                                      _selectedProxyProtocol = proxy.protocol;
+                                      _proxyCtrl.text = proxy.url;
+                                    }),
+                                  ),
+                              ],
                             ),
                           ),
-                          TextField(
-                            key: const ValueKey('work-connect-proxy-field'),
-                            controller: _proxyCtrl,
-                            autocorrect: false,
-                            keyboardType: TextInputType.url,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              fontFamily: 'monospace',
-                              fontFamilyFallback: const ['Menlo', 'Courier'],
-                              fontSize: 13.5,
-                            ),
-                            decoration: _flushInputDecoration(context, hintText: 'http://127.0.0.1:7890'),
-                            onChanged: (value) {
+                          const SizedBox(height: 10),
+                          ProxyProtocolSelector(
+                            value: _selectedProxyProtocol == ProxyProtocol.socks5
+                                ? ProxyProtocol.socks5
+                                : ProxyProtocol.http,
+                            compact: true,
+                            protocols: const [ProxyProtocol.http, ProxyProtocol.socks5],
+                            onChanged: (next) {
                               setState(() {
-                                _selectedProxyMode = value.trim().isEmpty ? '' : 'custom';
+                                _selectedProxyProtocol = next;
+                                final current = _proxyCtrl.text.trim();
+                                if (current.isNotEmpty) {
+                                  final rewritten = ProxyEndpoint.rewriteScheme(current, next, swapSuggestedPort: true);
+                                  _proxyCtrl.value = TextEditingValue(
+                                    text: rewritten,
+                                    selection: TextSelection.collapsed(offset: rewritten.length),
+                                  );
+                                  _selectedProxyMode = 'custom';
+                                } else if (_selectedProxyMode == 'direct') {
+                                  _selectedProxyMode = '';
+                                }
                                 _errorText = null;
                               });
                             },
                           ),
+                          const SizedBox(height: 8),
+                          Container(
+                            padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
+                            decoration: BoxDecoration(color: proxyBoxBg, borderRadius: MewRadius.rSm),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        t(
+                                          '客户端连接代理（${_selectedProxyProtocol.label}）',
+                                          'Client proxy (${_selectedProxyProtocol.label})',
+                                        ),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.labelSmall?.copyWith(
+                                          color: scheme.onSurfaceVariant,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                    Text(
+                                      ':${_selectedProxyProtocol.suggestedPort}',
+                                      style: theme.textTheme.labelSmall?.copyWith(
+                                        fontFamily: 'monospace',
+                                        color: scheme.onSurfaceVariant.withValues(alpha: 0.78),
+                                        fontSize: 10.5,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                TextField(
+                                  key: const ValueKey('work-connect-proxy-field'),
+                                  controller: _proxyCtrl,
+                                  autocorrect: false,
+                                  keyboardType: TextInputType.url,
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    fontFamily: 'monospace',
+                                    fontFamilyFallback: const ['Menlo', 'Courier'],
+                                    fontSize: 13.5,
+                                  ),
+                                  decoration: _flushInputDecoration(
+                                    context,
+                                    hintText: _selectedProxyProtocol.exampleUrl,
+                                  ),
+                                  onChanged: (value) {
+                                    setState(() {
+                                      final trimmed = value.trim();
+                                      _selectedProxyMode = trimmed.isEmpty ? '' : 'custom';
+                                      if (trimmed.contains('://')) {
+                                        _selectedProxyProtocol = ProxyEndpoint.detectProtocol(
+                                          trimmed,
+                                          fallback: _selectedProxyProtocol,
+                                        );
+                                      }
+                                      _errorText = null;
+                                    });
+                                  },
+                                ),
+                              ],
+                            ),
+                          ),
                         ],
                       ),
                     ),
-                  ],
+                  ),
                 ),
-              ),
-            ),
-          ),
 
-          const SizedBox(height: 18),
+                const SizedBox(height: 18),
 
-          // Tier 4: Standalone Primary Action & Quiet Footer Link
-          EntranceFx(
-            index: 3,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (_errorText != null) ...[
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    decoration: BoxDecoration(
-                      color: scheme.errorContainer.withValues(alpha: dark ? 0.36 : 0.62),
-                      borderRadius: MewRadius.rMd,
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.only(top: 1),
-                          child: Icon(Icons.error_outline_rounded, size: 17, color: scheme.error),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            _errorText!,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: dark ? scheme.onErrorContainer : scheme.error,
-                              height: 1.35,
-                            ),
+                // Tier 4: Standalone Primary Action & Quiet Footer Link
+                EntranceFx(
+                  index: 3,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (_errorText != null) ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: scheme.errorContainer.withValues(alpha: dark ? 0.36 : 0.62),
+                            borderRadius: MewRadius.rMd,
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.only(top: 1),
+                                child: Icon(Icons.error_outline_rounded, size: 17, color: scheme.error),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  _errorText!,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: dark ? scheme.onErrorContainer : scheme.error,
+                                    height: 1.35,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
+                        const SizedBox(height: 12),
                       ],
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    key: const ValueKey('work-connect-submit-btn'),
-                    style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14)),
-                    onPressed: _connecting ? null : _testAndConnect,
-                    icon: _connecting
-                        ? const SizedBox(width: 17, height: 17, child: CircularProgressIndicator(strokeWidth: 2))
-                        : const Icon(Icons.bolt_rounded, size: 19),
-                    label: Text(
-                      _connecting ? t('正在测试并连接…', 'Testing & connecting…') : t('测试并安全连接', 'Test & Securely Connect'),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Center(
-                  child: InkWell(
-                    key: const ValueKey('work-connect-goto-deploy-btn'),
-                    borderRadius: MewRadius.rPill,
-                    onTap: () => Navigator.of(context).pushNamed('/work/deploy'),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      child: Wrap(
-                        alignment: WrapAlignment.center,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: 5,
-                        runSpacing: 2,
-                        children: [
-                          Icon(Icons.rocket_launch_outlined, size: 15, color: scheme.onSurfaceVariant),
-                          Text(
-                            t('还没有部署服务端？', 'Need a server first?'),
-                            style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton.icon(
+                          key: const ValueKey('work-connect-submit-btn'),
+                          style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14)),
+                          onPressed: _connecting ? null : _testAndConnect,
+                          icon: _connecting
+                              ? const SizedBox(width: 17, height: 17, child: CircularProgressIndicator(strokeWidth: 2))
+                              : const Icon(Icons.bolt_rounded, size: 19),
+                          label: Text(
+                            _connecting
+                                ? t('正在测试并连接…', 'Testing & connecting…')
+                                : t('测试并安全连接', 'Test & Securely Connect'),
                           ),
-                          Text(
-                            t('前往服务器部署中心', 'Open Deployment Center'),
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: scheme.primary,
-                              fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Center(
+                        child: InkWell(
+                          key: const ValueKey('work-connect-goto-deploy-btn'),
+                          borderRadius: MewRadius.rPill,
+                          onTap: () => Navigator.of(context).pushNamed('/work/deploy'),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            child: Wrap(
+                              alignment: WrapAlignment.center,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 5,
+                              runSpacing: 2,
+                              children: [
+                                Icon(Icons.rocket_launch_outlined, size: 15, color: scheme.onSurfaceVariant),
+                                Text(
+                                  t('还没有部署服务端？', 'Need a server first?'),
+                                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                                ),
+                                Text(
+                                  t('前往服务器部署中心', 'Open Deployment Center'),
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: scheme.primary,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                Icon(Icons.arrow_forward_rounded, size: 14, color: scheme.primary),
+                              ],
                             ),
                           ),
-                          Icon(Icons.arrow_forward_rounded, size: 14, color: scheme.primary),
-                        ],
+                        ),
                       ),
-                    ),
+                    ],
                   ),
                 ),
               ],
@@ -2318,6 +2427,7 @@ class _ParsedPairPreviewCard extends StatelessWidget {
                   style: theme.textTheme.labelSmall?.copyWith(color: mew.success, fontWeight: FontWeight.w700),
                 ),
               ),
+              const SizedBox(width: 8),
               Flexible(
                 child: Text(
                   displayName,

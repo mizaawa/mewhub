@@ -74,6 +74,7 @@ class _UserProfileHeaderState extends State<UserProfileHeader> {
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(
+                        mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
@@ -84,14 +85,15 @@ class _UserProfileHeaderState extends State<UserProfileHeader> {
                               fontSize: 15.5,
                               fontWeight: FontWeight.w700,
                               letterSpacing: -0.2,
+                              height: 1.2,
                             ),
                           ),
-                          const SizedBox(height: 2),
+                          const SizedBox(height: 2.5),
                           Text(
                             _greeting(),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                            style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant, height: 1.2),
                           ),
                         ],
                       ),

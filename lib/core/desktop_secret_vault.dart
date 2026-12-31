@@ -292,8 +292,13 @@ class DesktopSecretVault {
         return;
       }
       // Run outside caller zones so FakeAsync in widget tests cannot stall
-      // Process.run completion or its timeout timer.
-      await Zone.root.run(() => Process.run('chmod', ['600', file.path]).timeout(const Duration(milliseconds: 500)));
+      // Process.run completion or its timeout timer, and catch inside Zone.root
+      // so timeouts never escape as cross-zone unhandled errors.
+      await Zone.root.run(() async {
+        try {
+          await Process.run('chmod', ['600', file.path]).timeout(const Duration(milliseconds: 500));
+        } catch (_) {}
+      });
     } catch (_) {}
   }
 }

@@ -1,9 +1,11 @@
+import 'dart:async' show unawaited;
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
 import '../../core/i18n.dart';
+import '../theme.dart';
 import 'markdown_view.dart';
 
 /// Reveals streamed text the way it is written: a few graphemes per frame,
@@ -38,7 +40,6 @@ class StreamingReveal extends StatefulWidget {
 
 class StreamingRevealState extends State<StreamingReveal> with SingleTickerProviderStateMixin {
   static const _maxInterval = Duration(milliseconds: 16);
-  static const _minTickInterval = Duration(milliseconds: 24);
   static const _charsPerFrame = 6.0;
 
   /// Settled text shorter than this stays in the live tail, so short replies
@@ -123,7 +124,7 @@ class StreamingRevealState extends State<StreamingReveal> with SingleTickerProvi
       return;
     }
     final last = _last;
-    if (last != null && elapsed - last < _minTickInterval) {
+    if (last != null && elapsed - last < MewPerf.streamingTickInterval()) {
       return;
     }
     final dt = last == null ? _maxInterval.inMicroseconds / 1000 : (elapsed - last).inMicroseconds / 1000;
@@ -187,7 +188,12 @@ class StreamingRevealState extends State<StreamingReveal> with SingleTickerProvi
       children.add(RepaintBoundary(key: ValueKey('settled-$settledEnd'), child: markdown(settled)));
     }
     if (tail.isNotEmpty) {
-      children.add(markdown(tail, key: const ValueKey('tail')));
+      children.add(
+        RepaintBoundary(
+          key: const ValueKey('tail-boundary'),
+          child: markdown(tail, key: const ValueKey('tail')),
+        ),
+      );
     }
     if (live) {
       children.add(
@@ -203,7 +209,8 @@ class StreamingRevealState extends State<StreamingReveal> with SingleTickerProvi
 
 /// A quiet breathing bar under the text while it is still growing.
 ///
-/// It sits outside the text's layout, so settling widgets do not wait on it.
+/// Isolated in its own [RepaintBoundary] and driven via [FadeTransition] so
+/// its pulse never repaints or rebuilds the surrounding Markdown text.
 class _Caret extends StatefulWidget {
   const _Caret({required this.color});
   final Color color;
@@ -213,12 +220,24 @@ class _Caret extends StatefulWidget {
 }
 
 class _CaretState extends State<_Caret> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 900))
-    ..repeat(reverse: true);
+  AnimationController? _c;
+  Animation<double>? _opacity;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _c?.stop();
+    } else {
+      final controller = _c ??= AnimationController(vsync: this, duration: const Duration(milliseconds: 900));
+      _opacity ??= controller.drive(Tween<double>(begin: 0.25, end: 0.70).chain(CurveTween(curve: Curves.easeInOut)));
+      if (!controller.isAnimating) unawaited(controller.repeat(reverse: true));
+    }
+  }
 
   @override
   void dispose() {
-    _c.dispose();
+    _c?.dispose();
     super.dispose();
   }
 
@@ -226,27 +245,17 @@ class _CaretState extends State<_Caret> with SingleTickerProviderStateMixin {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final reduce = MediaQuery.disableAnimationsOf(context);
-    return Semantics(
-      label: t('正在输出', 'Streaming'),
-      child: reduce
-          ? Container(
-              width: 18,
-              height: 3,
-              margin: const EdgeInsets.only(left: 1),
-              decoration: BoxDecoration(color: scheme.primary, borderRadius: BorderRadius.circular(3)),
-            )
-          : AnimatedBuilder(
-              animation: _c,
-              builder: (context, _) => Container(
-                width: 18,
-                height: 3,
-                margin: const EdgeInsets.only(left: 1),
-                decoration: BoxDecoration(
-                  color: widget.color.withValues(alpha: 0.25 + 0.45 * Curves.easeInOut.transform(_c.value)),
-                  borderRadius: BorderRadius.circular(3),
-                ),
-              ),
-            ),
+    final bar = Container(
+      width: 18,
+      height: 3,
+      margin: const EdgeInsets.only(left: 1),
+      decoration: BoxDecoration(color: reduce ? scheme.primary : widget.color, borderRadius: BorderRadius.circular(3)),
+    );
+    return RepaintBoundary(
+      child: Semantics(
+        label: t('正在输出', 'Streaming'),
+        child: reduce || _opacity == null ? bar : FadeTransition(opacity: _opacity!, child: bar),
+      ),
     );
   }
 }

@@ -785,13 +785,13 @@ func TestV210AgentsSkillsWorkspacesGitPRAndWorkerRestart(t *testing.T) {
 		return r
 	}
 
-	// 1. Capabilities reports default PackVersion 2.9.4 & new features.
+	// 1. Capabilities reports default PackVersion 2.10.0 & new features.
 	capResp := doAuthed(http.MethodGet, "/api/v1/node/capabilities", nil)
 	var caps map[string]any
 	_ = json.NewDecoder(capResp.Body).Decode(&caps)
 	_ = capResp.Body.Close()
-	if caps["pack_version"] != "2.9.4" {
-		t.Fatalf("expected pack_version 2.9.4, got %v", caps["pack_version"])
+	if caps["pack_version"] != "2.10.0" {
+		t.Fatalf("expected pack_version 2.10.0, got %v", caps["pack_version"])
 	}
 
 	// 2. _none scratch workspace works automatically when no workspaces exist.

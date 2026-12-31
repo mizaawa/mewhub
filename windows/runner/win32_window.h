@@ -5,6 +5,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 
 // A class abstraction for a high DPI-aware Win32 Window. Intended to be
@@ -55,6 +56,13 @@ class Win32Window {
   // Return a RECT representing the bounds of the current client area.
   RECT GetClientArea();
 
+  // Synchronizes DWM immersive dark mode and backing canvas color with Flutter.
+  void SetDarkMode(bool is_dark,
+                   std::optional<COLORREF> background_color = std::nullopt);
+
+  // Returns true if the top-level window is currently maximized.
+  bool IsMaximized() const;
+
  protected:
   // Processes and route salient window messages for mouse handling,
   // size change and DPI. Delegates handling of these to member overloads that
@@ -71,6 +79,9 @@ class Win32Window {
   // Called when Destroy is called.
   virtual void OnDestroy();
 
+  // Computes Win32 resize border hit-test codes for |lparam| screen coordinates.
+  LRESULT HitTestResizeBorder(LPARAM lparam) const;
+
  private:
   friend class WindowClassRegistrar;
 
@@ -84,13 +95,35 @@ class Win32Window {
                                   WPARAM const wparam,
                                   LPARAM const lparam) noexcept;
 
+  // Subclass proc on child Flutter view so top-edge resize hit-testing passes
+  // through to the top-level frameless window when restored.
+  static LRESULT CALLBACK ChildContentSubclassProc(
+      HWND hwnd,
+      UINT message,
+      WPARAM wparam,
+      LPARAM lparam,
+      UINT_PTR subclass_id,
+      DWORD_PTR ref_data) noexcept;
+
   // Retrieves a class instance pointer for |window|
   static Win32Window* GetThisFromHandle(HWND const window) noexcept;
 
-  // Update the window frame's theme to match the system theme.
-  static void UpdateTheme(HWND const window);
+  // Applies DWM rounded corners and minimal glass extension for drop shadow.
+  void ConfigureDwmFrame();
+
+  // Updates DWM dark/light frame attribute from explicit override or OS theme.
+  void ApplyThemeToFrame();
+
+  // Removes native top title bar while preserving resize frames & taskbar bounds.
+  void AdjustClientRectForCustomFrame(HWND hwnd,
+                                      RECT* rect,
+                                      LONG original_top,
+                                      LONG original_bottom) const;
 
   bool quit_on_close_ = false;
+  bool is_dark_mode_ = false;
+  std::optional<bool> dark_mode_override_;
+  std::optional<COLORREF> custom_background_color_;
 
   // window handle for top level window.
   HWND window_handle_ = nullptr;
