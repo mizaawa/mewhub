@@ -320,7 +320,10 @@ void main() {
       AppPaths.cache = root;
 
       final store = await SettingsStore.load();
-      addTearDown(store.dispose);
+      addTearDown(() async {
+        store.dispose();
+        await store.flush();
+      });
       final db = await AppDatabase.open('${root.path}/mewhub.db');
       addTearDown(db.close);
       final workState = WorkAppState(store: store, db: db);
@@ -365,6 +368,7 @@ void main() {
       addTearDown(() async {
         app.dispose();
         store.dispose();
+        await store.flush();
         await db.close();
         if (await root.exists()) await root.delete(recursive: true);
       });
