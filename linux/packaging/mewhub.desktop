@@ -7,4 +7,4 @@ Exec=mewhub
 Icon=mewhub
 Terminal=false
 Categories=Utility;Development;Network;
-StartupWMClass=com.mizaawa.mewhub
+StartupWMClass=mewhub

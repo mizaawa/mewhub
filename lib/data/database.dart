@@ -71,26 +71,81 @@ class AppDatabase {
   AppDatabase._(this._db);
   final Database _db;
 
+  static bool _isBusyError(Object error) {
+    final msg = error.toString().toLowerCase();
+    return msg.contains('sqlite_busy') || msg.contains('locked') || msg.contains('busy');
+  }
+
+  static bool _isCorruptError(Object error) {
+    final msg = error.toString().toLowerCase();
+    return msg.contains('sqlite_corrupt') ||
+        msg.contains('sqlite_notadb') ||
+        msg.contains('corrupt') ||
+        msg.contains('not a database') ||
+        msg.contains('malformed');
+  }
+
+  static Future<void> _backupCorruptDatabase(String resolvedPath) async {
+    final stamp = DateTime.now().millisecondsSinceEpoch;
+    for (final suffix in ['', '-wal', '-shm']) {
+      final file = File('$resolvedPath$suffix');
+      if (await file.exists()) {
+        await file.rename('$resolvedPath.corrupt-$stamp$suffix');
+      }
+    }
+  }
+
   static Future<AppDatabase> open([String? path]) async {
-    final db = await openDatabase(
-      path ?? AppPaths.dbPath,
-      version: 6,
-      onConfigure: (db) async {
-        try {
-          await db.execute('PRAGMA foreign_keys = ON');
-        } catch (_) {}
-        try {
-          await db.rawQuery('PRAGMA journal_mode = WAL');
-        } catch (_) {}
-        try {
-          await db.execute('PRAGMA synchronous = NORMAL');
-        } catch (_) {}
-        try {
-          await db.execute('PRAGMA temp_store = MEMORY');
-        } catch (_) {}
-      },
-      onCreate: (db, v) async {
-        await db.execute('''CREATE TABLE conversations(
+    final resolvedPath = path ?? AppPaths.dbPath;
+    const backoffs = [Duration(milliseconds: 150), Duration(milliseconds: 400)];
+    var recoveredCorrupt = false;
+    late final Database db;
+    for (var attempt = 0; ; attempt++) {
+      try {
+        db = await _openRawDatabase(resolvedPath);
+        break;
+      } catch (e) {
+        if (_isCorruptError(e) && !recoveredCorrupt && resolvedPath != inMemoryDatabasePath) {
+          recoveredCorrupt = true;
+          final dbFile = File(resolvedPath);
+          if (await dbFile.exists()) {
+            await _backupCorruptDatabase(resolvedPath);
+            attempt = -1;
+            continue;
+          }
+        }
+        if (_isBusyError(e) && attempt < backoffs.length) {
+          await Future<void>.delayed(backoffs[attempt]);
+          continue;
+        }
+        rethrow;
+      }
+    }
+    return AppDatabase._(db);
+  }
+
+  static Future<Database> _openRawDatabase(String resolvedPath) => openDatabase(
+    resolvedPath,
+    version: 6,
+    onConfigure: (db) async {
+      try {
+        await db.execute('PRAGMA busy_timeout = 5000');
+      } catch (_) {}
+      try {
+        await db.execute('PRAGMA foreign_keys = ON');
+      } catch (_) {}
+      try {
+        await db.rawQuery('PRAGMA journal_mode = WAL');
+      } catch (_) {}
+      try {
+        await db.execute('PRAGMA synchronous = NORMAL');
+      } catch (_) {}
+      try {
+        await db.execute('PRAGMA temp_store = MEMORY');
+      } catch (_) {}
+    },
+    onCreate: (db, v) async {
+      await db.execute('''CREATE TABLE conversations(
           id TEXT PRIMARY KEY,
           assistant_id TEXT NOT NULL,
           title TEXT NOT NULL DEFAULT '',
@@ -102,21 +157,21 @@ class AppDatabase {
           preview TEXT NOT NULL DEFAULT '',
           search_text TEXT NOT NULL DEFAULT '',
           data TEXT NOT NULL)''');
-        await db.execute('CREATE INDEX idx_conv_assistant ON conversations(assistant_id, updated_at DESC)');
-        await db.execute('CREATE INDEX idx_conv_updated ON conversations(updated_at DESC)');
-        await db.execute('''CREATE TABLE memories(
+      await db.execute('CREATE INDEX idx_conv_assistant ON conversations(assistant_id, updated_at DESC)');
+      await db.execute('CREATE INDEX idx_conv_updated ON conversations(updated_at DESC)');
+      await db.execute('''CREATE TABLE memories(
           id TEXT PRIMARY KEY,
           assistant_id TEXT,
           content TEXT NOT NULL,
           created_at INTEGER NOT NULL,
           updated_at INTEGER NOT NULL)''');
-        await db.execute('''CREATE TABLE favorites(
+      await db.execute('''CREATE TABLE favorites(
           id TEXT PRIMARY KEY,
           conversation_id TEXT NOT NULL,
           message_id TEXT NOT NULL UNIQUE,
           snapshot TEXT NOT NULL,
           created_at INTEGER NOT NULL)''');
-        await db.execute('''CREATE TABLE usage_stats(
+      await db.execute('''CREATE TABLE usage_stats(
           day TEXT NOT NULL,
           model_id TEXT NOT NULL,
           model_name TEXT NOT NULL DEFAULT '',
@@ -126,15 +181,15 @@ class AppDatabase {
           output_tokens INTEGER NOT NULL DEFAULT 0,
           cached_tokens INTEGER NOT NULL DEFAULT 0,
           PRIMARY KEY(day, model_id, source))''');
-        await db.execute('''CREATE TABLE app_launches(
+      await db.execute('''CREATE TABLE app_launches(
           day TEXT PRIMARY KEY,
           launches INTEGER NOT NULL DEFAULT 0)''');
-        await _createWorkTables(db);
-      },
-      onUpgrade: (db, oldVersion, newVersion) async {
-        if (oldVersion < 2) {
-          await db.execute('ALTER TABLE usage_stats RENAME TO usage_stats_v1');
-          await db.execute('''CREATE TABLE usage_stats(
+      await _createWorkTables(db);
+    },
+    onUpgrade: (db, oldVersion, newVersion) async {
+      if (oldVersion < 2) {
+        await db.execute('ALTER TABLE usage_stats RENAME TO usage_stats_v1');
+        await db.execute('''CREATE TABLE usage_stats(
             day TEXT NOT NULL,
             model_id TEXT NOT NULL,
             model_name TEXT NOT NULL DEFAULT '',
@@ -144,31 +199,29 @@ class AppDatabase {
             output_tokens INTEGER NOT NULL DEFAULT 0,
             cached_tokens INTEGER NOT NULL DEFAULT 0,
             PRIMARY KEY(day, model_id, source))''');
-          await db.execute(
-            '''INSERT INTO usage_stats(day, model_id, model_name, source, requests, input_tokens, output_tokens, cached_tokens)
+        await db.execute(
+          '''INSERT INTO usage_stats(day, model_id, model_name, source, requests, input_tokens, output_tokens, cached_tokens)
             SELECT day, model_id, model_name, 'chat', requests, input_tokens, output_tokens, cached_tokens FROM usage_stats_v1''',
-          );
-          await db.execute('DROP TABLE usage_stats_v1');
-          await db.execute('''CREATE TABLE app_launches(
+        );
+        await db.execute('DROP TABLE usage_stats_v1');
+        await db.execute('''CREATE TABLE app_launches(
             day TEXT PRIMARY KEY,
             launches INTEGER NOT NULL DEFAULT 0)''');
-        }
-        if (oldVersion < 3) {
-          await _createWorkTables(db);
-        }
-        if (oldVersion < 4) {
-          await _migrateWorkV4(db);
-        }
-        if (oldVersion < 5) {
-          await _migrateV5(db);
-        }
-        if (oldVersion < 6) {
-          await _migrateV6(db);
-        }
-      },
-    );
-    return AppDatabase._(db);
-  }
+      }
+      if (oldVersion < 3) {
+        await _createWorkTables(db);
+      }
+      if (oldVersion < 4) {
+        await _migrateWorkV4(db);
+      }
+      if (oldVersion < 5) {
+        await _migrateV5(db);
+      }
+      if (oldVersion < 6) {
+        await _migrateV6(db);
+      }
+    },
+  );
 
   static Future<void> _createWorkTables(Database db) async {
     await db.execute('''CREATE TABLE IF NOT EXISTS work_nodes(

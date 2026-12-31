@@ -705,6 +705,84 @@ class WorkTransportClient {
     }
   }
 
+  /// Fetches cloud-persisted Git/GitHub configuration and binary status via
+  /// `GET /api/v1/node/git`.
+  ///
+  /// Throws [ApiException] with `status == 404` on older servers prior to v2.9.3.
+  Future<WorkNodeGitConfig> getNodeGitConfig() async {
+    final data = await _requestJson('GET', '/api/v1/node/git');
+    return WorkNodeGitConfig.fromJson(asMap(data));
+  }
+
+  /// Updates cloud-persisted Git identity, GitHub PAT, and runtime options via
+  /// `PUT /api/v1/node/git`.
+  ///
+  /// Throws [ApiException] with HTTP 400 when live verification rejects an
+  /// invalid token, or HTTP 404 on older servers.
+  Future<WorkNodeGitConfig> updateNodeGitConfig({
+    String? token,
+    bool keepExistingToken = false,
+    String? authorName,
+    String? email,
+    String? gitHost,
+    String? apiBase,
+    bool? preferHttps,
+    bool? configureGhCli,
+    bool verify = true,
+    bool allowUnverified = false,
+  }) async {
+    final data = await _requestJson(
+      'PUT',
+      '/api/v1/node/git',
+      body: <String, dynamic>{
+        if (token != null) 'token': token.trim(),
+        if (keepExistingToken) 'keep_existing_token': true,
+        if (authorName != null) 'author_name': authorName.trim(),
+        if (email != null) 'email': email.trim(),
+        if (gitHost != null) 'git_host': gitHost.trim(),
+        if (apiBase != null) 'api_base': apiBase.trim(),
+        'prefer_https': ?preferHttps,
+        'configure_gh_cli': ?configureGhCli,
+        'verify': verify,
+        'allow_unverified': allowUnverified,
+      },
+      timeout: const Duration(seconds: 25),
+    );
+    return WorkNodeGitConfig.fromJson(asMap(data));
+  }
+
+  /// Clears cloud-persisted GitHub credentials across all contributor buckets via
+  /// `DELETE /api/v1/node/git`.
+  Future<WorkNodeGitConfig> clearNodeGitConfig() async {
+    final data = await _requestJson('DELETE', '/api/v1/node/git');
+    return WorkNodeGitConfig.fromJson(asMap(data));
+  }
+
+  /// Runs the 4-stage cloud Git diagnostic (`git_binary`, `git_identity`,
+  /// `github_token`, `git_remote`) via `POST /api/v1/node/git/check`.
+  Future<WorkNodeGitCheckResult> checkNodeGitConfig({String? candidateToken}) async {
+    final trimmed = candidateToken?.trim() ?? '';
+    final data = await _requestJson(
+      'POST',
+      '/api/v1/node/git/check',
+      body: trimmed.isEmpty ? const <String, dynamic>{} : {'token': trimmed},
+      timeout: const Duration(seconds: 40),
+    );
+    return WorkNodeGitCheckResult.fromJson(asMap(data));
+  }
+
+  /// Attempts non-interactive Git installation on the remote node via
+  /// `POST /api/v1/node/git/install`.
+  Future<Map<String, dynamic>> installNodeGit() async {
+    final data = await _requestJson(
+      'POST',
+      '/api/v1/node/git/install',
+      body: const <String, dynamic>{},
+      timeout: const Duration(seconds: 120),
+    );
+    return asMap(data);
+  }
+
   Future<WorkSyncResponse> syncSnapshot(WorkEnvelopeV1 envelope) async {
     final data = await _requestJson('POST', '/api/v1/sync/snapshot', body: envelope.toJson());
     return WorkSyncResponse.fromJson(asMap(data));

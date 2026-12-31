@@ -4985,6 +4985,267 @@ String canonicalWorkModelRef(AppSettings settings, String rawRef) {
   return trimmed;
 }
 
+/// Cloud-persisted Git identity, GitHub PAT metadata, and runtime environment
+/// status returned by `GET /api/v1/node/git`.
+class WorkNodeGitConfig {
+  const WorkNodeGitConfig({
+    this.hasToken = false,
+    this.maskedToken = '',
+    this.tokenFingerprint = '',
+    this.tokenKind = '',
+    this.authorName = '',
+    this.email = '',
+    this.username = '',
+    this.gitHost = 'github.com',
+    this.apiBase = '',
+    this.preferHttps = true,
+    this.configureGhCli = true,
+    this.cloudManaged = false,
+    this.verifiedLogin = '',
+    this.verifiedName = '',
+    this.verifiedAvatarUrl = '',
+    this.verifiedScopes = const [],
+    this.tokenValid,
+    this.tokenExpiresAt = '',
+    this.lastCheckedAt = 0,
+    this.lastCheckError = '',
+    this.updatedAt = 0,
+    this.updatedByDevice = '',
+    this.gitInstalled = false,
+    this.gitVersion = '',
+    this.gitPath = '',
+    this.ghInstalled = false,
+    this.ghVersion = '',
+    this.isolationDir = '',
+    this.canAutoInstallGit = false,
+  });
+
+  final bool hasToken;
+  final String maskedToken;
+  final String tokenFingerprint;
+  final String tokenKind;
+  final String authorName;
+  final String email;
+  final String username;
+  final String gitHost;
+  final String apiBase;
+  final bool preferHttps;
+  final bool configureGhCli;
+  final bool cloudManaged;
+  final String verifiedLogin;
+  final String verifiedName;
+  final String verifiedAvatarUrl;
+  final List<String> verifiedScopes;
+  final bool? tokenValid;
+  final String tokenExpiresAt;
+  final int lastCheckedAt;
+  final String lastCheckError;
+  final int updatedAt;
+  final String updatedByDevice;
+  final bool gitInstalled;
+  final String gitVersion;
+  final String gitPath;
+  final bool ghInstalled;
+  final String ghVersion;
+  final String isolationDir;
+  final bool canAutoInstallGit;
+
+  String get effectiveLogin => verifiedLogin.trim().isNotEmpty ? verifiedLogin.trim() : username.trim();
+  bool get isTokenInvalid => tokenValid == false;
+  bool get isReady => gitInstalled && hasToken && tokenValid != false;
+
+  WorkNodeGitConfig copyWith({
+    bool? hasToken,
+    String? maskedToken,
+    String? tokenFingerprint,
+    String? tokenKind,
+    String? authorName,
+    String? email,
+    String? username,
+    String? gitHost,
+    String? apiBase,
+    bool? preferHttps,
+    bool? configureGhCli,
+    bool? cloudManaged,
+    String? verifiedLogin,
+    String? verifiedName,
+    String? verifiedAvatarUrl,
+    List<String>? verifiedScopes,
+    bool? tokenValid,
+    bool clearTokenValid = false,
+    String? tokenExpiresAt,
+    int? lastCheckedAt,
+    String? lastCheckError,
+    int? updatedAt,
+    String? updatedByDevice,
+    bool? gitInstalled,
+    String? gitVersion,
+    String? gitPath,
+    bool? ghInstalled,
+    String? ghVersion,
+    String? isolationDir,
+    bool? canAutoInstallGit,
+  }) => WorkNodeGitConfig(
+    hasToken: hasToken ?? this.hasToken,
+    maskedToken: maskedToken ?? this.maskedToken,
+    tokenFingerprint: tokenFingerprint ?? this.tokenFingerprint,
+    tokenKind: tokenKind ?? this.tokenKind,
+    authorName: authorName ?? this.authorName,
+    email: email ?? this.email,
+    username: username ?? this.username,
+    gitHost: gitHost ?? this.gitHost,
+    apiBase: apiBase ?? this.apiBase,
+    preferHttps: preferHttps ?? this.preferHttps,
+    configureGhCli: configureGhCli ?? this.configureGhCli,
+    cloudManaged: cloudManaged ?? this.cloudManaged,
+    verifiedLogin: verifiedLogin ?? this.verifiedLogin,
+    verifiedName: verifiedName ?? this.verifiedName,
+    verifiedAvatarUrl: verifiedAvatarUrl ?? this.verifiedAvatarUrl,
+    verifiedScopes: verifiedScopes ?? this.verifiedScopes,
+    tokenValid: clearTokenValid ? null : (tokenValid ?? this.tokenValid),
+    tokenExpiresAt: tokenExpiresAt ?? this.tokenExpiresAt,
+    lastCheckedAt: lastCheckedAt ?? this.lastCheckedAt,
+    lastCheckError: lastCheckError ?? this.lastCheckError,
+    updatedAt: updatedAt ?? this.updatedAt,
+    updatedByDevice: updatedByDevice ?? this.updatedByDevice,
+    gitInstalled: gitInstalled ?? this.gitInstalled,
+    gitVersion: gitVersion ?? this.gitVersion,
+    gitPath: gitPath ?? this.gitPath,
+    ghInstalled: ghInstalled ?? this.ghInstalled,
+    ghVersion: ghVersion ?? this.ghVersion,
+    isolationDir: isolationDir ?? this.isolationDir,
+    canAutoInstallGit: canAutoInstallGit ?? this.canAutoInstallGit,
+  );
+
+  factory WorkNodeGitConfig.fromJson(Map<String, dynamic> j) {
+    final host = asStr(j['git_host']).trim();
+    return WorkNodeGitConfig(
+      hasToken: asBool(j['has_token']),
+      maskedToken: asStr(j['masked_token']),
+      tokenFingerprint: asStr(j['token_fingerprint']),
+      tokenKind: asStr(j['token_kind']),
+      authorName: asStr(j['author_name']),
+      email: asStr(j['email']),
+      username: asStr(j['username']),
+      gitHost: host.isEmpty ? 'github.com' : host,
+      apiBase: asStr(j['api_base']),
+      preferHttps: asBool(j['prefer_https'], true),
+      configureGhCli: asBool(j['configure_gh_cli'], true),
+      cloudManaged: asBool(j['cloud_managed']),
+      verifiedLogin: asStr(j['verified_login']),
+      verifiedName: asStr(j['verified_name']),
+      verifiedAvatarUrl: asStr(j['verified_avatar_url']),
+      verifiedScopes: asList(j['verified_scopes']).map((e) => asStr(e).trim()).where((e) => e.isNotEmpty).toList(),
+      tokenValid: j['token_valid'] == null ? null : asBool(j['token_valid']),
+      tokenExpiresAt: asStr(j['token_expires_at']),
+      lastCheckedAt: asInt(j['last_checked_at']),
+      lastCheckError: asStr(j['last_check_error']),
+      updatedAt: asInt(j['updated_at']),
+      updatedByDevice: asStr(j['updated_by_device']),
+      gitInstalled: asBool(j['git_installed']),
+      gitVersion: asStr(j['git_version']),
+      gitPath: asStr(j['git_path']),
+      ghInstalled: asBool(j['gh_installed']),
+      ghVersion: asStr(j['gh_version']),
+      isolationDir: asStr(j['isolation_dir']),
+      canAutoInstallGit: asBool(j['can_auto_install_git']),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'has_token': hasToken,
+    'masked_token': maskedToken,
+    'token_fingerprint': tokenFingerprint,
+    'token_kind': tokenKind,
+    'author_name': authorName,
+    'email': email,
+    'username': username,
+    'git_host': gitHost,
+    'api_base': apiBase,
+    'prefer_https': preferHttps,
+    'configure_gh_cli': configureGhCli,
+    'cloud_managed': cloudManaged,
+    'verified_login': verifiedLogin,
+    'verified_name': verifiedName,
+    'verified_avatar_url': verifiedAvatarUrl,
+    'verified_scopes': verifiedScopes,
+    'token_valid': ?tokenValid,
+    'token_expires_at': tokenExpiresAt,
+    'last_checked_at': lastCheckedAt,
+    'last_check_error': lastCheckError,
+    'updated_at': updatedAt,
+    'updated_by_device': updatedByDevice,
+    'git_installed': gitInstalled,
+    'git_version': gitVersion,
+    'git_path': gitPath,
+    'gh_installed': ghInstalled,
+    'gh_version': ghVersion,
+    'isolation_dir': isolationDir,
+    'can_auto_install_git': canAutoInstallGit,
+  };
+}
+
+/// Single diagnostic stage inside [WorkNodeGitCheckResult].
+class WorkNodeGitCheckItem {
+  const WorkNodeGitCheckItem({
+    required this.id,
+    required this.label,
+    required this.status,
+    this.detail = '',
+    this.hint = '',
+  });
+
+  final String id;
+  final String label;
+
+  /// One of `ok`, `warning`, `error`, or `skipped`.
+  final String status;
+  final String detail;
+  final String hint;
+
+  bool get isOk => status == 'ok';
+  bool get isWarning => status == 'warning';
+  bool get isError => status == 'error';
+  bool get isSkipped => status == 'skipped';
+
+  factory WorkNodeGitCheckItem.fromJson(Map<String, dynamic> j) => WorkNodeGitCheckItem(
+    id: asStr(j['id']),
+    label: asStr(j['label']),
+    status: asStr(j['status'], 'skipped').trim().toLowerCase(),
+    detail: asStr(j['detail']),
+    hint: asStr(j['hint']),
+  );
+
+  Map<String, dynamic> toJson() => {'id': id, 'label': label, 'status': status, 'detail': detail, 'hint': hint};
+}
+
+/// Full diagnostic response returned by `POST /api/v1/node/git/check`.
+class WorkNodeGitCheckResult {
+  const WorkNodeGitCheckResult({required this.ok, this.summary = '', this.checks = const [], this.config});
+
+  final bool ok;
+  final String summary;
+  final List<WorkNodeGitCheckItem> checks;
+  final WorkNodeGitConfig? config;
+
+  factory WorkNodeGitCheckResult.fromJson(Map<String, dynamic> j) {
+    final rawConfig = asMapOrNull(j['config']);
+    return WorkNodeGitCheckResult(
+      ok: asBool(j['ok']),
+      summary: asStr(j['summary']),
+      checks: mapList(j['checks'], WorkNodeGitCheckItem.fromJson),
+      config: rawConfig == null || rawConfig.isEmpty ? null : WorkNodeGitConfig.fromJson(rawConfig),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'ok': ok,
+    'summary': summary,
+    'checks': [for (final c in checks) c.toJson()],
+    if (config != null) 'config': config!.toJson(),
+  };
+}
+
 int? _normalizeEpochMs(int? raw) {
   if (raw == null || raw <= 0) return raw;
   return raw < 1000000000000 ? raw * 1000 : raw;

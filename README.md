@@ -239,7 +239,7 @@ All three single-agent instances coexist cleanly on the same host with separate 
 | **Android** | `MewHub-<version>-android-arm64-v8a.apk` | Most modern phones; use `*-universal.apk` if unsure (`.aab` also published) |
 | **iOS** | `MewHub-<version>-ios-unsigned.ipa` | Unsigned — sideload via AltStore, SideStore, Sideloadly, or TrollStore |
 | **Windows x64** | `MewHub-<version>-windows-x64.zip` | Portable ZIP — extract and run |
-| **Linux x64** | `MewHub-<version>-linux-x64.tar.gz` | Includes `bundle/`, `mewhub.desktop`, and `icon.png` |
+| **Linux x64** | `MewHub-<version>-linux-amd64.deb` / `MewHub-<version>-linux-x64.tar.gz` | Debian/Ubuntu `.deb` package, or portable bundle with `mewhub` launcher, `install.sh`, `mewhub.desktop`, and icon |
 | **macOS** | `MewHub-<version>-macos.zip` | Unsigned `MewHub.app` — first launch: right-click → **Open**, or run `xattr -cr MewHub.app` |
 
 **Remote Work Mode Server (Linux / macOS):** Recommended via in-app **SSH Auto-Deploy**, or install directly on your server:

@@ -87,6 +87,7 @@ type Server struct {
 	engines         *engine.Registry
 	notifier        *notify.Dispatcher
 	previews        *workspace.PreviewManager
+	gitRuntime      *workspace.GitRuntimeManager
 	metrics         *metrics.Collector
 	sandboxProbe    sandbox.ProbeResult
 	loopBreaker     *sandbox.LoopBreaker
@@ -181,7 +182,7 @@ func NewServer(opts Options) *Server {
 		opts.Engines.Register(&engine.MockAdapter{})
 	}
 	if opts.PackVersion == "" {
-		opts.PackVersion = "2.9.2"
+		opts.PackVersion = "2.9.3"
 	}
 
 	collector := metrics.NewCollector(metrics.Options{
@@ -286,11 +287,15 @@ func NewServer(opts Options) *Server {
 			s.updater.SetOpenCodeVersion(s.openCodeVersion)
 		}
 	}
+	if opts.Paths.RuntimesDir != "" {
+		s.gitRuntime = workspace.NewGitRuntimeManager(filepath.Join(opts.Paths.RuntimesDir, "_git"))
+	}
 	s.registerRoutes()
 	s.normalizeLegacySessionWorkspaces()
 	s.recoverOrphanedSessionStates()
 	s.pruneStaleEmptySessions(titleGenStaleEmpty)
 	s.materializeVaultSkills()
+	s.syncGitRuntime()
 	s.maybeBackfillMissingTitles()
 	return s
 }
@@ -669,6 +674,7 @@ func (s *Server) CapabilitiesPayload() map[string]any {
 		"full_bypass_policy",
 		"skills_crud_v1",
 		"github_git_ops_v1",
+		"cloud_git_config_v1",
 		"node_metrics_v1",
 		"storage_mgmt_v1",
 		"auto_update_v1",
@@ -730,6 +736,11 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("PUT /api/v1/node/config", s.requireAuth(s.handleUpdateNodeConfig))
 	s.mux.HandleFunc("PATCH /api/v1/node/config", s.requireAuth(s.handleUpdateNodeConfig))
 	s.mux.HandleFunc("GET /api/v1/node/metrics", s.requireAuth(s.handleNodeMetrics))
+	s.mux.HandleFunc("GET /api/v1/node/git", s.requireAuth(s.handleGetNodeGitConfig))
+	s.mux.HandleFunc("PUT /api/v1/node/git", s.requireAuth(s.handlePutNodeGitConfig))
+	s.mux.HandleFunc("DELETE /api/v1/node/git", s.requireAuth(s.handleDeleteNodeGitConfig))
+	s.mux.HandleFunc("POST /api/v1/node/git/check", s.requireAuth(s.handleCheckNodeGitConfig))
+	s.mux.HandleFunc("POST /api/v1/node/git/install", s.requireAuth(s.handleInstallNodeGit))
 	s.mux.HandleFunc("GET /api/v1/capabilities", s.requireAuth(s.handleCapabilities))
 	s.mux.HandleFunc("GET /api/v1/devices", s.requireAuth(s.handleListDevices))
 	s.mux.HandleFunc("DELETE /api/v1/devices/{device_id}", s.requireAuth(s.handleRevokeDevice))
@@ -1886,6 +1897,7 @@ func (s *Server) ensureWorkerForTurn(ctx context.Context, sess *protocol.Session
 		SkillsDirs:       s.collectSkillsDirs(sess.WorkspaceID, workPath),
 		ApprovalTimeout:  time.Duration(s.cfg.ApprovalTimeoutSec) * time.Second,
 		IdleSleepTimeout: time.Duration(s.cfg.IdleSleepSec) * time.Second,
+		GitEnv:           s.currentGitSubprocessEnv(),
 	}
 
 	worker, err := adapter.StartWorker(ctx, lcfg, engine.Callbacks{

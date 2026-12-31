@@ -826,6 +826,7 @@ void main() {
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
+      await disposeStoresInTest(tester);
     });
 
     testWidgets('ProviderDetailPage shows setup CTA without nodes and interactive sync chips with nodes', (

@@ -634,6 +634,9 @@ func BuildOpenCodeSubprocessEnv(cfg LaunchConfig, opencodeHome, stateDir string)
 		"NO_PROXY=127.0.0.1,localhost,::1,*.mewhub.internal",
 		"no_proxy=127.0.0.1,localhost,::1,*.mewhub.internal",
 	)
+	if len(cfg.GitEnv) > 0 {
+		env = append(env, cfg.GitEnv...)
+	}
 	return env
 }
 

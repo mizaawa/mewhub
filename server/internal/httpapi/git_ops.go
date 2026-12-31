@@ -25,10 +25,16 @@ func (s *Server) resolveGitAuth(ephemeralToken string) workspace.GitAuth {
 		UpstreamProxy: s.cfg.UpstreamProxy,
 	}
 	if s.vault != nil {
-		if entry, ok := s.vault.GetGitHubAuth(); ok {
+		if entry, ok := s.vault.GetGitHubAuthConfig(); ok {
 			ga.Token = strings.TrimSpace(entry.Token)
-			ga.Username = strings.TrimSpace(entry.Username)
+			ga.AuthorName = strings.TrimSpace(entry.AuthorName)
+			ga.Username = firstNonEmpty(strings.TrimSpace(entry.VerifiedLogin), strings.TrimSpace(entry.Username))
 			ga.Email = strings.TrimSpace(entry.Email)
+			ga.GitHost = strings.TrimSpace(entry.GitHost)
+			if entry.PreferHTTPS != nil {
+				v := *entry.PreferHTTPS
+				ga.PreferHTTPS = &v
+			}
 		}
 	}
 	if tok := strings.TrimSpace(ephemeralToken); tok != "" {
@@ -219,7 +225,7 @@ func (s *Server) handleWorkspaceGitCommit(w http.ResponseWriter, r *http.Request
 		return
 	}
 	ga := s.resolveGitAuth("")
-	res, err := workspace.GitCommit(r.Context(), ws.Path, req.Message, ga.Username, ga.Email)
+	res, err := workspace.GitCommit(r.Context(), ws.Path, req.Message, firstNonEmpty(ga.AuthorName, ga.Username), ga.Email)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, s.scrubErrorText(err.Error(), ""))
 		return
@@ -382,7 +388,7 @@ func (s *Server) handleWorkspaceGitSync(w http.ResponseWriter, r *http.Request, 
 			writeError(w, http.StatusBadRequest, s.scrubErrorText(err.Error(), req.GitHubToken))
 			return
 		}
-		commitRes, err = workspace.GitCommit(r.Context(), ws.Path, msg, ga.Username, ga.Email)
+		commitRes, err = workspace.GitCommit(r.Context(), ws.Path, msg, firstNonEmpty(ga.AuthorName, ga.Username), ga.Email)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, s.scrubErrorText(err.Error(), req.GitHubToken))
 			return

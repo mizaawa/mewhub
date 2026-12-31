@@ -73,6 +73,7 @@ type LaunchConfig struct {
 	ApprovalTimeout  time.Duration
 	IdleSleepTimeout time.Duration
 	ExtraEnv         []string
+	GitEnv           []string
 }
 
 // TurnRequest starts a new agent turn.
@@ -586,6 +587,9 @@ func BuildSubprocessEnv(cfg LaunchConfig) []string {
 	if !sandbox.IsFullBypassPolicy(cfg.ApprovalPolicy) && !cfg.SandboxNetwork {
 		env = append(env, "CODEX_SANDBOX_NETWORK_DISABLED=1")
 	}
+	if len(cfg.GitEnv) > 0 {
+		env = append(env, cfg.GitEnv...)
+	}
 	return env
 }
 
@@ -1088,6 +1092,9 @@ func BuildClaudeSubprocessEnv(cfg LaunchConfig, claudeConfigDir, modelOverride, 
 	}
 	if sandbox.IsFullBypassPolicy(effectivePolicy) {
 		env = append(env, "IS_SANDBOX=1")
+	}
+	if len(cfg.GitEnv) > 0 {
+		env = append(env, cfg.GitEnv...)
 	}
 	return env
 }

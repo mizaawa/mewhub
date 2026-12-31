@@ -121,13 +121,13 @@ String buildSetupGuideSummary({bool zh = true, WorkDeployAgent? agent}) {
       : ' (default port :${agent.defaultPort})';
   if (zh) {
     return '''1. 在你的 Linux / macOS / WSL2 服务器 SSH 终端中粘贴并运行上方一键安装命令$portHintZh。
-2. 安装脚本会自动补齐依赖并从 GitHub Release 下载统一拓展包（内置 mewhubd 与 $agentLabelZh）。
+2. 安装脚本会自动检测并安装缺失的 Git 与运行依赖，并从 GitHub Release 下载统一拓展包（内置 mewhubd 与 $agentLabelZh）。
 3. 安装完成后，终端会输出「服务器地址」「访问密钥（mew_live_...）」「证书短指纹」以及配对二维码。
 4. 在本页面点击「扫码配对」或手动填写地址与密钥，核对证书指纹后即可安全连接并选择性同步本地模型配置。
 5. 如需防火墙放行、Nginx/Caddy 反代、Docker 隔离、国内镜像或离线升级说明，请点击打开 GitHub 完整教程。''';
   }
   return '''1. Paste and run the one-line install command above in your Linux / macOS / WSL2 server SSH terminal$portHintEn.
-2. The script automatically installs missing tools and fetches the unified GitHub Release WorkPack (mewhubd + $agentLabelEn).
+2. The script automatically detects and installs missing Git and runtime tools, then fetches the unified GitHub Release WorkPack (mewhubd + $agentLabelEn).
 3. Once finished, the terminal prints the server address, high-entropy access secret (mew_live_...), short TLS fingerprint, and pairing QR code.
 4. Scan the QR code here or enter the address and secret manually, verify the certificate fingerprint, and choose which local providers to sync.
 5. Open the GitHub tutorial for firewall rules, reverse proxies, Docker isolation, mirror acceleration, and offline updates.''';

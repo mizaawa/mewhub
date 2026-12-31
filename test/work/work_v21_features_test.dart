@@ -2,9 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mewhub/core/desktop_secret_vault.dart';
 import 'package:mewhub/core/i18n.dart';
 import 'package:mewhub/core/paths.dart';
 import 'package:mewhub/data/database.dart';
@@ -379,13 +381,27 @@ void main() {
         expect(rawSettings, isNot(contains(token)));
 
         const secure = FlutterSecureStorage();
-        final chatSecrets = await secure.read(key: 'mewhub.secrets.v1') ?? '';
+        final useDesktopVault = !kIsWeb && (Platform.isLinux || Platform.isWindows);
+        final desktopVault = useDesktopVault ? DesktopSecretVault(supportDir: AppPaths.support.path) : null;
+        final chatSecrets =
+            (useDesktopVault
+                ? await desktopVault!.read('mewhub.secrets.v1')
+                : await secure.read(key: 'mewhub.secrets.v1')) ??
+            '';
         expect(chatSecrets, isNot(contains(token)));
 
-        final workSecretsRaw = await secure.read(key: 'mewhub.work.secrets.v1');
+        final workSecretsRaw = useDesktopVault
+            ? await desktopVault!.read('mewhub.work.secrets.v1')
+            : await secure.read(key: 'mewhub.work.secrets.v1');
         expect(workSecretsRaw, isNotNull);
         final workSecretsMap = jsonDecode(workSecretsRaw!) as Map<String, dynamic>;
         expect(workSecretsMap['githubToken'], token);
+        if (useDesktopVault) {
+          expect(await secure.read(key: 'mewhub.work.secrets.v1'), isNull);
+          expect(await secure.read(key: DesktopSecretVault.masterKeyName), isNotNull);
+          final rawVaultFile = await desktopVault!.vaultFile.readAsString();
+          expect(rawVaultFile, isNot(contains(token)));
+        }
 
         final syncService = WorkSyncService();
         final node = WorkNode(id: 'node-gh', name: 'GH Node', address: '127.0.0.1');

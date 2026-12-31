@@ -767,16 +767,21 @@ class SettingsGroup extends StatelessWidget {
                   ],
                 ),
               ),
-            DecoratedBox(
-              decoration: BoxDecoration(borderRadius: MewRadius.rLg, boxShadow: dark ? null : MewShadows.soft(context)),
-              child: Card(
-                color: mew.cardSurface,
-                clipBehavior: Clip.antiAlias,
-                shape: RoundedRectangleBorder(
+            RepaintBoundary(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
                   borderRadius: MewRadius.rLg,
-                  side: BorderSide(color: mew.cardBorder.withValues(alpha: dark ? 0.88 : 0.92), width: 0.85),
+                  boxShadow: dark ? null : MewShadows.soft(context),
                 ),
-                child: Column(children: items),
+                child: Card(
+                  color: mew.cardSurface,
+                  clipBehavior: Clip.hardEdge,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: MewRadius.rLg,
+                    side: BorderSide(color: mew.cardBorder.withValues(alpha: dark ? 0.88 : 0.92), width: 0.85),
+                  ),
+                  child: Column(children: items),
+                ),
               ),
             ),
             if (footer != null)

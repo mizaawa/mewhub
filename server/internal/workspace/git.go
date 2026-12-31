@@ -25,8 +25,20 @@ const (
 type GitAuth struct {
 	Token         string
 	Username      string
+	AuthorName    string
 	Email         string
+	GitHost       string
+	PreferHTTPS   *bool
 	UpstreamProxy string
+}
+
+// EffectivePreferHTTPS reports whether SSH remotes should be rewritten to HTTPS
+// when a token is configured (defaults to true).
+func (a GitAuth) EffectivePreferHTTPS() bool {
+	if a.PreferHTTPS == nil {
+		return true
+	}
+	return *a.PreferHTTPS
 }
 
 // GitBranchInfo represents a local or remote branch returned by GitBranches.
@@ -802,17 +814,19 @@ func GitCommit(ctx context.Context, root, message, authorName, authorEmail strin
 		return nil, errors.New("commit message is required")
 	}
 	var prefixArgs []string
-	if out, err := runGit(ctx, root, nil, nil, "config", "--get", "user.name"); err != nil || strings.TrimSpace(out) == "" {
-		if strings.TrimSpace(authorName) == "" {
-			authorName = "MewHub"
+	if out, err := runGit(ctx, root, nil, nil, "config", "--local", "--get", "user.name"); err != nil || strings.TrimSpace(out) == "" {
+		if strings.TrimSpace(authorName) != "" {
+			prefixArgs = append(prefixArgs, "-c", "user.name="+strings.TrimSpace(authorName))
+		} else if gout, gerr := runGit(ctx, root, nil, nil, "config", "--get", "user.name"); gerr != nil || strings.TrimSpace(gout) == "" {
+			prefixArgs = append(prefixArgs, "-c", "user.name=MewHub")
 		}
-		prefixArgs = append(prefixArgs, "-c", "user.name="+strings.TrimSpace(authorName))
 	}
-	if out, err := runGit(ctx, root, nil, nil, "config", "--get", "user.email"); err != nil || strings.TrimSpace(out) == "" {
-		if strings.TrimSpace(authorEmail) == "" {
-			authorEmail = "mewhub@local"
+	if out, err := runGit(ctx, root, nil, nil, "config", "--local", "--get", "user.email"); err != nil || strings.TrimSpace(out) == "" {
+		if strings.TrimSpace(authorEmail) != "" {
+			prefixArgs = append(prefixArgs, "-c", "user.email="+strings.TrimSpace(authorEmail))
+		} else if gout, gerr := runGit(ctx, root, nil, nil, "config", "--get", "user.email"); gerr != nil || strings.TrimSpace(gout) == "" {
+			prefixArgs = append(prefixArgs, "-c", "user.email=mewhub@local")
 		}
-		prefixArgs = append(prefixArgs, "-c", "user.email="+strings.TrimSpace(authorEmail))
 	}
 	args := append(prefixArgs, "commit", "-m", msg)
 	if _, err := runGit(ctx, root, nil, nil, args...); err != nil {
@@ -1090,6 +1104,16 @@ func withAskPassEnv(auth GitAuth) ([]string, func(), error) {
 		"MEWHUB_GIT_USER="+user,
 		"MEWHUB_GIT_TOKEN="+tok,
 	)
+	if auth.EffectivePreferHTTPS() {
+		host := SanitizeGitHost(auth.GitHost)
+		env = append(env,
+			"GIT_CONFIG_COUNT=2",
+			"GIT_CONFIG_KEY_0=url.https://"+host+"/.insteadOf",
+			"GIT_CONFIG_VALUE_0=git@"+host+":",
+			"GIT_CONFIG_KEY_1=url.https://"+host+"/.insteadOf",
+			"GIT_CONFIG_VALUE_1=ssh://git@"+host+"/",
+		)
+	}
 	return env, func() { _ = os.Remove(scriptPath) }, nil
 }
 

@@ -29,7 +29,7 @@ import (
 )
 
 var (
-	version         = "2.9.2"
+	version         = "2.9.3"
 	codexVersion    = "0.180.0"
 	globalAgentFlag = ""
 )

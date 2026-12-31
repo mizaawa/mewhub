@@ -239,7 +239,7 @@ flowchart LR
 | **Android** | `MewHub-<version>-android-arm64-v8a.apk` | 大多数の端末向け。迷ったら `*-universal.apk`（`.aab` も配布） |
 | **iOS** | `MewHub-<version>-ios-unsigned.ipa` | 未署名。AltStore / SideStore / Sideloadly / TrollStore で署名して導入 |
 | **Windows x64** | `MewHub-<version>-windows-x64.zip` | ポータブル ZIP（展開してそのまま起動） |
-| **Linux x64** | `MewHub-<version>-linux-x64.tar.gz` | `bundle/`・`mewhub.desktop`・`icon.png` を同梱 |
+| **Linux x64** | `MewHub-<version>-linux-amd64.deb` / `MewHub-<version>-linux-x64.tar.gz` | Debian/Ubuntu 用 `.deb` パッケージ、または `mewhub` ランチャー・`install.sh`・`mewhub.desktop`・アイコン同梱のポータブル版 |
 | **macOS** | `MewHub-<version>-macos.zip` | 未署名 `MewHub.app`。初回起動は右クリック → **開く**、または `xattr -cr MewHub.app` を実行 |
 
 **リモートワークモードサーバー（Linux / macOS）：** アプリ内の **SSH 自動デプロイ** を推奨しますが、サーバー上で直接実行することも可能です：

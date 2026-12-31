@@ -2,7 +2,7 @@ name: mewhub
 description: "MewHub - an elegant multi-provider AI chat & remote work client for Android, iOS, Windows, Linux & macOS."
 publish_to: 'none'
 
-version: 2.9.2+20902
+version: 2.9.3+20903
 
 environment:
   sdk: ^3.13.0

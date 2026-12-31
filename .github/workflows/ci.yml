@@ -197,18 +197,102 @@ jobs:
       - name: Build Linux release
         run: flutter build linux --release --build-number=${{ github.run_number }}
 
-      - name: Package Linux bundle
+      - name: Package Linux bundle & .deb
+        shell: bash
         run: |
+          set -euo pipefail
+          BUNDLE_DIR="build/linux/x64/release/bundle"
+          PLUGIN_SO="${BUNDLE_DIR}/lib/libflutter_secure_storage_linux_plugin.so"
+          if [ -f "$PLUGIN_SO" ]; then
+            while read -r soname arrow resolved _; do
+              if [ "$arrow" = "=>" ] && [ -f "$resolved" ]; then
+                case "$soname" in
+                  libjsoncpp.so*|libsecret-1.so*)
+                    echo "Bundling $soname from $resolved"
+                    cp -L "$resolved" "${BUNDLE_DIR}/lib/${soname}"
+                    ;;
+                esac
+              fi
+            done < <(ldd "$PLUGIN_SO")
+          else
+            echo "::warning::${PLUGIN_SO} not found; skipping libjsoncpp/libsecret bundling"
+          fi
+
+          VERSION="$(sed -n 's/^version:[[:space:]]*\([^+[:space:]]*\).*/\1/p' pubspec.yaml | head -n1)"
+          VERSION="${VERSION:-0.0.0}"
+
+          bash -n linux/packaging/mewhub-launch.sh linux/packaging/install.sh linux/packaging/uninstall.sh
+
+          rm -rf linux-stage deb-root
           mkdir -p linux-stage/bundle
-          cp -a build/linux/x64/release/bundle/. linux-stage/bundle/
+          cp -a "${BUNDLE_DIR}/." linux-stage/bundle/
+          cp linux/packaging/mewhub-launch.sh linux-stage/mewhub
+          cp linux/packaging/install.sh linux-stage/install.sh
+          cp linux/packaging/uninstall.sh linux-stage/uninstall.sh
+          chmod 0755 linux-stage/mewhub linux-stage/install.sh linux-stage/uninstall.sh
           cp linux/packaging/mewhub.desktop linux-stage/mewhub.desktop
           cp linux/packaging/mewhub.png linux-stage/mewhub.png
           tar -czf MewHub-linux-x64.tar.gz -C linux-stage .
 
+          mkdir -p deb-root/DEBIAN \
+            deb-root/opt/mewhub-client/bundle \
+            deb-root/usr/bin \
+            deb-root/usr/share/applications \
+            deb-root/usr/share/icons/hicolor/256x256/apps
+          chmod 0755 deb-root/DEBIAN
+          cp -a "${BUNDLE_DIR}/." deb-root/opt/mewhub-client/bundle/
+          cp linux/packaging/mewhub-launch.sh deb-root/opt/mewhub-client/mewhub
+          chmod 0755 deb-root/opt/mewhub-client/mewhub
+          ln -s /opt/mewhub-client/mewhub deb-root/usr/bin/mewhub
+          cp linux/packaging/mewhub.png deb-root/usr/share/icons/hicolor/256x256/apps/mewhub.png
+          chmod 0644 deb-root/usr/share/icons/hicolor/256x256/apps/mewhub.png
+          cat > deb-root/usr/share/applications/mewhub.desktop <<'EOF'
+          [Desktop Entry]
+          Type=Application
+          Version=1.0
+          Name=MewHub
+          Comment=MewHub AI Chat & Remote Work Client
+          Exec=/usr/bin/mewhub %U
+          Icon=mewhub
+          Terminal=false
+          Categories=Utility;Development;Network;
+          StartupWMClass=mewhub
+          EOF
+          chmod 0644 deb-root/usr/share/applications/mewhub.desktop
+          cat > deb-root/DEBIAN/control <<EOF
+          Package: mewhub
+          Version: ${VERSION}
+          Section: utils
+          Priority: optional
+          Architecture: amd64
+          Maintainer: Mizaawa <https://github.com/mizaawa/mewhub>
+          Depends: libc6, libgtk-3-0 | libgtk-3-0t64, libglib2.0-0 | libglib2.0-0t64
+          Recommends: xdg-utils, libsecret-1-0
+          Description: MewHub AI Chat & Remote Work Client
+          EOF
+          chmod 0644 deb-root/DEBIAN/control
+          for hook in postinst postrm; do
+            cat > "deb-root/DEBIAN/${hook}" <<'EOF'
+          #!/bin/sh
+          set -e
+          if command -v update-desktop-database >/dev/null 2>&1; then
+            update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
+          fi
+          if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+            gtk-update-icon-cache -f -t /usr/share/icons/hicolor >/dev/null 2>&1 || true
+          fi
+          exit 0
+          EOF
+            chmod 0755 "deb-root/DEBIAN/${hook}"
+          done
+          dpkg-deb --build --root-owner-group deb-root MewHub-linux-amd64.deb
+
       - uses: actions/upload-artifact@v7
         with:
           name: linux-x64-${{ github.sha }}
-          path: MewHub-linux-x64.tar.gz
+          path: |
+            MewHub-linux-x64.tar.gz
+            MewHub-linux-amd64.deb
           retention-days: 7
 
   macos:

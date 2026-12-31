@@ -68,12 +68,21 @@ class _ChatDrawerState extends State<ChatDrawer> {
   }
 
   void _navigate(String route) {
-    _close();
+    FocusManager.instance.primaryFocus?.unfocus();
+    final navigator = Navigator.of(context);
+    if (!widget.embedded) {
+      final scaffold = Scaffold.maybeOf(context);
+      if (scaffold != null && scaffold.isDrawerOpen) {
+        scaffold.closeDrawer();
+      } else {
+        navigator.maybePop();
+      }
+    }
     if (route == '/favorites') {
-      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const BookmarksPage()));
+      navigator.push(MaterialPageRoute<void>(builder: (_) => const BookmarksPage()));
       return;
     }
-    Navigator.of(context).pushNamed(route);
+    navigator.pushNamed(route);
   }
 
   Future<void> _createFolder(AppState app) async {

@@ -792,7 +792,7 @@ func (s *Server) handleSyncSnapshot(w http.ResponseWriter, r *http.Request, dev 
 		return
 	}
 	for i := range entities {
-		if strings.TrimSpace(entities[i].WriterDevice) == "" {
+		if w := strings.TrimSpace(entities[i].WriterDevice); w == "" || w == "_cloud_node" {
 			entities[i].WriterDevice = dev.DeviceID
 		}
 	}
@@ -803,6 +803,7 @@ func (s *Server) handleSyncSnapshot(w http.ResponseWriter, r *http.Request, dev 
 			return
 		}
 		s.materializeVaultSkills()
+		s.syncGitRuntime()
 		s.maybeBackfillMissingTitles()
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":        true,
@@ -818,6 +819,7 @@ func (s *Server) handleSyncSnapshot(w http.ResponseWriter, r *http.Request, dev 
 		return
 	}
 	s.materializeVaultSkills()
+	s.syncGitRuntime()
 	s.maybeBackfillMissingTitles()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":           true,
@@ -839,7 +841,7 @@ func (s *Server) handleSyncDelta(w http.ResponseWriter, r *http.Request, dev *au
 		return
 	}
 	for i := range entities {
-		if strings.TrimSpace(entities[i].WriterDevice) == "" {
+		if w := strings.TrimSpace(entities[i].WriterDevice); w == "" || w == "_cloud_node" {
 			entities[i].WriterDevice = dev.DeviceID
 		}
 	}
@@ -849,6 +851,7 @@ func (s *Server) handleSyncDelta(w http.ResponseWriter, r *http.Request, dev *au
 		return
 	}
 	s.materializeVaultSkills()
+	s.syncGitRuntime()
 	s.maybeBackfillMissingTitles()
 	if conflicts == nil {
 		conflicts = []vault.SyncConflict{}
@@ -888,6 +891,7 @@ func (s *Server) handleSyncRevoke(w http.ResponseWriter, r *http.Request, _ *aut
 		s.tokens.RevokeAll()
 	}
 	s.materializeVaultSkills()
+	s.syncGitRuntime()
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "summary": s.vault.Summary()})
 }
 
@@ -919,6 +923,7 @@ func (s *Server) handleResolveConflict(w http.ResponseWriter, r *http.Request, _
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	s.syncGitRuntime()
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "summary": s.vault.Summary()})
 }
 
@@ -2853,6 +2858,7 @@ func (s *Server) handleAdminWipe(w http.ResponseWriter, r *http.Request, _ *auth
 			_ = os.MkdirAll(s.paths.BlobsDir, 0o755)
 		}
 	}
+	s.syncGitRuntime()
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":      true,
@@ -3375,6 +3381,7 @@ func (s *Server) runSessionShell(ctx context.Context, sessionID, command string,
 		WorkspacePath:  workPath,
 		ApprovalPolicy: sess.ApprovalPolicy,
 		SandboxNetwork: cfgSandboxNet,
+		GitEnv:         s.currentGitSubprocessEnv(),
 	})
 	sandbox.ConfigureProcessGroup(cmd)
 

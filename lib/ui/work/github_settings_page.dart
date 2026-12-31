@@ -15,6 +15,190 @@ import 'work_install_guide_card.dart';
 const _githubFineGrainedTokenUrl = 'https://github.com/settings/personal-access-tokens/new';
 const _githubClassicTokenUrl = 'https://github.com/settings/tokens/new?scopes=repo,read:org';
 
+/// Balanced two-column card selector linking directly to GitHub's Fine-grained
+/// and Classic Personal Access Token creation pages.
+///
+/// Stacks cleanly into a single column when available width drops below `290px`
+/// so narrow phones never experience `RenderFlex` overflow.
+class GitHubTokenCreationCards extends StatelessWidget {
+  const GitHubTokenCreationCards({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final mew = MewThemeColors.of(context);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+
+    final fineCard = _TokenCreationCard(
+      key: const ValueKey('github-create-fine-token-btn'),
+      icon: Icons.verified_user_outlined,
+      iconColor: scheme.primary,
+      iconBg: scheme.primary.withValues(alpha: dark ? 0.18 : 0.11),
+      title: 'Fine-grained Token',
+      badgeLabel: t('推荐', 'Recommended'),
+      badgeColor: mew.success,
+      subtitle: t('按仓库精细授权', 'Scoped per repo'),
+      borderColor: scheme.primary.withValues(alpha: dark ? 0.34 : 0.24),
+      onTap: () => unawaited(openWorkExternalUrl(context, _githubFineGrainedTokenUrl)),
+    );
+
+    final classicCard = _TokenCreationCard(
+      key: const ValueKey('github-create-classic-token-btn'),
+      icon: Icons.vpn_key_outlined,
+      iconColor: scheme.onSurfaceVariant,
+      iconBg: scheme.onSurface.withValues(alpha: dark ? 0.10 : 0.06),
+      title: 'Classic Token',
+      badgeLabel: 'repo',
+      badgeColor: mew.warning,
+      subtitle: t('传统全局仓库授权', 'Legacy broad access'),
+      borderColor: mew.cardBorder,
+      onTap: () => unawaited(openWorkExternalUrl(context, _githubClassicTokenUrl)),
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 290) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [fineCard, const SizedBox(height: 10), classicCard],
+          );
+        }
+        return IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: fineCard),
+              const SizedBox(width: 10),
+              Expanded(child: classicCard),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _TokenCreationCard extends StatelessWidget {
+  const _TokenCreationCard({
+    super.key,
+    required this.icon,
+    required this.iconColor,
+    required this.iconBg,
+    required this.title,
+    required this.badgeLabel,
+    required this.badgeColor,
+    required this.subtitle,
+    required this.borderColor,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final Color iconColor;
+  final Color iconBg;
+  final String title;
+  final String badgeLabel;
+  final Color badgeColor;
+  final String subtitle;
+  final Color borderColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final mew = MewThemeColors.of(context);
+    final dark = theme.brightness == Brightness.dark;
+
+    return Material(
+      color: Color.alphaBlend(scheme.onSurface.withValues(alpha: dark ? 0.03 : 0.012), mew.cardSurface),
+      shape: RoundedRectangleBorder(
+        borderRadius: MewRadius.rMd,
+        side: BorderSide(color: borderColor, width: 0.9),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 11, 11, 11),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(color: iconBg, borderRadius: BorderRadius.circular(8)),
+                    child: Icon(icon, size: 17, color: iconColor),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: badgeColor.withValues(alpha: dark ? 0.20 : 0.12),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            badgeLabel,
+                            maxLines: 1,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              color: badgeColor,
+                              height: 1.2,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Icon(Icons.open_in_new_rounded, size: 14, color: scheme.onSurfaceVariant.withValues(alpha: 0.8)),
+                ],
+              ),
+              const SizedBox(height: 9),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      height: 1.22,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontSize: 11,
+                      color: scheme.onSurfaceVariant,
+                      height: 1.28,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// GitHub Personal Access Token configuration, E2EE node credential sync,
 /// default clone directory, and live searchable repository browser.
 class GitHubSettingsPage extends StatefulWidget {
@@ -382,25 +566,7 @@ class _GitHubSettingsPageState extends State<GitHubSettingsPage> {
                   ),
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    ActionChip(
-                      avatar: const Icon(Icons.open_in_new_rounded, size: 15),
-                      label: Text(t('创建 Fine-grained Token', 'Fine-grained Token')),
-                      onPressed: () => openWorkExternalUrl(context, _githubFineGrainedTokenUrl),
-                    ),
-                    ActionChip(
-                      avatar: const Icon(Icons.open_in_new_rounded, size: 15),
-                      label: Text(t('创建 Classic Token', 'Classic Token')),
-                      onPressed: () => openWorkExternalUrl(context, _githubClassicTokenUrl),
-                    ),
-                  ],
-                ),
-              ),
+              const Padding(padding: EdgeInsets.fromLTRB(16, 0, 16, 14), child: GitHubTokenCreationCards()),
             ],
           ),
 

@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mewhub/core/desktop_secret_vault.dart';
 import 'package:mewhub/core/paths.dart';
 import 'package:mewhub/data/database.dart';
 import 'package:mewhub/data/settings.dart';
@@ -253,16 +254,31 @@ void main() {
 
         // Verify zero leakage into chat secure storage key mewhub.secrets.v1.
         const secure = FlutterSecureStorage();
-        final chatSecretsRaw = await secure.read(key: 'mewhub.secrets.v1') ?? '';
+        final useDesktopVault = !kIsWeb && (Platform.isLinux || Platform.isWindows);
+        final desktopVault = useDesktopVault ? DesktopSecretVault(supportDir: AppPaths.support.path) : null;
+        final chatSecretsRaw =
+            (useDesktopVault
+                ? await desktopVault!.read('mewhub.secrets.v1')
+                : await secure.read(key: 'mewhub.secrets.v1')) ??
+            '';
         expect(chatSecretsRaw.contains('tg-super-secret-token'), isFalse);
         expect(chatSecretsRaw.contains('mew_live_secret_value'), isFalse);
         expect(chatSecretsRaw.contains('mhb_bearer_token'), isFalse);
 
         // Verify mewhub.work.secrets.v1 holds both node secrets and webhook token.
-        final workSecretsRaw = await secure.read(key: 'mewhub.work.secrets.v1');
+        final workSecretsRaw = useDesktopVault
+            ? await desktopVault!.read('mewhub.work.secrets.v1')
+            : await secure.read(key: 'mewhub.work.secrets.v1');
         expect(workSecretsRaw, isNotNull);
         final workMap = jsonDecode(workSecretsRaw!) as Map<String, dynamic>;
         expect(workMap['webhookToken'], 'tg-super-secret-token');
+        if (useDesktopVault) {
+          expect(await secure.read(key: 'mewhub.work.secrets.v1'), isNull);
+          expect(await secure.read(key: DesktopSecretVault.masterKeyName), isNotNull);
+          final rawVaultFile = await desktopVault!.vaultFile.readAsString();
+          expect(rawVaultFile.contains('tg-super-secret-token'), isFalse);
+          expect(rawVaultFile.contains('mew_live_secret_value'), isFalse);
+        }
 
         // Reloading restores everything cleanly.
         final reloaded = await SettingsStore.load();

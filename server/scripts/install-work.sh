@@ -218,8 +218,12 @@ detect_pkg_manager() {
     PKG_MGR="apt"
   elif command -v dnf >/dev/null 2>&1; then
     PKG_MGR="dnf"
+  elif command -v microdnf >/dev/null 2>&1; then
+    PKG_MGR="microdnf"
   elif command -v yum >/dev/null 2>&1; then
     PKG_MGR="yum"
+  elif command -v zypper >/dev/null 2>&1; then
+    PKG_MGR="zypper"
   elif command -v apk >/dev/null 2>&1; then
     PKG_MGR="apk"
   elif command -v pacman >/dev/null 2>&1; then
@@ -248,14 +252,20 @@ pkg_install() {
   log "Installing missing packages via ${PKG_MGR}: ${pkgs[*]}"
   case "$PKG_MGR" in
     apt)
-      run_root env DEBIAN_FRONTEND=noninteractive apt-get update -qq || true
-      run_root env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${pkgs[@]}"
+      run_root env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=60 update -qq || true
+      run_root env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=60 install -y -qq "${pkgs[@]}"
       ;;
     dnf)
       run_root dnf install -y -q "${pkgs[@]}"
       ;;
+    microdnf)
+      run_root microdnf install -y "${pkgs[@]}"
+      ;;
     yum)
       run_root yum install -y -q "${pkgs[@]}"
+      ;;
+    zypper)
+      run_root zypper --non-interactive install -y "${pkgs[@]}"
       ;;
     apk)
       run_root apk add --no-cache "${pkgs[@]}"
@@ -268,16 +278,48 @@ pkg_install() {
       ;;
     *)
       warn "No supported package manager detected; please install manually: ${pkgs[*]}"
+      return 1
       ;;
   esac
 }
 
+ensure_git() {
+  if command -v git >/dev/null 2>&1 && git --version >/dev/null 2>&1; then
+    log "Git verified: $(git --version)"
+    return 0
+  fi
+
+  log "Git is not installed; installing git automatically..."
+  if [[ "$OS" == "darwin" && "$PKG_MGR" != "brew" ]]; then
+    warn "Homebrew is not available on macOS; please run 'xcode-select --install' to install Git."
+    return 0
+  fi
+
+  if ! pkg_install git; then
+    if [[ "${EUID:-$(id -u)}" -ne 0 && -z "$SUDO" ]]; then
+      warn "Unable to install git automatically without root/sudo privileges. Please install git manually (package: 'git')."
+    else
+      warn "Automatic git installation via ${PKG_MGR} failed. Please install git manually and verify 'git --version'."
+    fi
+    return 0
+  fi
+
+  if command -v git >/dev/null 2>&1 && git --version >/dev/null 2>&1; then
+    log "Git verified: $(git --version)"
+  elif [[ "$OS" == "darwin" ]]; then
+    warn "Git is still unavailable after installation attempt. Run 'xcode-select --install' or check your PATH."
+  else
+    warn "Git is still unavailable after installation attempt via ${PKG_MGR}. Please install git manually and ensure it is on PATH."
+  fi
+}
+
 ensure_dependencies() {
+  ensure_git
+
   local missing=()
   command -v curl >/dev/null 2>&1 || missing+=(curl)
   command -v tar  >/dev/null 2>&1 || missing+=(tar)
   command -v gzip >/dev/null 2>&1 || missing+=(gzip)
-  command -v git  >/dev/null 2>&1 || missing+=(git)
   command -v tmux >/dev/null 2>&1 || missing+=(tmux)
 
   if [[ "$OS" == "linux" ]]; then

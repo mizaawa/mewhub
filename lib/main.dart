@@ -19,6 +19,16 @@ import 'work/work.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  FlutterError.onError = (details) {
+    debugPrint('FlutterError: ${details.exceptionAsString()}');
+    if (kDebugMode) {
+      FlutterError.presentError(details);
+    }
+  };
+  PlatformDispatcher.instance.onError = (error, stack) {
+    debugPrint('Unhandled platform error: $error\n$stack');
+    return true;
+  };
   if (!kIsWeb && (Platform.isWindows || Platform.isLinux)) {
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
@@ -39,11 +49,19 @@ Future<void> main() async {
   }
   final store = await SettingsStore.load();
   final db = await AppDatabase.open();
-  await db.recordAppLaunch();
+  try {
+    await db.recordAppLaunch();
+  } catch (e, st) {
+    debugPrint('recordAppLaunch failed: $e\n$st');
+  }
   final app = AppState(store: store, db: db);
   await app.init();
   final workState = WorkAppState(store: store, db: db);
-  await workState.init();
+  try {
+    await workState.init();
+  } catch (e, st) {
+    debugPrint('workState.init failed: $e\n$st');
+  }
 
   runApp(
     MultiProvider(

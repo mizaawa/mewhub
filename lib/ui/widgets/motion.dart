@@ -1,3 +1,4 @@
+import 'dart:async' show unawaited;
 import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
@@ -185,17 +186,19 @@ class MewPressScale extends StatelessWidget {
   );
 }
 
-/// Fades + slides children in, staggered by [index]. Respects reduced motion.
-class EntranceFx extends StatelessWidget {
+/// Fades + slides children in, staggered by [index]. Respects reduced motion
+/// and skips animation when mounted inside an already-scrolled or scrolling
+/// viewport so off-screen groups allocate zero `OpacityLayer` during scroll.
+class EntranceFx extends StatefulWidget {
   const EntranceFx({
     super.key,
     required this.child,
     this.index = 0,
-    this.dy = 14,
+    this.dy = 8,
     this.baseDelayMs = 0,
     this.dx = 0,
     this.scale = 1.0,
-    this.durationMs = 360,
+    this.durationMs = 220,
   });
   final Widget child;
   final int index;
@@ -206,23 +209,76 @@ class EntranceFx extends StatelessWidget {
   final int durationMs;
 
   @override
-  Widget build(BuildContext context) {
-    if (MewMotion.reduceMotion(context) || MewDesktop.isDesktop) return child;
-    final delay = (baseDelayMs.clamp(0, 180) + (index.clamp(0, 6) * 28)).clamp(0, 220);
-    final total = math.max(1, durationMs + delay);
-    return TweenAnimationBuilder<double>(
-      key: ValueKey('entrance-$index'),
-      tween: Tween(begin: 0, end: 1),
+  State<EntranceFx> createState() => _EntranceFxState();
+}
+
+class _EntranceFxState extends State<EntranceFx> with SingleTickerProviderStateMixin {
+  AnimationController? _controller;
+  CurvedAnimation? _curved;
+  Animation<Offset>? _position;
+  Animation<double>? _scale;
+  bool _initialized = false;
+  bool _completed = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_initialized) return;
+    _initialized = true;
+
+    final scrollable = Scrollable.maybeOf(context);
+    final isScrolledOrScrolling =
+        scrollable != null &&
+        scrollable.position.hasPixels &&
+        (scrollable.position.pixels > 8.0 || scrollable.position.isScrollingNotifier.value);
+    if (MewMotion.reduceMotion(context) || MewDesktop.isDesktop || isScrolledOrScrolling) {
+      _completed = true;
+      return;
+    }
+
+    final delay = (widget.baseDelayMs.clamp(0, 180) + (widget.index.clamp(0, 4) * 18)).clamp(0, 72);
+    final total = math.max(1, widget.durationMs + delay);
+    final controller = AnimationController(
+      vsync: this,
       duration: Duration(milliseconds: total),
-      curve: Interval(delay / total, 1, curve: MewMotion.decelerate),
-      builder: (context, v, child) {
-        Widget out = Transform.translate(offset: Offset((1 - v) * dx, (1 - v) * dy), child: child);
-        if ((scale - 1.0).abs() > 0.001) {
-          out = Transform.scale(scale: lerpDouble(scale, 1.0, v)!, child: out);
-        }
-        return Opacity(opacity: v.clamp(0.0, 1.0), child: out);
-      },
-      child: child,
+    );
+    final curved = CurvedAnimation(
+      parent: controller,
+      curve: Interval(delay / total, 1.0, curve: MewMotion.decelerate),
+    );
+    _controller = controller;
+    _curved = curved;
+    // SlideTransition expects fractional offsets relative to child size.
+    final beginOffset = Offset((widget.dx / 240.0).clamp(-0.15, 0.15), (widget.dy / 200.0).clamp(-0.12, 0.12));
+    _position = curved.drive(Tween<Offset>(begin: beginOffset, end: Offset.zero));
+    if ((widget.scale - 1.0).abs() > 0.001) {
+      _scale = curved.drive(Tween<double>(begin: widget.scale, end: 1.0));
+    }
+    controller.addStatusListener((status) {
+      if (status == AnimationStatus.completed && mounted && !_completed) {
+        setState(() => _completed = true);
+      }
+    });
+    unawaited(controller.forward());
+  }
+
+  @override
+  void dispose() {
+    _curved?.dispose();
+    _controller?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_completed || _curved == null || _position == null) return widget.child;
+    Widget out = widget.child;
+    if (_scale != null) {
+      out = ScaleTransition(scale: _scale!, child: out);
+    }
+    return FadeTransition(
+      opacity: _curved!,
+      child: SlideTransition(position: _position!, child: out),
     );
   }
 }

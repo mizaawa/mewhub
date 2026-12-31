@@ -35,6 +35,7 @@ const (
 	vaultPersistAAD   = "mewhub-vault-store-v1"
 	vaultVersion      = 2
 	defaultDeviceID   = "_default"
+	cloudNodeDeviceID = "_cloud_node"
 	minScrubSecretLen = 6
 )
 
@@ -204,7 +205,10 @@ func (s *Store) Summary() VaultSummary {
 		totalKeys += len(p.Keys)
 	}
 	deviceCount := 0
-	for _, entries := range s.deviceContribs {
+	for devID, entries := range s.deviceContribs {
+		if devID == cloudNodeDeviceID {
+			continue
+		}
 		if len(entries) > 0 {
 			deviceCount++
 		}
@@ -350,10 +354,10 @@ func (s *Store) ApplySnapshotWithReport(entities []SyncEntity, writerDevice stri
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	deviceID := strings.TrimSpace(writerDevice)
+	deviceID := sanitizeSyncDeviceID(writerDevice)
 	if deviceID == "" {
 		for _, e := range entities {
-			if w := strings.TrimSpace(e.WriterDevice); w != "" {
+			if w := sanitizeSyncDeviceID(e.WriterDevice); w != "" {
 				deviceID = w
 				break
 			}
@@ -433,7 +437,7 @@ func (s *Store) ApplySnapshotReplace(entities []SyncEntity) (int64, error) {
 		if raw.Deleted {
 			continue
 		}
-		devID := normalizeDeviceID(raw.WriterDevice)
+		devID := normalizeDeviceID(sanitizeSyncDeviceID(raw.WriterDevice))
 		normEnt, _, skip, err := normalizeIncomingEntity(raw, devID)
 		if err != nil {
 			return s.revision, err
@@ -450,6 +454,19 @@ func (s *Store) ApplySnapshotReplace(entities []SyncEntity) (int64, error) {
 			nextHashes[normEnt.EntityID] = make(map[string]string)
 		}
 		nextHashes[normEnt.EntityID][devID] = normEnt.ContentHash
+	}
+
+	// Never allow a client's ?mode=replace snapshot to wipe cloud-managed GitHub auth.
+	if cloudEntries, ok := s.deviceContribs[cloudNodeDeviceID]; ok && len(cloudEntries) > 0 {
+		cloned := make(map[string]SyncEntity, len(cloudEntries))
+		for sKey, ent := range cloudEntries {
+			cloned[sKey] = cloneSyncEntity(ent)
+			if nextHashes[ent.EntityID] == nil {
+				nextHashes[ent.EntityID] = make(map[string]string)
+			}
+			nextHashes[ent.EntityID][cloudNodeDeviceID] = ent.ContentHash
+		}
+		nextContribs[cloudNodeDeviceID] = cloned
 	}
 
 	next := &Store{
@@ -513,9 +530,9 @@ func (s *Store) ApplyDeltaWithReport(entities []SyncEntity, writerDevice string)
 		}
 		e.ContentHash = ensureContentHash(e)
 
-		effWriter := strings.TrimSpace(e.WriterDevice)
+		effWriter := sanitizeSyncDeviceID(e.WriterDevice)
 		if effWriter == "" {
-			effWriter = strings.TrimSpace(writerDevice)
+			effWriter = sanitizeSyncDeviceID(writerDevice)
 		}
 		e.WriterDevice = effWriter
 		storageDev := normalizeDeviceID(effWriter)
@@ -784,14 +801,153 @@ func (s *Store) ListSkills() []SkillEntry {
 	return out
 }
 
-// GetGitHubAuth returns a copy of the synced GitHub PAT and metadata if configured.
+// GetGitHubAuth returns a copy of the synced GitHub PAT and metadata if a token is configured.
 func (s *Store) GetGitHubAuth() (GitHubAuthEntry, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if s.githubAuth == nil || strings.TrimSpace(s.githubAuth.Token) == "" {
 		return GitHubAuthEntry{}, false
 	}
-	return *s.githubAuth, true
+	return *cloneGitHubAuth(s.githubAuth), true
+}
+
+// GetGitHubAuthConfig returns a copy of the active GitHub auth/Git config entry even if
+// only commit identity or runtime flags are configured without a token.
+func (s *Store) GetGitHubAuthConfig() (GitHubAuthEntry, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.githubAuth == nil {
+		return GitHubAuthEntry{}, false
+	}
+	return *cloneGitHubAuth(s.githubAuth), true
+}
+
+// SetCloudGitHubAuth stores entry as a cloud-managed configuration under the synthetic
+// "_cloud_node" contributor so background device sync snapshots never overwrite it,
+// then rebuilds and atomically persists secrets.vault.enc.
+func (s *Store) SetCloudGitHubAuth(entry GitHubAuthEntry, writerDevice string) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	nowMs := time.Now().UnixMilli()
+	cp := *cloneGitHubAuth(&entry)
+	cp.CloudManaged = true
+	cp.UpdatedAt = nowMs
+	cp.UpdatedByDevice = strings.TrimSpace(writerDevice)
+	if tok := strings.TrimSpace(cp.Token); tok != "" && strings.TrimSpace(cp.TokenKind) == "" {
+		cp.TokenKind = ClassifyGitHubTokenKind(tok)
+	}
+
+	raw, err := json.Marshal(cp)
+	if err != nil {
+		return s.revision, fmt.Errorf("vault: encode cloud github_auth: %w", err)
+	}
+	ent := SyncEntity{
+		EntityID:     "github_auth:default",
+		Kind:         "github_auth",
+		HLC:          fmt.Sprintf("%013d-0000-%s", nowMs, cloudNodeDeviceID),
+		WriterDevice: cloudNodeDeviceID,
+		Payload:      raw,
+	}
+	ent.ContentHash = ensureContentHash(ent)
+
+	next := s.cloneStateLocked()
+	if next.deviceContribs[cloudNodeDeviceID] == nil {
+		next.deviceContribs[cloudNodeDeviceID] = make(map[string]SyncEntity)
+	}
+	next.deviceContribs[cloudNodeDeviceID]["github_auth:default"] = ent
+	next.setDeviceHashLocked(ent.EntityID, cloudNodeDeviceID, ent.ContentHash)
+	delete(next.conflicts, "github_auth:default")
+	next.rebuildFromContribsLocked()
+
+	if err := s.commitNextLocked(next, nowMs); err != nil {
+		return s.revision, err
+	}
+	return s.revision, nil
+}
+
+// ClearCloudGitHubAuth removes github_auth entries from "_cloud_node" and every device
+// contribution bucket so older clients' cached sync entities never ghost-resurrect a
+// cleared token, then persists atomically.
+func (s *Store) ClearCloudGitHubAuth() (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	next := s.cloneStateLocked()
+	for devID, entries := range next.deviceContribs {
+		for sKey, ent := range entries {
+			if sKey == "github_auth:default" || normalizeEntityKind(ent.Kind) == "github_auth" {
+				next.deleteDeviceHashLocked(ent.EntityID, devID)
+				delete(entries, sKey)
+			}
+		}
+		if len(entries) == 0 {
+			delete(next.deviceContribs, devID)
+		}
+	}
+	for entityID, pc := range next.conflicts {
+		if entityID == "github_auth:default" || normalizeEntityKind(pc.Conflict.Kind) == "github_auth" {
+			delete(next.conflicts, entityID)
+		}
+	}
+	delete(next.deviceHashes, "github_auth:default")
+	next.rebuildFromContribsLocked()
+
+	if err := s.commitNextLocked(next, time.Now().UnixMilli()); err != nil {
+		return s.revision, err
+	}
+	return s.revision, nil
+}
+
+// UpdateGitHubAuthVerification mutates verification metadata on the active GitHubAuthEntry
+// in-place (and mirrors it into the backing deviceContribs entry, preferring "_cloud_node")
+// and persists atomically if configured.
+func (s *Store) UpdateGitHubAuthVerification(fn func(*GitHubAuthEntry)) error {
+	if fn == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.githubAuth == nil {
+		return nil
+	}
+
+	next := s.cloneStateLocked()
+	prevToken := strings.TrimSpace(next.githubAuth.Token)
+	fn(next.githubAuth)
+	raw, err := json.Marshal(*next.githubAuth)
+	if err != nil {
+		return fmt.Errorf("vault: encode verified github_auth: %w", err)
+	}
+
+	updatedContrib := false
+	if cloudEntries, ok := next.deviceContribs[cloudNodeDeviceID]; ok {
+		if ent, exists := cloudEntries["github_auth:default"]; exists && !ent.Deleted {
+			ent.Payload = raw
+			cloudEntries["github_auth:default"] = ent
+			updatedContrib = true
+		}
+	}
+	if !updatedContrib && prevToken != "" {
+		for devID, entries := range next.deviceContribs {
+			if devID == cloudNodeDeviceID {
+				continue
+			}
+			for sKey, ent := range entries {
+				if sKey != "github_auth:default" && normalizeEntityKind(ent.Kind) != "github_auth" {
+					continue
+				}
+				var parsed GitHubAuthEntry
+				if json.Unmarshal(ent.Payload, &parsed) == nil && strings.TrimSpace(parsed.Token) == prevToken {
+					ent.Payload = raw
+					entries[sKey] = ent
+					break
+				}
+			}
+		}
+	}
+
+	return s.commitNextLocked(next, time.Now().UnixMilli())
 }
 
 // ListConflicts returns all unresolved sync conflicts sorted by EntityID.
@@ -1159,7 +1315,11 @@ func (s *Store) rebuildFromContribsLocked() map[contribRef]string {
 				if json.Unmarshal(ent.Payload, &gh) != nil {
 					continue
 				}
-				if strings.TrimSpace(gh.Token) == "" {
+				isCloud := devID == cloudNodeDeviceID
+				if !isCloud {
+					gh.CloudManaged = false
+				}
+				if !isCloud && strings.TrimSpace(gh.Token) == "" && strings.TrimSpace(gh.AuthorName) == "" && strings.TrimSpace(gh.Email) == "" {
 					continue
 				}
 				ghItems = append(ghItems, githubContribItem{
@@ -1404,16 +1564,45 @@ func (s *Store) rebuildFromContribsLocked() map[contribRef]string {
 		setMetaIfAbsent(winner.entity, "skill")
 	}
 
-	// GitHubAuth: latest HLC with non-empty token wins across devices.
+	// GitHubAuth: cloud-managed (_cloud_node) entries take precedence over device sync
+	// snapshots; within the same tier latest HLC wins. If a device sync entry wins,
+	// preserve AuthorName/Email/GitHost/PreferHTTPS/ConfigureGHCLI from other entries.
 	var nextGH *GitHubAuthEntry
 	if len(ghItems) > 0 {
 		sort.Slice(ghItems, func(i, j int) bool {
+			aCloud := ghItems[i].deviceID == cloudNodeDeviceID
+			bCloud := ghItems[j].deviceID == cloudNodeDeviceID
+			if aCloud != bCloud {
+				return aCloud
+			}
 			if c := compareHLCLatestFirst(ghItems[i].entity.HLC, ghItems[j].entity.HLC); c != 0 {
 				return c < 0
 			}
 			return ghItems[i].deviceID < ghItems[j].deviceID
 		})
-		cp := ghItems[0].entry
+		cp := *cloneGitHubAuth(&ghItems[0].entry)
+		isCloudWinner := ghItems[0].deviceID == cloudNodeDeviceID
+		if !isCloudWinner {
+			for _, item := range ghItems[1:] {
+				if cp.AuthorName == "" && item.entry.AuthorName != "" {
+					cp.AuthorName = item.entry.AuthorName
+				}
+				if cp.Email == "" && item.entry.Email != "" {
+					cp.Email = item.entry.Email
+				}
+				if cp.GitHost == "" && item.entry.GitHost != "" {
+					cp.GitHost = item.entry.GitHost
+				}
+				if cp.PreferHTTPS == nil && item.entry.PreferHTTPS != nil {
+					v := *item.entry.PreferHTTPS
+					cp.PreferHTTPS = &v
+				}
+				if cp.ConfigureGHCLI == nil && item.entry.ConfigureGHCLI != nil {
+					v := *item.entry.ConfigureGHCLI
+					cp.ConfigureGHCLI = &v
+				}
+			}
+		}
 		nextGH = &cp
 		setMetaIfAbsent(ghItems[0].entity, "github_auth")
 	}
@@ -1724,8 +1913,11 @@ func (s *Store) seedContribsFromV1Locked() {
 		metaID, m := findMeta("skill", id)
 		addContrib("skill", id, metaID, m, sk)
 	}
-	if s.githubAuth != nil && strings.TrimSpace(s.githubAuth.Token) != "" {
+	if s.githubAuth != nil && (s.githubAuth.CloudManaged || strings.TrimSpace(s.githubAuth.Token) != "" || strings.TrimSpace(s.githubAuth.AuthorName) != "" || strings.TrimSpace(s.githubAuth.Email) != "") {
 		metaID, m := findMeta("github_auth", "default")
+		if s.githubAuth.CloudManaged {
+			m.WriterDevice = cloudNodeDeviceID
+		}
 		addContrib("github_auth", "default", metaID, m, *s.githubAuth)
 	}
 }
@@ -2025,8 +2217,9 @@ func normalizeIncomingEntity(raw SyncEntity, writerDevice string) (SyncEntity, *
 	e.Kind = normalizeEntityKind(e.Kind)
 	e.EntityID = strings.TrimSpace(e.EntityID)
 	e.ContentHash = ensureContentHash(e)
-	if strings.TrimSpace(e.WriterDevice) == "" {
-		e.WriterDevice = strings.TrimSpace(writerDevice)
+	e.WriterDevice = sanitizeSyncDeviceID(e.WriterDevice)
+	if e.WriterDevice == "" {
+		e.WriterDevice = sanitizeSyncDeviceID(writerDevice)
 	}
 	storageDev := normalizeDeviceID(e.WriterDevice)
 
@@ -2108,7 +2301,19 @@ func normalizeIncomingEntity(raw SyncEntity, writerDevice string) (SyncEntity, *
 		if e.EntityID == "" {
 			e.EntityID = "github_auth:default"
 		}
-		if strings.TrimSpace(entry.Token) == "" {
+		wasCloudManaged := entry.CloudManaged
+		// Never allow untrusted sync payloads to claim cloud-managed authority.
+		entry.CloudManaged = false
+		normPayload, err := json.Marshal(entry)
+		if err != nil {
+			return SyncEntity{}, nil, false, fmt.Errorf("vault: encode github_auth %q: %w", e.EntityID, err)
+		}
+		e.Payload = normPayload
+		if wasCloudManaged || strings.TrimSpace(raw.ContentHash) == "" {
+			e.ContentHash = ""
+			e.ContentHash = ensureContentHash(e)
+		}
+		if strings.TrimSpace(entry.Token) == "" && strings.TrimSpace(entry.AuthorName) == "" && strings.TrimSpace(entry.Email) == "" {
 			return e, nil, true, nil
 		}
 		return e, nil, false, nil
@@ -2116,6 +2321,16 @@ func normalizeIncomingEntity(raw SyncEntity, writerDevice string) (SyncEntity, *
 	default:
 		return SyncEntity{}, nil, false, fmt.Errorf("vault: unsupported entity kind %q", raw.Kind)
 	}
+}
+
+// sanitizeSyncDeviceID prevents untrusted sync payloads or callers from
+// claiming the reserved cloud-managed contributor ID ("_cloud_node").
+func sanitizeSyncDeviceID(deviceID string) string {
+	d := strings.TrimSpace(deviceID)
+	if d == "" || d == cloudNodeDeviceID {
+		return ""
+	}
+	return d
 }
 
 func normalizeDeviceID(deviceID string) string {
@@ -2786,6 +3001,21 @@ func cloneGitHubAuth(src *GitHubAuthEntry) *GitHubAuthEntry {
 		return nil
 	}
 	cp := *src
+	if src.PreferHTTPS != nil {
+		v := *src.PreferHTTPS
+		cp.PreferHTTPS = &v
+	}
+	if src.ConfigureGHCLI != nil {
+		v := *src.ConfigureGHCLI
+		cp.ConfigureGHCLI = &v
+	}
+	if src.TokenValid != nil {
+		v := *src.TokenValid
+		cp.TokenValid = &v
+	}
+	if src.VerifiedScopes != nil {
+		cp.VerifiedScopes = append([]string(nil), src.VerifiedScopes...)
+	}
 	return &cp
 }
 

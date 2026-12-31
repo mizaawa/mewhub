@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../ai/provider_config.dart';
+import '../core/desktop_secret_vault.dart';
 import '../core/i18n.dart';
 import '../core/net.dart';
 import '../core/paths.dart';
@@ -22,10 +23,12 @@ import '../work/work_models.dart';
 ///
 /// Non-secret settings go to a JSON file in the app sandbox. Secrets (API
 /// keys, passwords, auth headers) are split out and kept in the platform
-/// keystore (iOS Keychain, Android Keystore-backed storage).
+/// keystore (iOS Keychain, Android Keystore, macOS Keychain) or the AES-256-GCM
+/// [DesktopSecretVault] on Linux and Windows.
 class SettingsStore extends ChangeNotifier {
   SettingsStore._(
     this._settings, {
+    this._desktopVault,
     Map<String, WorkNodeSecrets>? workNodeSecrets,
     String? persistedWorkWebhookToken,
     String? persistedGithubToken,
@@ -35,11 +38,15 @@ class SettingsStore extends ChangeNotifier {
 
   static const _secretsKey = 'mewhub.secrets.v1';
   static const _workSecretsKey = 'mewhub.work.secrets.v1';
+  static const _nonDesktopKeystoreTimeout = Duration(seconds: 3);
   static const _secure = FlutterSecureStorage(
     iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock_this_device),
     mOptions: MacOsOptions(usesDataProtectionKeychain: false),
   );
+  static DesktopSecretVault? _cachedDesktopVault;
+  static String? _cachedDesktopVaultDir;
 
+  final DesktopSecretVault? _desktopVault;
   AppSettings _settings;
   AppSettings get value => _settings;
   final Map<String, WorkNodeSecrets> _workNodeSecrets;
@@ -48,6 +55,26 @@ class SettingsStore extends ChangeNotifier {
   Timer? _saveTimer;
   Future<void> _flushQueue = Future<void>.value();
   Future<void> _workSecretsQueue = Future<void>.value();
+
+  static DesktopSecretVault? _resolveDesktopVault() {
+    if (kIsWeb || (!Platform.isLinux && !Platform.isWindows)) return null;
+    final dir = AppPaths.support.path;
+    if (_cachedDesktopVault == null || _cachedDesktopVaultDir != dir) {
+      _cachedDesktopVault = DesktopSecretVault(supportDir: dir);
+      _cachedDesktopVaultDir = dir;
+    }
+    return _cachedDesktopVault;
+  }
+
+  static Future<String?> _readSecret(String key, DesktopSecretVault? vault) {
+    if (vault != null) return vault.read(key);
+    return _secure.read(key: key).timeout(_nonDesktopKeystoreTimeout);
+  }
+
+  static Future<void> _writeSecret(String key, String value, DesktopSecretVault? vault) {
+    if (vault != null) return vault.write(key, value);
+    return _secure.write(key: key, value: value).timeout(_nonDesktopKeystoreTimeout);
+  }
 
   static Future<SettingsStore> load() async {
     final file = File(AppPaths.settingsPath);
@@ -60,13 +87,14 @@ class SettingsStore extends ChangeNotifier {
         await file.copy('${file.path}.corrupt-${DateTime.now().millisecondsSinceEpoch}');
       }
     }
+    final desktopVault = _resolveDesktopVault();
     Map<String, dynamic> secrets = {};
     try {
-      final raw = await _secure.read(key: _secretsKey);
+      final raw = await _readSecret(_secretsKey, desktopVault);
       if (raw != null) secrets = asMap(jsonDecode(raw));
     } catch (_) {}
 
-    final workSecrets = await _readWorkSecretsPayload();
+    final workSecrets = await _readWorkSecretsPayload(desktopVault);
     final rawNodes = asMap(workSecrets['nodes']);
     final nodeSecrets = <String, WorkNodeSecrets>{
       for (final entry in rawNodes.entries) entry.key: WorkNodeSecrets.fromJson(asMap(entry.value)),
@@ -82,6 +110,7 @@ class SettingsStore extends ChangeNotifier {
     }
     final store = SettingsStore._(
       s,
+      desktopVault: desktopVault,
       workNodeSecrets: nodeSecrets,
       persistedWorkWebhookToken: webhookToken,
       persistedGithubToken: githubToken,
@@ -150,7 +179,7 @@ class SettingsStore extends ChangeNotifier {
     await tmp.writeAsString(jsonEncode(json), flush: true);
     await tmp.rename(file.path);
     try {
-      await _secure.write(key: _secretsKey, value: jsonEncode(_extractSecrets(s)));
+      await _writeSecret(_secretsKey, jsonEncode(_extractSecrets(s)), _desktopVault);
     } catch (e) {
       debugPrint('secure storage write failed: $e');
     }
@@ -235,9 +264,9 @@ class SettingsStore extends ChangeNotifier {
 
   // ------------------------------------------------------------- work secrets
 
-  static Future<Map<String, dynamic>> _readWorkSecretsPayload() async {
+  static Future<Map<String, dynamic>> _readWorkSecretsPayload(DesktopSecretVault? desktopVault) async {
     try {
-      final raw = await _secure.read(key: _workSecretsKey);
+      final raw = await _readSecret(_workSecretsKey, desktopVault);
       if (raw != null && raw.trim().isNotEmpty) return asMap(jsonDecode(raw));
     } catch (_) {}
     return <String, dynamic>{};
@@ -251,7 +280,7 @@ class SettingsStore extends ChangeNotifier {
     });
     final write = _workSecretsQueue.then((_) async {
       try {
-        await _secure.write(key: _workSecretsKey, value: payload);
+        await _writeSecret(_workSecretsKey, payload, _desktopVault);
       } catch (e) {
         debugPrint('work secure storage write failed: $e');
       }

@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../ai/provider_config.dart';
 import '../../core/i18n.dart';
+import '../../core/net.dart';
 import '../../core/release_update.dart';
 import '../../core/util.dart';
 import '../../data/settings.dart';
@@ -20,6 +21,7 @@ import '../widgets/common.dart';
 import '../widgets/mew_dropdown.dart';
 import '../widgets/motion.dart';
 import '../widgets/provider_logo.dart';
+import 'work_cloud_git_sheet.dart';
 import 'work_composer.dart';
 import 'work_install_guide_card.dart';
 import 'work_node_metrics_card.dart';
@@ -62,6 +64,10 @@ class _WorkNodeDetailPageState extends State<WorkNodeDetailPage> {
   bool _policyLoading = false;
   bool _policySaving = false;
   bool _policyUnsupported = false;
+  WorkNodeGitConfig? _nodeGitConfig;
+  bool _gitConfigLoading = false;
+  bool _gitConfigUnsupported = false;
+  bool _gitConfigAutoFetchedForConn = false;
   bool _savingSandboxNetwork = false;
   bool _lastMirrorDirty = false;
   Timer? _cooldownTimer;
@@ -98,14 +104,23 @@ class _WorkNodeDetailPageState extends State<WorkNodeDetailPage> {
     final online = _canAutoFetchSyncStatus(state);
     if (!online) {
       _syncStatusAutoFetchedForConn = false;
+      _gitConfigAutoFetchedForConn = false;
       return;
     }
-    if (_syncStatusAutoFetchedForConn) return;
-    _syncStatusAutoFetchedForConn = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      unawaited(_refreshSyncStatus(work, node.id));
-    });
+    if (!_syncStatusAutoFetchedForConn) {
+      _syncStatusAutoFetchedForConn = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        unawaited(_refreshSyncStatus(work, node.id));
+      });
+    }
+    if (!_gitConfigAutoFetchedForConn) {
+      _gitConfigAutoFetchedForConn = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        unawaited(_refreshNodeGitConfig(work, node.id));
+      });
+    }
   }
 
   Future<void> _refreshSyncStatus(WorkAppState work, String nodeId) async {
@@ -115,6 +130,28 @@ class _WorkNodeDetailPageState extends State<WorkNodeDetailPage> {
       await work.fetchSyncStatus(nodeId);
     } finally {
       if (mounted) setState(() => _syncStatusLoading = false);
+    }
+  }
+
+  Future<void> _refreshNodeGitConfig(WorkAppState work, String nodeId) async {
+    if (_gitConfigLoading) return;
+    final transport = work.transportForNode(nodeId);
+    if (transport == null) return;
+    setState(() => _gitConfigLoading = true);
+    try {
+      final cfg = await transport.getNodeGitConfig();
+      if (!mounted) return;
+      setState(() {
+        _nodeGitConfig = cfg;
+        _gitConfigUnsupported = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      if (e is ApiException && (e.status == 404 || e.status == 405)) {
+        setState(() => _gitConfigUnsupported = true);
+      }
+    } finally {
+      if (mounted) setState(() => _gitConfigLoading = false);
     }
   }
 
@@ -1341,6 +1378,50 @@ class _WorkNodeDetailPageState extends State<WorkNodeDetailPage> {
                 ),
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: () => unawaited(showWorkSshMaintenanceSheet(context, node, agent: deployAgent)),
+              ),
+              Builder(
+                builder: (context) {
+                  final cfg = _nodeGitConfig;
+                  final Color badgeColor;
+                  final String subtitle;
+                  if (_gitConfigUnsupported) {
+                    badgeColor = scheme.onSurfaceVariant;
+                    subtitle = t('当前服务端版本暂不支持（升级至 v2.9.3+ 可用）', 'Requires server v2.9.3+ to manage remotely');
+                  } else if (cfg == null) {
+                    badgeColor = isOnline ? mew.warning : scheme.onSurfaceVariant;
+                    subtitle = isOnline
+                        ? t('配置云端 GitHub 令牌、提交身份与环境检测', 'Configure cloud GitHub token, identity & diagnostics')
+                        : t('连接后可配置云端 Git 与 GitHub 凭据', 'Connect to configure cloud Git & GitHub credentials');
+                  } else {
+                    final verMatch = RegExp(r'\d+\.\d+(?:\.\d+)*').firstMatch(cfg.gitVersion.trim());
+                    final gitVer = verMatch != null ? 'v${verMatch.group(0)}' : '';
+                    final gitPart = cfg.gitInstalled
+                        ? (gitVer.isNotEmpty ? 'Git $gitVer' : t('Git 已就绪', 'Git ready'))
+                        : t('缺少 Git', 'Git missing');
+                    final tokenPart = cfg.tokenValid == false
+                        ? t('令牌已失效/过期', 'Token invalid/expired')
+                        : (cfg.hasToken
+                              ? (cfg.effectiveLogin.isNotEmpty
+                                    ? t('@${cfg.effectiveLogin} 已就绪', '@${cfg.effectiveLogin} ready')
+                                    : t('云端令牌已保存', 'Cloud token saved'))
+                              : t('未配置令牌', 'No token'));
+                    badgeColor = (!cfg.gitInstalled || cfg.tokenValid == false)
+                        ? scheme.error
+                        : (cfg.hasToken ? mew.success : mew.warning);
+                    subtitle = '$gitPart · $tokenPart';
+                  }
+                  return ListTile(
+                    key: const ValueKey('node-detail-cloud-git-tile'),
+                    leading: IconBadge(Icons.account_tree_outlined, color: badgeColor),
+                    title: Text(t('云电脑 Git 与 GitHub 配置', 'Cloud Git & GitHub Config')),
+                    subtitle: Text(subtitle, maxLines: 2, overflow: TextOverflow.ellipsis),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () async {
+                      await openWorkCloudGitConfigPage(context, nodeId: node.id);
+                      if (mounted) unawaited(_refreshNodeGitConfig(work, node.id));
+                    },
+                  );
+                },
               ),
               ListTile(
                 leading: IconBadge(

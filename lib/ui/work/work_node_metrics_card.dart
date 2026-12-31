@@ -11,6 +11,7 @@ import '../../work/work.dart';
 import '../pages/data_management_page.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/motion.dart';
 import 'work_node_detail_page.dart';
 
 bool _isMetricsNotFoundError(String? err) {
@@ -690,37 +691,188 @@ class _GaugesSection extends StatelessWidget {
     final memSub = mem.totalBytes > 0
         ? '${formatStorageBytes(mem.usedBytes)} / ${formatStorageBytes(mem.totalBytes)}'
         : '—';
-    final diskSub = disk.totalBytes > 0
-        ? '${formatStorageBytes(disk.usedBytes)} / ${formatStorageBytes(disk.totalBytes)}'
-        : '—';
 
-    final items = [
-      _ArcGaugeTile(label: 'CPU', percent: cpu.usagePercent, subtitle: cpuSub),
-      _ArcGaugeTile(label: t('内存', 'Memory'), percent: mem.usedPercent, subtitle: memSub),
-      _ArcGaugeTile(label: t('磁盘', 'Disk'), percent: disk.usedPercent, subtitle: diskSub),
-    ];
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        if (constraints.maxWidth < 380) {
-          final tileWidth = math.max(100.0, (constraints.maxWidth - 10) / 2);
-          return Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            alignment: WrapAlignment.center,
-            children: [for (final item in items) SizedBox(width: tileWidth, child: item)],
-          );
-        }
-        return Row(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
           children: [
-            Expanded(child: items[0]),
+            Expanded(
+              child: _ArcGaugeTile(label: 'CPU', percent: cpu.usagePercent, subtitle: cpuSub),
+            ),
             const SizedBox(width: 10),
-            Expanded(child: items[1]),
-            const SizedBox(width: 10),
-            Expanded(child: items[2]),
+            Expanded(
+              child: _ArcGaugeTile(label: t('内存', 'Memory'), percent: mem.usedPercent, subtitle: memSub),
+            ),
           ],
-        );
-      },
+        ),
+        const SizedBox(height: 10),
+        _DiskUsageBarTile(disk: disk),
+      ],
+    );
+  }
+}
+
+class _DiskUsageBarTile extends StatelessWidget {
+  const _DiskUsageBarTile({required this.disk});
+
+  final WorkDiskMetrics disk;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final mew = MewThemeColors.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    final reduceMotion = MewMotion.reduceMotion(context);
+    final clamped = disk.usedPercent.clamp(0.0, 100.0);
+    final color = _metricThresholdColor(clamped, dark);
+    final fillStart = Color.lerp(color, Colors.white, dark ? 0.14 : 0.20) ?? color;
+    final mount = disk.mountPath.trim();
+    final usedStr = formatStorageBytes(disk.usedBytes);
+    final totalStr = formatStorageBytes(disk.totalBytes);
+    final freeBytes = disk.freeBytes > 0 ? disk.freeBytes : math.max(0, disk.totalBytes - disk.usedBytes);
+    final freeStr = formatStorageBytes(freeBytes);
+
+    return Container(
+      key: const ValueKey('node-metrics-disk-bar'),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLow,
+        borderRadius: MewRadius.rMd,
+        border: Border.all(color: mew.subtleBorder, width: 0.8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: dark ? 0.18 : 0.11),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(Icons.storage_rounded, size: 17, color: color),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        t('磁盘空间', 'Disk'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    if (mount.isNotEmpty) ...[
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: scheme.onSurface.withValues(alpha: dark ? 0.10 : 0.06),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            mount,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontSize: 10,
+                              fontFamily: 'monospace',
+                              color: scheme.onSurfaceVariant,
+                              height: 1.15,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '${clamped.toStringAsFixed(clamped < 10 ? 1 : 0)}%',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w800,
+                  color: color,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: Container(
+              height: 10,
+              color: scheme.onSurface.withValues(alpha: dark ? 0.12 : 0.08),
+              child: TweenAnimationBuilder<double>(
+                tween: Tween<double>(end: clamped / 100.0),
+                duration: reduceMotion ? Duration.zero : MewMotion.standard,
+                curve: Curves.easeOutCubic,
+                builder: (context, value, _) {
+                  final factor = value.clamp(0.0, 1.0);
+                  if (factor <= 0.002) return const SizedBox.shrink();
+                  return Align(
+                    alignment: Alignment.centerLeft,
+                    child: FractionallySizedBox(
+                      widthFactor: factor,
+                      heightFactor: 1.0,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(999),
+                          gradient: LinearGradient(colors: [fillStart, color]),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          if (disk.totalBytes > 0)
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 10,
+              runSpacing: 2,
+              children: [
+                Text(
+                  t('已用 $usedStr / 共 $totalStr', '$usedStr / $totalStr used'),
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    fontSize: 11,
+                    color: scheme.onSurfaceVariant,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+                Text(
+                  t('可用 $freeStr', '$freeStr free'),
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: scheme.onSurface.withValues(alpha: 0.78),
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            )
+          else
+            Text(
+              '—',
+              style: theme.textTheme.labelSmall?.copyWith(
+                fontSize: 11,
+                color: scheme.onSurfaceVariant,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

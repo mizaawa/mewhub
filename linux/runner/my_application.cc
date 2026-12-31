@@ -8,16 +8,42 @@ struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
   FlView* view;
+  GtkWindow* window;
+  guint reveal_timer_id;
 };
 
-G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
+struct RevealContext {
+  MyApplication* app;
+  GWeakRef window_ref;
+};
 
-// Drains pending GLib main context events during teardown.
-static void drain_main_context() {
-  while (g_main_context_pending(nullptr)) {
-    g_main_context_iteration(nullptr, FALSE);
+static void reveal_context_free(gpointer data) {
+  RevealContext* ctx = static_cast<RevealContext*>(data);
+  g_weak_ref_clear(&ctx->window_ref);
+  g_free(ctx);
+}
+
+static void cancel_reveal_timer(MyApplication* self) {
+  if (self->reveal_timer_id != 0) {
+    g_source_remove(self->reveal_timer_id);
+    self->reveal_timer_id = 0;
   }
 }
+
+static gboolean reveal_window_timeout_cb(gpointer user_data) {
+  RevealContext* ctx = static_cast<RevealContext*>(user_data);
+  ctx->app->reveal_timer_id = 0;
+  GtkWidget* window = GTK_WIDGET(g_weak_ref_get(&ctx->window_ref));
+  if (window != nullptr) {
+    if (!gtk_widget_get_visible(window)) {
+      gtk_widget_show(window);
+    }
+    g_object_unref(window);
+  }
+  return G_SOURCE_REMOVE;
+}
+
+G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
 
 // Resolves mewhub.png relative to the executable and applies it as window icon.
 static void set_window_icon(GtkWindow* window) {
@@ -49,15 +75,12 @@ static void set_window_icon(GtkWindow* window) {
 
 static void window_destroy_cb(GtkWidget* /*widget*/, gpointer user_data) {
   MyApplication* self = MY_APPLICATION(user_data);
-  if (self->view != nullptr) {
-    FlView* view = self->view;
-    gtk_widget_destroy(GTK_WIDGET(view));
-  }
-  drain_main_context();
+  cancel_reveal_timer(self);
 }
 
 // Called when first Flutter frame received.
 static void first_frame_cb(MyApplication* self, FlView* view) {
+  cancel_reveal_timer(self);
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
 }
 
@@ -65,9 +88,19 @@ static void first_frame_cb(MyApplication* self, FlView* view) {
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
 
+  cancel_reveal_timer(self);
+  if (self->window != nullptr) {
+    g_object_remove_weak_pointer(G_OBJECT(self->window),
+                                 reinterpret_cast<gpointer*>(&self->window));
+    self->window = nullptr;
+  }
+
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
   gtk_window_set_default_size(window, 1280, 820);
+  self->window = window;
+  g_object_add_weak_pointer(G_OBJECT(window),
+                            reinterpret_cast<gpointer*>(&self->window));
 
   // If you want to use a header bar, uncomment the following lines.
   // Header bars are commonly used in GNOME based desktop environments and
@@ -90,6 +123,11 @@ static void my_application_activate(GApplication* application) {
   // Match MewHub's warm cream light canvas instead of flashing black.
   gdk_rgba_parse(&background_color, "#FBF7F1");
   fl_view_set_background_color(view, &background_color);
+  if (self->view != nullptr) {
+    g_object_remove_weak_pointer(G_OBJECT(self->view),
+                                 reinterpret_cast<gpointer*>(&self->view));
+    self->view = nullptr;
+  }
   self->view = view;
   g_object_add_weak_pointer(G_OBJECT(view),
                             reinterpret_cast<gpointer*>(&self->view));
@@ -106,6 +144,15 @@ static void my_application_activate(GApplication* application) {
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
+
+  // Fail-safe reveal timer so slow Wayland/Mesa/NVIDIA first-frame signals
+  // never leave an invisible ghost process.
+  RevealContext* ctx = g_new0(RevealContext, 1);
+  ctx->app = self;
+  g_weak_ref_init(&ctx->window_ref, window);
+  self->reveal_timer_id = g_timeout_add_full(
+      G_PRIORITY_DEFAULT, 1200, reveal_window_timeout_cb, ctx,
+      reveal_context_free);
 }
 
 // Implements GApplication::local_command_line.
@@ -141,11 +188,7 @@ static void my_application_startup(GApplication* application) {
 // Implements GApplication::shutdown.
 static void my_application_shutdown(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
-  if (self->view != nullptr) {
-    FlView* view = self->view;
-    gtk_widget_destroy(GTK_WIDGET(view));
-  }
-  drain_main_context();
+  cancel_reveal_timer(self);
 
   G_APPLICATION_CLASS(my_application_parent_class)->shutdown(application);
 }
@@ -153,6 +196,12 @@ static void my_application_shutdown(GApplication* application) {
 // Implements GObject::dispose.
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
+  cancel_reveal_timer(self);
+  if (self->window != nullptr) {
+    g_object_remove_weak_pointer(G_OBJECT(self->window),
+                                 reinterpret_cast<gpointer*>(&self->window));
+    self->window = nullptr;
+  }
   if (self->view != nullptr) {
     g_object_remove_weak_pointer(G_OBJECT(self->view),
                                  reinterpret_cast<gpointer*>(&self->view));
@@ -173,6 +222,8 @@ static void my_application_class_init(MyApplicationClass* klass) {
 
 static void my_application_init(MyApplication* self) {
   self->view = nullptr;
+  self->window = nullptr;
+  self->reveal_timer_id = 0;
 }
 
 MyApplication* my_application_new() {

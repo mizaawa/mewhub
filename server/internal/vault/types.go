@@ -99,13 +99,91 @@ type SkillEntry struct {
 	Content string `json:"content"`
 }
 
-// GitHubAuthEntry describes a synced GitHub Personal Access Token and account metadata.
-// It is stored sealed inside the vault and never persisted into git configs or logs.
+// GitHubAuthEntry describes a synced or cloud-managed GitHub Personal Access Token
+// and Git commit/runtime configuration stored sealed inside the vault.
+// It is never persisted into ~/.gitconfig or logs.
 type GitHubAuthEntry struct {
-	Token    string `json:"token"`
-	Username string `json:"username,omitempty"`
-	Email    string `json:"email,omitempty"`
-	APIBase  string `json:"api_base,omitempty"`
+	Token             string   `json:"token"`
+	Username          string   `json:"username,omitempty"`
+	Email             string   `json:"email,omitempty"`
+	APIBase           string   `json:"api_base,omitempty"`
+	AuthorName        string   `json:"author_name,omitempty"`
+	GitHost           string   `json:"git_host,omitempty"`
+	PreferHTTPS       *bool    `json:"prefer_https,omitempty"`
+	ConfigureGHCLI    *bool    `json:"configure_gh_cli,omitempty"`
+	CloudManaged      bool     `json:"cloud_managed,omitempty"`
+	VerifiedLogin     string   `json:"verified_login,omitempty"`
+	VerifiedName      string   `json:"verified_name,omitempty"`
+	VerifiedAvatarURL string   `json:"verified_avatar_url,omitempty"`
+	VerifiedScopes    []string `json:"verified_scopes,omitempty"`
+	TokenKind         string   `json:"token_kind,omitempty"`
+	TokenValid        *bool    `json:"token_valid,omitempty"`
+	TokenExpiresAt    string   `json:"token_expires_at,omitempty"`
+	LastCheckedAt     int64    `json:"last_checked_at,omitempty"`
+	LastCheckError    string   `json:"last_check_error,omitempty"`
+	UpdatedAt         int64    `json:"updated_at,omitempty"`
+	UpdatedByDevice   string   `json:"updated_by_device,omitempty"`
+}
+
+// EffectivePreferHTTPS reports whether SSH remotes should be rewritten to HTTPS
+// when a GitHub token is configured (defaults to true).
+func (e GitHubAuthEntry) EffectivePreferHTTPS() bool {
+	if e.PreferHTTPS == nil {
+		return true
+	}
+	return *e.PreferHTTPS
+}
+
+// EffectiveConfigureGHCLI reports whether the isolated GitHub CLI runtime should
+// be configured with the active token (defaults to true).
+func (e GitHubAuthEntry) EffectiveConfigureGHCLI() bool {
+	if e.ConfigureGHCLI == nil {
+		return true
+	}
+	return *e.ConfigureGHCLI
+}
+
+// MaskGitHubToken returns a redacted display representation of a GitHub token
+// (e.g. "ghp_••••8f2a" or "github_pat_••••9c1d"). Raw short tokens (<= 10 chars)
+// are never exposed.
+func MaskGitHubToken(token string) string {
+	t := strings.TrimSpace(token)
+	if t == "" {
+		return ""
+	}
+	if len(t) <= 10 {
+		return "••••"
+	}
+	for _, prefix := range []string{"github_pat_", "ghp_", "gho_", "ghu_", "ghs_", "ghr_"} {
+		if strings.HasPrefix(t, prefix) {
+			if len(t) <= len(prefix)+4 {
+				return prefix + "••••"
+			}
+			return prefix + "••••" + t[len(t)-4:]
+		}
+	}
+	return t[:4] + "••••" + t[len(t)-4:]
+}
+
+// ClassifyGitHubTokenKind categorizes a GitHub token prefix into fine_grained,
+// classic, oauth, server, or custom.
+func ClassifyGitHubTokenKind(token string) string {
+	t := strings.TrimSpace(token)
+	if t == "" {
+		return ""
+	}
+	switch {
+	case strings.HasPrefix(t, "github_pat_"):
+		return "fine_grained"
+	case strings.HasPrefix(t, "ghp_"):
+		return "classic"
+	case strings.HasPrefix(t, "gho_"), strings.HasPrefix(t, "ghu_"):
+		return "oauth"
+	case strings.HasPrefix(t, "ghs_"):
+		return "server"
+	default:
+		return "custom"
+	}
 }
 
 // SyncEntity is an atomic unit in snapshot and delta sync payloads.
