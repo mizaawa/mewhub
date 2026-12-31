@@ -121,7 +121,7 @@ void FlutterWindow::SetupWindowChromeChannel() {
         if (method == "toggleMaximize") {
           if (hwnd != nullptr) {
             ShowWindow(hwnd, IsZoomed(hwnd) != FALSE ? SW_RESTORE : SW_MAXIMIZE);
-            result->Success(flutter::EncodableValue(IsMaximized()));
+            result->Success(flutter::EncodableValue(IsWindowMaximized()));
           } else {
             result->Success(flutter::EncodableValue(false));
           }
@@ -137,7 +137,7 @@ void FlutterWindow::SetupWindowChromeChannel() {
         }
 
         if (method == "isMaximized") {
-          result->Success(flutter::EncodableValue(IsMaximized()));
+          result->Success(flutter::EncodableValue(IsWindowMaximized()));
           return;
         }
 

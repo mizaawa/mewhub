@@ -61,7 +61,7 @@ class Win32Window {
                    std::optional<COLORREF> background_color = std::nullopt);
 
   // Returns true if the top-level window is currently maximized.
-  bool IsMaximized() const;
+  bool IsWindowMaximized() const;
 
  protected:
   // Processes and route salient window messages for mouse handling,

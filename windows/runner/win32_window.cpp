@@ -491,7 +491,7 @@ void Win32Window::SetDarkMode(bool is_dark,
   ApplyThemeToFrame();
 }
 
-bool Win32Window::IsMaximized() const {
+bool Win32Window::IsWindowMaximized() const {
   return window_handle_ != nullptr && IsZoomed(window_handle_) != FALSE;
 }
 
