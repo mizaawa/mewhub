@@ -85,109 +85,121 @@ void main() {
 
   group('Linux theme, shadow, and blur degradation optimizations', () {
     test('MewTheme uses InkRipple on Linux, InkSparkle on Android, and caches identical themes', () {
-      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
-      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      try {
+        debugDefaultTargetPlatformOverride = TargetPlatform.linux;
 
-      final lightA = MewTheme.light(0);
-      final lightB = MewTheme.light(0);
-      final darkA = MewTheme.dark(2);
-      final darkB = MewTheme.dark(2);
+        final lightA = MewTheme.light(0);
+        final lightB = MewTheme.light(0);
+        final darkA = MewTheme.dark(2);
+        final darkB = MewTheme.dark(2);
 
-      expect(identical(lightA, lightB), isTrue);
-      expect(lightA, lightB);
-      expect(identical(darkA, darkB), isTrue);
-      expect(lightA.splashFactory, same(InkRipple.splashFactory));
-      expect(darkA.splashFactory, same(InkRipple.splashFactory));
+        expect(identical(lightA, lightB), isTrue);
+        expect(lightA, lightB);
+        expect(identical(darkA, darkB), isTrue);
+        expect(lightA.splashFactory, same(InkRipple.splashFactory));
+        expect(darkA.splashFactory, same(InkRipple.splashFactory));
 
-      debugDefaultTargetPlatformOverride = TargetPlatform.android;
-      final androidLight = MewTheme.light(0);
-      expect(androidLight.splashFactory, same(InkSparkle.splashFactory));
-      expect(identical(lightA, androidLight), isFalse);
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        final androidLight = MewTheme.light(0);
+        expect(androidLight.splashFactory, same(InkSparkle.splashFactory));
+        expect(identical(lightA, androidLight), isFalse);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
     });
 
     testWidgets('MewShadows collapses multi-layer blurs into single tight shadow on Linux', (tester) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
-      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      try {
+        debugDefaultTargetPlatformOverride = TargetPlatform.linux;
 
-      late List<BoxShadow> soft;
-      late List<BoxShadow> popover;
-      late List<BoxShadow> floating;
+        late List<BoxShadow> soft;
+        late List<BoxShadow> popover;
+        late List<BoxShadow> floating;
 
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: MewTheme.light(0),
-          home: Builder(
-            builder: (context) {
-              soft = MewShadows.soft(context);
-              popover = MewShadows.popover(context);
-              floating = MewShadows.floating(context);
-              return const SizedBox.shrink();
-            },
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: MewTheme.light(0),
+            home: Builder(
+              builder: (context) {
+                soft = MewShadows.soft(context);
+                popover = MewShadows.popover(context);
+                floating = MewShadows.floating(context);
+                return const SizedBox.shrink();
+              },
+            ),
           ),
-        ),
-      );
+        );
 
-      expect(soft, hasLength(1));
-      expect(soft.first.blurRadius, lessThanOrEqualTo(8));
-      expect(popover, hasLength(1));
-      expect(popover.first.blurRadius, lessThanOrEqualTo(16));
-      expect(floating, hasLength(1));
-      expect(floating.first.blurRadius, lessThanOrEqualTo(12));
+        expect(soft, hasLength(1));
+        expect(soft.first.blurRadius, lessThanOrEqualTo(8));
+        expect(popover, hasLength(1));
+        expect(popover.first.blurRadius, lessThanOrEqualTo(16));
+        expect(floating, hasLength(1));
+        expect(floating.first.blurRadius, lessThanOrEqualTo(12));
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
     });
 
     testWidgets('MewFrostedSurface omits BackdropFilter on Linux and enables it on Android', (tester) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
-      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      try {
+        debugDefaultTargetPlatformOverride = TargetPlatform.linux;
 
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: MewTheme.light(0),
-          home: const Scaffold(body: MewFrostedSurface(child: Text('Frosted Linux'))),
-        ),
-      );
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: MewTheme.light(0),
+            home: const Scaffold(body: MewFrostedSurface(child: Text('Frosted Linux'))),
+          ),
+        );
 
-      expect(find.byType(BackdropFilter), findsNothing);
-      expect(
-        find.descendant(of: find.byType(MewFrostedSurface), matching: find.byType(RepaintBoundary)),
-        findsOneWidget,
-      );
+        expect(find.byType(BackdropFilter), findsNothing);
+        expect(
+          find.descendant(of: find.byType(MewFrostedSurface), matching: find.byType(RepaintBoundary)),
+          findsOneWidget,
+        );
 
-      debugDefaultTargetPlatformOverride = TargetPlatform.android;
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: MewTheme.light(0),
-          home: const Scaffold(body: MewFrostedSurface(child: Text('Frosted Mobile'))),
-        ),
-      );
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: MewTheme.light(0),
+            home: const Scaffold(body: MewFrostedSurface(child: Text('Frosted Mobile'))),
+          ),
+        );
 
-      expect(find.byType(BackdropFilter), findsOneWidget);
+        expect(find.byType(BackdropFilter), findsOneWidget);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
     });
 
     testWidgets('Linux page transition pushes and pops cleanly without errors', (tester) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
-      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      try {
+        debugDefaultTargetPlatformOverride = TargetPlatform.linux;
 
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: MewTheme.light(0),
-          home: Builder(
-            builder: (context) => Scaffold(
-              body: TextButton(
-                onPressed: () {
-                  Navigator.of(context)
-                      .push<void>(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('Second page'))));
-                },
-                child: const Text('Go'),
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: MewTheme.light(0),
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: TextButton(
+                  onPressed: () {
+                    Navigator.of(context)
+                        .push<void>(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('Second page'))));
+                  },
+                  child: const Text('Go'),
+                ),
               ),
             ),
           ),
-        ),
-      );
+        );
 
-      await tester.tap(find.text('Go'));
-      await tester.pumpAndSettle();
-      expect(find.text('Second page'), findsOneWidget);
-      expect(tester.takeException(), isNull);
+        await tester.tap(find.text('Go'));
+        await tester.pumpAndSettle();
+        expect(find.text('Second page'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
     });
   });
 
