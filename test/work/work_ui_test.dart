@@ -523,10 +523,17 @@ void main() {
     );
     await _frames(tester, 10);
 
-    // Expand MissionPlanPill: checklist visible, steer controls removed, stop button wired.
-    await tester.tap(find.byKey(const ValueKey('mission-plan-pill')));
-    await _frames(tester, 5);
-    expect(find.text('Inspect repository'), findsOneWidget);
+    // Floating MissionPlanPill: concise running status + inline progress badge, no fold-down sheet, stop button wired.
+    expect(find.byKey(const ValueKey('mission-plan-pill')), findsOneWidget);
+    expect(find.text('1/2'), findsOneWidget);
+    expect(find.byKey(const ValueKey('mission-plan-sheet')), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('mission-plan-pill')),
+        matching: find.byIcon(Icons.expand_more_rounded),
+      ),
+      findsNothing,
+    );
     expect(find.byKey(const ValueKey('mission-plan-steer-input')), findsNothing);
     expect(find.byKey(const ValueKey('mission-plan-steer-send')), findsNothing);
     expect(find.byKey(const ValueKey('work-composer-steer')), findsNothing);

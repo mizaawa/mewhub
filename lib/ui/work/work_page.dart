@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
@@ -2947,81 +2946,99 @@ class _WorkPageState extends State<WorkPage> {
                 onReconnect: () => unawaited(work.connectNode(activeNode.id)),
               ),
             ),
-          MewReadableColumn(
-            maxWidth: kReadableWorkMaxWidth,
-            child: MissionPlanPill(
-              steps: planSteps,
-              sessionState: sessionState,
-              startedAt: controller?.activeTurnStartedAt,
-              onStop: isRunning && controller != null ? () => unawaited(_showKillSwitchSheet(work, controller)) : null,
-            ),
-          ),
           Expanded(
-            child: showHydrating
-                ? _HydratingHistoryCard(nodeName: activeNode.name)
-                : blocks.isEmpty && !isRunning
-                ? MewReadableColumn(
-                    maxWidth: kReadableWorkMaxWidth,
-                    alignment: Alignment.center,
-                    child: _WorkEmptySessionStage(
-                      node: activeNode,
-                      workspacePath: isNoProject ? '' : workspacePath,
-                      engineLabel: engineLabel,
-                      engineId: engineId,
-                      onPickStarter: (prompt) => _composerKey.currentState?.setText(prompt),
-                    ),
-                  )
-                : NotificationListener<ScrollNotification>(
-                    onNotification: (notification) {
-                      final scrollingUp =
-                          (notification is UserScrollNotification &&
-                              notification.direction == ScrollDirection.forward) ||
-                          (notification is ScrollUpdateNotification &&
-                              notification.dragDetails != null &&
-                              (notification.scrollDelta ?? 0) < -1.0);
-                      if (scrollingUp) {
-                        _pinCancelledByUserScroll = true;
-                        _followBottom = false;
-                      } else if (notification.metrics.extentAfter <= 48 &&
-                          !(notification is ScrollUpdateNotification &&
-                              notification.dragDetails != null &&
-                              (notification.scrollDelta ?? 0) < 0)) {
-                        _followBottom = true;
-                      }
-                      return false;
-                    },
-                    child: CustomScrollView(
-                      key: ValueKey('work-timeline-${controller?.session.id ?? 'none'}'),
-                      controller: _timelineScroll,
-                      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                      slivers: [
-                        const SliverPadding(padding: EdgeInsets.only(top: 6)),
-                        ..._buildTimelineSlivers(
-                          context: context,
-                          work: work,
-                          controller: controller,
-                          activeNode: activeNode,
-                          effectiveWid: effectiveWid,
-                          isGitWorkspace: isGitWorkspace,
-                          blocks: blocks,
-                          hasPermanentInspector: hasPermanentInspector,
-                        ),
-                        if (isRunning)
-                          SliverToBoxAdapter(
-                            child: _wrapReadableSliverChild(
-                              WorkLiveStatusIndicator(
-                                key: const ValueKey('work-live-status-indicator'),
-                                sessionState: sessionState,
-                                entries: entries,
-                                agents: controller?.agents ?? const <WorkAgentInfo>[],
-                                startedAt: controller?.activeTurnStartedAt,
+            child: () {
+              final showFloatingStatusPill = sessionState.isActive || sessionState == WorkSessionState.error;
+              final timelineContent = showHydrating
+                  ? _HydratingHistoryCard(nodeName: activeNode.name)
+                  : blocks.isEmpty && !isRunning
+                  ? MewReadableColumn(
+                      maxWidth: kReadableWorkMaxWidth,
+                      alignment: Alignment.center,
+                      child: _WorkEmptySessionStage(
+                        node: activeNode,
+                        workspacePath: isNoProject ? '' : workspacePath,
+                        engineLabel: engineLabel,
+                        engineId: engineId,
+                        onPickStarter: (prompt) => _composerKey.currentState?.setText(prompt),
+                      ),
+                    )
+                  : NotificationListener<ScrollNotification>(
+                      onNotification: (notification) {
+                        final scrollingUp =
+                            (notification is UserScrollNotification &&
+                                notification.direction == ScrollDirection.forward) ||
+                            (notification is ScrollUpdateNotification &&
+                                notification.dragDetails != null &&
+                                (notification.scrollDelta ?? 0) < -1.0);
+                        if (scrollingUp) {
+                          _pinCancelledByUserScroll = true;
+                          _followBottom = false;
+                        } else if (notification.metrics.extentAfter <= 48 &&
+                            !(notification is ScrollUpdateNotification &&
+                                notification.dragDetails != null &&
+                                (notification.scrollDelta ?? 0) < 0)) {
+                          _followBottom = true;
+                        }
+                        return false;
+                      },
+                      child: CustomScrollView(
+                        key: ValueKey('work-timeline-${controller?.session.id ?? 'none'}'),
+                        controller: _timelineScroll,
+                        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                        slivers: [
+                          SliverPadding(padding: EdgeInsets.only(top: showFloatingStatusPill ? 44 : 6)),
+                          ..._buildTimelineSlivers(
+                            context: context,
+                            work: work,
+                            controller: controller,
+                            activeNode: activeNode,
+                            effectiveWid: effectiveWid,
+                            isGitWorkspace: isGitWorkspace,
+                            blocks: blocks,
+                            hasPermanentInspector: hasPermanentInspector,
+                          ),
+                          if (isRunning)
+                            SliverToBoxAdapter(
+                              child: _wrapReadableSliverChild(
+                                WorkLiveStatusIndicator(
+                                  key: const ValueKey('work-live-status-indicator'),
+                                  sessionState: sessionState,
+                                  entries: entries,
+                                  agents: controller?.agents ?? const <WorkAgentInfo>[],
+                                  startedAt: controller?.activeTurnStartedAt,
+                                ),
                               ),
                             ),
-                          ),
-                        const SliverPadding(padding: EdgeInsets.only(bottom: 14)),
-                      ],
+                          const SliverPadding(padding: EdgeInsets.only(bottom: 14)),
+                        ],
+                      ),
+                    );
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  timelineContent,
+                  if (showFloatingStatusPill)
+                    Positioned(
+                      top: 6,
+                      left: 12,
+                      right: 12,
+                      child: Align(
+                        alignment: Alignment.topCenter,
+                        heightFactor: 1.0,
+                        child: MissionPlanPill(
+                          steps: planSteps,
+                          sessionState: sessionState,
+                          startedAt: controller?.activeTurnStartedAt,
+                          onStop: isRunning && controller != null
+                              ? () => unawaited(_showKillSwitchSheet(work, controller))
+                              : null,
+                        ),
+                      ),
                     ),
-                  ),
+                ],
+              );
+            }(),
           ),
           if (pendingApprovals.isNotEmpty && controller != null)
             MewReadableColumn(
@@ -3317,6 +3334,7 @@ class _WorkPageState extends State<WorkPage> {
       required IconData icon,
       required bool isRunning,
       required bool isError,
+      int errorCount = 0,
       required Color accentColor,
       required Color surfaceColor,
       required Color borderColor,
@@ -3331,6 +3349,7 @@ class _WorkPageState extends State<WorkPage> {
             icon: icon,
             isRunning: isRunning,
             isError: isError,
+            errorCount: errorCount,
             accentColor: accentColor,
             surfaceColor: surfaceColor,
             glassColor: mew.glassSurface.withValues(alpha: dark ? 0.90 : 0.94),
@@ -3352,24 +3371,21 @@ class _WorkPageState extends State<WorkPage> {
     switch (block) {
       case _AgentGroupTimelineBlock(:final groupId, :final agents):
         final anyRunning = agents.any((a) => a.isActive);
-        final anyError = agents.any((a) {
+        final failedCount = agents.where((a) {
           final st = a.status.trim().toLowerCase();
           return st == 'failed' || st == 'error';
-        });
+        }).length;
         return buildSticky(
           summary: workAgentGroupSummary(agents),
           icon: Icons.hub_outlined,
           isRunning: anyRunning,
-          isError: anyError,
-          accentColor: anyError ? scheme.error : (anyRunning ? scheme.primary : scheme.onSurfaceVariant),
-          surfaceColor: anyError
-              ? scheme.error.withValues(alpha: dark ? 0.11 : 0.06)
-              : anyRunning
+          isError: false,
+          errorCount: failedCount,
+          accentColor: anyRunning ? scheme.primary : scheme.onSurfaceVariant,
+          surfaceColor: anyRunning
               ? scheme.primary.withValues(alpha: dark ? 0.11 : 0.06)
               : mew.cardSurface.withValues(alpha: dark ? 0.78 : 0.88),
-          borderColor: anyError
-              ? scheme.error.withValues(alpha: dark ? 0.36 : 0.28)
-              : anyRunning
+          borderColor: anyRunning
               ? scheme.primary.withValues(alpha: dark ? 0.34 : 0.24)
               : mew.cardBorder.withValues(alpha: dark ? 0.82 : 0.90),
           expandedBody: WorkAgentGroupCard(
@@ -3383,23 +3399,20 @@ class _WorkPageState extends State<WorkPage> {
         );
       case _ActivityGroupTimelineBlock(:final groupId, :final entries):
         final anyRunning = entries.any(workActivityEntryIsRunning);
-        final anyError = entries.any(workActivityEntryIsError);
+        final errorCount = workActivityErrorCount(entries);
         return buildSticky(
           summary: workActivityGroupSummary(entries),
           icon: Icons.handyman_outlined,
           isRunning: anyRunning,
-          isError: anyError,
-          accentColor: anyError ? scheme.error : (anyRunning ? scheme.primary : scheme.onSurfaceVariant),
-          surfaceColor: anyError
-              ? scheme.error.withValues(alpha: dark ? 0.12 : 0.065)
-              : (anyRunning
-                    ? scheme.primary.withValues(alpha: dark ? 0.11 : 0.06)
-                    : mew.cardSurface.withValues(alpha: dark ? 0.78 : 0.88)),
-          borderColor: anyError
-              ? scheme.error.withValues(alpha: 0.36)
-              : (anyRunning
-                    ? scheme.primary.withValues(alpha: dark ? 0.34 : 0.24)
-                    : mew.cardBorder.withValues(alpha: dark ? 0.82 : 0.90)),
+          isError: false,
+          errorCount: errorCount,
+          accentColor: anyRunning ? scheme.primary : scheme.onSurfaceVariant,
+          surfaceColor: anyRunning
+              ? scheme.primary.withValues(alpha: dark ? 0.11 : 0.06)
+              : mew.cardSurface.withValues(alpha: dark ? 0.78 : 0.88),
+          borderColor: anyRunning
+              ? scheme.primary.withValues(alpha: dark ? 0.34 : 0.24)
+              : mew.cardBorder.withValues(alpha: dark ? 0.82 : 0.90),
           expandedBody: WorkActivityGroupCard(
             entries: entries,
             groupId: groupId,
@@ -4918,6 +4931,7 @@ class _StickyCollapsibleHeaderDelegate extends SliverPersistentHeaderDelegate {
     required this.icon,
     required this.isRunning,
     required this.isError,
+    this.errorCount = 0,
     required this.accentColor,
     required this.surfaceColor,
     required this.glassColor,
@@ -4933,6 +4947,7 @@ class _StickyCollapsibleHeaderDelegate extends SliverPersistentHeaderDelegate {
   final IconData icon;
   final bool isRunning;
   final bool isError;
+  final int errorCount;
   final Color accentColor;
   final Color surfaceColor;
   final Color glassColor;
@@ -4954,96 +4969,107 @@ class _StickyCollapsibleHeaderDelegate extends SliverPersistentHeaderDelegate {
   Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
     final pinned = overlapsContent || shrinkOffset > 0;
     final theme = Theme.of(context);
-    final skipBlur = MewDesktop.isDesktop || MewMotion.reduceMotion(context);
-    final barRadius = pinned ? BorderRadius.circular(14) : const BorderRadius.vertical(top: Radius.circular(16));
+    const barRadius = BorderRadius.vertical(top: Radius.circular(16));
+    final baseCanvas = theme.scaffoldBackgroundColor;
+    final fill = Color.alphaBlend(pinned ? glassColor : surfaceColor, baseCanvas);
 
-    Widget bar = Container(
-      height: _height,
-      padding: const EdgeInsets.fromLTRB(11, 0, 8, 0),
-      decoration: BoxDecoration(
-        color: pinned ? (skipBlur ? glassColor.withValues(alpha: isDark ? 0.94 : 0.96) : glassColor) : surfaceColor,
-        borderRadius: barRadius,
-        border: pinned ? Border.all(color: borderColor.withValues(alpha: isDark ? 0.95 : 1.0), width: 0.85) : null,
-        boxShadow: pinned ? MewShadows.soft(context) : null,
-      ),
-      child: Row(
-        children: [
-          if (isRunning)
-            RepaintBoundary(
-              child: SizedBox(
-                width: 13,
-                height: 13,
-                child: CircularProgressIndicator(strokeWidth: 1.8, color: primaryColor),
-              ),
-            )
-          else
-            Icon(icon, size: 15, color: isError ? accentColor : accentColor.withValues(alpha: 0.9)),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              summary,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.labelMedium?.copyWith(
-                fontSize: 12.2,
-                fontWeight: FontWeight.w600,
-                color: isError ? accentColor : onSurfaceColor.withValues(alpha: 0.92),
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Material(
-            key: ValueKey('sticky-collapse-$blockId'),
-            color: primaryColor.withValues(alpha: isDark ? 0.22 : 0.12),
-            shape: StadiumBorder(
-              side: BorderSide(color: primaryColor.withValues(alpha: isDark ? 0.42 : 0.26), width: 0.75),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: onCollapse,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(9, 4, 7, 4),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      t('收起', 'Collapse'),
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: primaryColor,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 11.2,
+    Widget bar = ClipRRect(
+      key: ValueKey('sticky-header-$blockId'),
+      borderRadius: barRadius,
+      child: Container(
+        height: _height,
+        padding: const EdgeInsets.fromLTRB(11, 0, 8, 0),
+        color: fill,
+        child: Row(
+          children: [
+            if (isRunning)
+              RepaintBoundary(
+                child: SizedBox(
+                  width: 13,
+                  height: 13,
+                  child: CircularProgressIndicator(strokeWidth: 1.8, color: primaryColor),
+                ),
+              )
+            else
+              Icon(icon, size: 15, color: isError ? accentColor : accentColor.withValues(alpha: 0.9)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      summary,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        fontSize: 12.2,
+                        fontWeight: FontWeight.w600,
+                        color: isError ? accentColor : onSurfaceColor.withValues(alpha: 0.92),
                       ),
                     ),
-                    const SizedBox(width: 2),
-                    Icon(Icons.keyboard_arrow_up_rounded, size: 15, color: primaryColor),
+                  ),
+                  if (errorCount > 0) ...[
+                    const SizedBox(width: 6),
+                    MewPillBadge(
+                      key: ValueKey('sticky-error-badge-$blockId'),
+                      label: t('$errorCount 个错误', '$errorCount error${errorCount == 1 ? '' : 's'}'),
+                      color: theme.colorScheme.error,
+                      compact: true,
+                    ),
                   ],
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Material(
+              key: ValueKey('sticky-collapse-$blockId'),
+              color: primaryColor.withValues(alpha: isDark ? 0.22 : 0.12),
+              shape: StadiumBorder(
+                side: BorderSide(color: primaryColor.withValues(alpha: isDark ? 0.42 : 0.26), width: 0.75),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: onCollapse,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(9, 4, 7, 4),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        t('收起', 'Collapse'),
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: primaryColor,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 11.2,
+                        ),
+                      ),
+                      const SizedBox(width: 2),
+                      Icon(Icons.keyboard_arrow_up_rounded, size: 15, color: primaryColor),
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
 
-    if (!pinned) {
-      bar = CustomPaint(
-        foregroundPainter: _UnpinnedStickyHeaderBorderPainter(
-          outerColor: borderColor,
-          bottomColor: borderColor.withValues(alpha: isDark ? 0.42 : 0.36),
-          radius: 16.0,
-        ),
-        child: bar,
-      );
-    } else if (!skipBlur) {
-      bar = ClipRRect(
-        borderRadius: barRadius,
-        child: BackdropFilter(filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12), child: bar),
-      );
-    }
+    bar = CustomPaint(
+      foregroundPainter: _UnpinnedStickyHeaderBorderPainter(
+        outerColor: borderColor,
+        bottomColor: borderColor.withValues(alpha: isDark ? 0.50 : 0.40),
+        radius: 16.0,
+      ),
+      child: bar,
+    );
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14),
-      child: MewReadableColumn(maxWidth: kReadableWorkMaxWidth, child: bar),
+      child: MewReadableColumn(
+        maxWidth: kReadableWorkMaxWidth,
+        child: ColoredBox(color: baseCanvas, child: bar),
+      ),
     );
   }
 
@@ -5054,6 +5080,7 @@ class _StickyCollapsibleHeaderDelegate extends SliverPersistentHeaderDelegate {
       oldDelegate.icon != icon ||
       oldDelegate.isRunning != isRunning ||
       oldDelegate.isError != isError ||
+      oldDelegate.errorCount != errorCount ||
       oldDelegate.accentColor != accentColor ||
       oldDelegate.surfaceColor != surfaceColor ||
       oldDelegate.glassColor != glassColor ||
@@ -5075,13 +5102,14 @@ class _UnpinnedStickyHeaderBorderPainter extends CustomPainter {
     const outerStroke = 0.75;
     const bottomStroke = 0.6;
     final half = outerStroke / 2;
-    final r = radius.clamp(0.0, size.width / 2);
+    final r = radius.clamp(0.0, math.min(size.width / 2, size.height)).toDouble();
+    final arcR = math.max(0.0, r - half);
     final outerPath = Path()
       ..moveTo(half, size.height)
       ..lineTo(half, r)
-      ..arcToPoint(Offset(r, half), radius: Radius.circular(r))
+      ..arcToPoint(Offset(r, half), radius: Radius.circular(arcR))
       ..lineTo(size.width - r, half)
-      ..arcToPoint(Offset(size.width - half, r), radius: Radius.circular(r))
+      ..arcToPoint(Offset(size.width - half, r), radius: Radius.circular(arcR))
       ..lineTo(size.width - half, size.height);
     final outerPaint = Paint()
       ..color = outerColor

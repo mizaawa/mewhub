@@ -233,6 +233,17 @@ bool workActivityEntryIsError(WorkTimelineEntry entry) => switch (entry) {
   _ => false,
 };
 
+/// Counts visible activity entries in [entries] that ended in an error state.
+int workActivityErrorCount(List<WorkTimelineEntry> entries) {
+  var count = 0;
+  for (final entry in entries) {
+    if (_isVisibleActivityEntry(entry) && workActivityEntryIsError(entry)) {
+      count++;
+    }
+  }
+  return count;
+}
+
 /// Concise single-line summary for a collapsed group of consecutive remote
 /// tool, MCP, shell command, exploration, and reasoning entries.
 String workActivityGroupSummary(List<WorkTimelineEntry> entries) {
@@ -570,20 +581,15 @@ class _WorkReasoningTileState extends State<WorkReasoningTile> {
     if (widget.hideHeader) {
       return Padding(
         padding: const EdgeInsets.only(bottom: 8),
-        child: Container(
-          key: ValueKey('work-reasoning-${entry.id}'),
-          width: double.infinity,
-          decoration: BoxDecoration(
-            color: bg,
-            borderRadius: radius,
-            border: Border(
-              left: BorderSide(color: border, width: 0.75),
-              right: BorderSide(color: border, width: 0.75),
-              bottom: BorderSide(color: border, width: 0.75),
-            ),
+        child: CustomPaint(
+          foregroundPainter: _BottomRoundedBorderPainter(color: border, radius: 16.0),
+          child: Container(
+            key: ValueKey('work-reasoning-${entry.id}'),
+            width: double.infinity,
+            decoration: BoxDecoration(color: bg, borderRadius: radius),
+            clipBehavior: Clip.antiAlias,
+            child: bodyContent,
           ),
-          clipBehavior: Clip.antiAlias,
-          child: bodyContent,
         ),
       );
     }
@@ -1002,20 +1008,15 @@ class _ExplorationGroupCardState extends State<ExplorationGroupCard> {
     if (widget.hideHeader) {
       return Padding(
         padding: const EdgeInsets.only(bottom: 8),
-        child: Container(
-          key: ValueKey('exploration-group-${g.id}'),
-          width: double.infinity,
-          decoration: BoxDecoration(
-            color: bg,
-            borderRadius: radius,
-            border: Border(
-              left: BorderSide(color: border, width: 0.75),
-              right: BorderSide(color: border, width: 0.75),
-              bottom: BorderSide(color: border, width: 0.75),
-            ),
+        child: CustomPaint(
+          foregroundPainter: _BottomRoundedBorderPainter(color: border, radius: 16.0),
+          child: Container(
+            key: ValueKey('exploration-group-${g.id}'),
+            width: double.infinity,
+            decoration: BoxDecoration(color: bg, borderRadius: radius),
+            clipBehavior: Clip.antiAlias,
+            child: bodyContent,
           ),
-          clipBehavior: Clip.antiAlias,
-          child: bodyContent,
         ),
       );
     }
@@ -1338,20 +1339,18 @@ class _WorkShellCardState extends State<WorkShellCard> {
     if (widget.hideHeader) {
       return Padding(
         padding: const EdgeInsets.only(bottom: 8),
-        child: Container(
-          key: ValueKey('work-shell-card-${c.callId}'),
-          width: double.infinity,
-          decoration: BoxDecoration(
-            color: mew.codeSurface,
-            borderRadius: const BorderRadius.vertical(bottom: Radius.circular(16)),
-            border: Border(
-              left: BorderSide(color: border, width: 0.75),
-              right: BorderSide(color: border, width: 0.75),
-              bottom: BorderSide(color: border, width: 0.75),
+        child: CustomPaint(
+          foregroundPainter: _BottomRoundedBorderPainter(color: border, radius: 16.0),
+          child: Container(
+            key: ValueKey('work-shell-card-${c.callId}'),
+            width: double.infinity,
+            decoration: BoxDecoration(
+              color: mew.codeSurface,
+              borderRadius: const BorderRadius.vertical(bottom: Radius.circular(16)),
             ),
+            clipBehavior: Clip.antiAlias,
+            child: _buildExpandedBody(context, c, border),
           ),
-          clipBehavior: Clip.antiAlias,
-          child: _buildExpandedBody(context, c, border),
         ),
       );
     }
@@ -1590,20 +1589,21 @@ class _WorkAgentGroupCardState extends State<WorkAgentGroupCard> {
     if (widget.hideHeader) {
       return Padding(
         padding: const EdgeInsets.only(bottom: 8),
-        child: Container(
-          key: ValueKey('agent-group-$keyId'),
-          width: double.infinity,
-          decoration: BoxDecoration(
-            color: mew.cardSurface.withValues(alpha: dark ? 0.84 : 0.92),
-            borderRadius: const BorderRadius.vertical(bottom: Radius.circular(16)),
-            border: Border(
-              left: BorderSide(color: border, width: 0.75),
-              right: BorderSide(color: border, width: 0.75),
-              bottom: BorderSide(color: border, width: 0.75),
+        child: CustomPaint(
+          foregroundPainter: _BottomRoundedBorderPainter(color: border, radius: 16.0),
+          child: Container(
+            key: ValueKey('agent-group-$keyId'),
+            width: double.infinity,
+            decoration: BoxDecoration(
+              color: mew.cardSurface.withValues(alpha: dark ? 0.84 : 0.92),
+              borderRadius: const BorderRadius.vertical(bottom: Radius.circular(16)),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Material(
+              type: MaterialType.transparency,
+              child: _buildExpandedList(context, running, ended, border),
             ),
           ),
-          clipBehavior: Clip.antiAlias,
-          child: Material(type: MaterialType.transparency, child: _buildExpandedList(context, running, ended, border)),
         ),
       );
     }
@@ -1903,22 +1903,18 @@ class _WorkActivityGroupCardState extends State<WorkActivityGroupCard> {
     if (visible.isEmpty) return const SizedBox.shrink();
 
     final anyRunning = visible.any(workActivityEntryIsRunning);
-    final anyError = visible.any(workActivityEntryIsError);
+    final errorCount = workActivityErrorCount(visible);
     final durationMs = _activityTotalDurationMs(visible);
     final expanded = _isExpanded;
     final keyId = widget.groupId.isNotEmpty ? widget.groupId : visible.first.id;
-    final accent = anyError ? scheme.error : (anyRunning ? scheme.primary : scheme.onSurfaceVariant);
-    final bg = anyError
-        ? scheme.error.withValues(alpha: dark ? 0.12 : 0.065)
-        : (anyRunning
-              ? scheme.primary.withValues(alpha: dark ? 0.11 : 0.06)
-              : mew.cardSurface.withValues(alpha: dark ? 0.72 : 0.80));
+    final accent = anyRunning ? scheme.primary : scheme.onSurfaceVariant;
+    final bg = anyRunning
+        ? scheme.primary.withValues(alpha: dark ? 0.11 : 0.06)
+        : mew.cardSurface.withValues(alpha: dark ? 0.72 : 0.80);
     final bodyBg = mew.cardSurface.withValues(alpha: dark ? 0.84 : 0.92);
-    final border = anyError
-        ? scheme.error.withValues(alpha: 0.36)
-        : (anyRunning
-              ? scheme.primary.withValues(alpha: dark ? 0.34 : 0.24)
-              : mew.cardBorder.withValues(alpha: dark ? 0.82 : 0.90));
+    final border = anyRunning
+        ? scheme.primary.withValues(alpha: dark ? 0.34 : 0.24)
+        : mew.cardBorder.withValues(alpha: dark ? 0.82 : 0.90);
 
     if (widget.hideHeader) {
       return Padding(
@@ -1938,6 +1934,10 @@ class _WorkActivityGroupCardState extends State<WorkActivityGroupCard> {
         ),
       );
     }
+
+    final summaryText = anyRunning
+        ? workActivityGroupSummary(visible).replaceFirst(RegExp(r'^(运行中|Running)\s*·\s*'), '')
+        : workActivityGroupSummary(visible);
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 7),
@@ -1976,20 +1976,31 @@ class _WorkActivityGroupCardState extends State<WorkActivityGroupCard> {
                         const SizedBox(width: 6),
                       ],
                       Expanded(
-                        child: Text(
-                          anyRunning
-                              ? workActivityGroupSummary(visible).replaceFirst(RegExp(r'^(运行中|Running)\s*·\s*'), '')
-                              : workActivityGroupSummary(visible),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            fontSize: 12.2,
-                            fontWeight: FontWeight.w600,
-                            color: anyError
-                                ? scheme.error
-                                : (anyRunning ? scheme.onSurface : scheme.onSurface.withValues(alpha: 0.88)),
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
+                        child: Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                summaryText,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.labelMedium?.copyWith(
+                                  fontSize: 12.2,
+                                  fontWeight: FontWeight.w600,
+                                  color: anyRunning ? scheme.onSurface : scheme.onSurface.withValues(alpha: 0.88),
+                                  fontFeatures: const [FontFeature.tabularFigures()],
+                                ),
+                              ),
+                            ),
+                            if (errorCount > 0) ...[
+                              const SizedBox(width: 6),
+                              MewPillBadge(
+                                key: ValueKey('activity-group-error-badge-$keyId'),
+                                label: t('$errorCount 个错误', '$errorCount error${errorCount == 1 ? '' : 's'}'),
+                                color: scheme.error,
+                                compact: true,
+                              ),
+                            ],
+                          ],
                         ),
                       ),
                       if (durationMs > 0) ...[
@@ -2044,13 +2055,14 @@ class _BottomRoundedBorderPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     const stroke = 0.75;
     final half = stroke / 2;
-    final r = radius.clamp(0.0, size.width / 2);
+    final r = radius.clamp(0.0, math.min(size.width / 2, size.height)).toDouble();
+    final arcR = math.max(0.0, r - half);
     final path = Path()
       ..moveTo(half, 0)
       ..lineTo(half, size.height - r)
-      ..arcToPoint(Offset(r, size.height - half), radius: Radius.circular(r), clockwise: false)
+      ..arcToPoint(Offset(r, size.height - half), radius: Radius.circular(arcR), clockwise: false)
       ..lineTo(size.width - r, size.height - half)
-      ..arcToPoint(Offset(size.width - half, size.height - r), radius: Radius.circular(r), clockwise: false)
+      ..arcToPoint(Offset(size.width - half, size.height - r), radius: Radius.circular(arcR), clockwise: false)
       ..lineTo(size.width - half, 0);
     final paint = Paint()
       ..color = color

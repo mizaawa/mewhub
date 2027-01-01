@@ -559,32 +559,44 @@ void main() {
       expect(find.byKey(const ValueKey('mission-plan-pill')), findsNothing);
     });
 
-    testWidgets('shows completed/total · currentStep.title and expand chevron only when steps non-empty', (
+    testWidgets('shows concise status + inline completed/total badge without folding sheet, and hides when idle', (
       tester,
     ) async {
       I18n.apply(AppLang.zh);
+      const steps = [
+        WorkPlanStep(id: '1', title: 'Read files', status: WorkPlanStepStatus.completed),
+        WorkPlanStep(id: '2', title: 'Patch reducer', status: WorkPlanStepStatus.inProgress),
+        WorkPlanStep(id: '3', title: 'Run tests', status: WorkPlanStepStatus.pending),
+      ];
       await tester.pumpWidget(
         MaterialApp(
           theme: MewTheme.light(0),
           home: const Scaffold(
-            body: MissionPlanPill(
-              steps: [
-                WorkPlanStep(id: '1', title: 'Read files', status: WorkPlanStepStatus.completed),
-                WorkPlanStep(id: '2', title: 'Patch reducer', status: WorkPlanStepStatus.inProgress),
-                WorkPlanStep(id: '3', title: 'Run tests', status: WorkPlanStepStatus.pending),
-              ],
-              sessionState: WorkSessionState.running,
-            ),
+            body: MissionPlanPill(steps: steps, sessionState: WorkSessionState.running),
           ),
         ),
       );
       await _pumpFrames(tester, 3);
+      expect(find.byKey(const ValueKey('mission-plan-pill')), findsOneWidget);
+      expect(find.text('运行中'), findsOneWidget);
       expect(find.text('1/3'), findsOneWidget);
-      expect(find.text('·'), findsOneWidget);
-      expect(find.text('Patch reducer'), findsOneWidget);
-      expect(find.byIcon(Icons.expand_more_rounded), findsOneWidget);
+      expect(find.text('Patch reducer'), findsNothing);
+      expect(find.byIcon(Icons.expand_more_rounded), findsNothing);
+      expect(find.byKey(const ValueKey('mission-plan-sheet')), findsNothing);
       expect(find.byKey(const ValueKey('mission-plan-steer-input')), findsNothing);
       expect(find.byKey(const ValueKey('mission-plan-steer-send')), findsNothing);
+
+      // Even when steps is non-empty, idle/completed sessions hide the floating pill completely.
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: MewTheme.light(0),
+          home: const Scaffold(
+            body: MissionPlanPill(steps: steps, sessionState: WorkSessionState.idle),
+          ),
+        ),
+      );
+      await _pumpFrames(tester, 2);
+      expect(find.byKey(const ValueKey('mission-plan-pill')), findsNothing);
     });
   });
 
