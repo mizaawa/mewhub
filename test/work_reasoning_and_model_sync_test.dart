@@ -47,6 +47,7 @@ Future<_Harness> _createHarness() async {
 Future<void> _disposeHarness(WidgetTester tester, _Harness h) async {
   await tester.runAsync(() async {
     h.app.dispose();
+    await h.store.flush();
     h.store.dispose();
     await h.db.close();
     if (await h.tmpDir.exists()) {

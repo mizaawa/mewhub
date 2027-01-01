@@ -1512,6 +1512,7 @@ func (w *openCodeWorker) runACPTurnLoop(
 
 	w.flushStreamedMessages(turn)
 	restoreEphemeral()
+	w.clearActiveTurn(turn)
 
 	w.mu.Lock()
 	interrupted := turn.interrupted
@@ -2672,6 +2673,7 @@ func (w *openCodeWorker) consumeRunJSONStream(turn *openCodeTurnState, opts open
 	waitErr := turn.runCmd.Wait()
 	stderrText := strings.TrimSpace(stderrBuf.String())
 	restoreEphemeral()
+	w.clearActiveTurn(turn)
 
 	w.mu.Lock()
 	interrupted := turn.interrupted

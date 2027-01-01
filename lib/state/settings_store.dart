@@ -28,11 +28,13 @@ import '../work/work_models.dart';
 class SettingsStore extends ChangeNotifier {
   SettingsStore._(
     this._settings, {
+    String? settingsPath,
     this._desktopVault,
     Map<String, WorkNodeSecrets>? workNodeSecrets,
     String? persistedWorkWebhookToken,
     String? persistedGithubToken,
-  }) : _workNodeSecrets = workNodeSecrets ?? <String, WorkNodeSecrets>{},
+  }) : _settingsPath = settingsPath ?? AppPaths.settingsPath,
+       _workNodeSecrets = workNodeSecrets ?? <String, WorkNodeSecrets>{},
        _persistedWorkWebhookToken = persistedWorkWebhookToken ?? '',
        _persistedGithubToken = persistedGithubToken ?? '';
 
@@ -46,6 +48,8 @@ class SettingsStore extends ChangeNotifier {
   static DesktopSecretVault? _cachedDesktopVault;
   static String? _cachedDesktopVaultDir;
 
+  final String _settingsPath;
+  final Zone _ioZone = Zone.current;
   final DesktopSecretVault? _desktopVault;
   AppSettings _settings;
   AppSettings get value => _settings;
@@ -53,6 +57,8 @@ class SettingsStore extends ChangeNotifier {
   String _persistedWorkWebhookToken;
   String _persistedGithubToken;
   Timer? _saveTimer;
+  bool _dirty = false;
+  bool _disposed = false;
   Future<void> _flushQueue = Future<void>.value();
   Future<void> _workSecretsQueue = Future<void>.value();
 
@@ -110,6 +116,7 @@ class SettingsStore extends ChangeNotifier {
     }
     final store = SettingsStore._(
       s,
+      settingsPath: file.path,
       desktopVault: desktopVault,
       workNodeSecrets: nodeSecrets,
       persistedWorkWebhookToken: webhookToken,
@@ -156,28 +163,35 @@ class SettingsStore extends ChangeNotifier {
       a.length == b.length && a.entries.every((entry) => b[entry.key] == entry.value);
 
   void _scheduleSave() {
+    _dirty = true;
     _saveTimer?.cancel();
     _saveTimer = Timer(const Duration(milliseconds: 400), flush);
   }
 
   Future<void> flush() {
+    _dirty = false;
     _saveTimer?.cancel();
+    _saveTimer = null;
     final s = _settings;
-    final write = _flushQueue.then((_) async {
-      await _writeSnapshot(s);
-      await _workSecretsQueue;
+    return _ioZone.run(() {
+      final write = _flushQueue.then((_) async {
+        await _writeSnapshot(s);
+        await _workSecretsQueue;
+      });
+      _flushQueue = write.catchError((Object _) {});
+      return write;
     });
-    _flushQueue = write.catchError((Object _) {});
-    return write;
   }
 
   Future<void> _writeSnapshot(AppSettings s) async {
     final json = s.toJson(withSecrets: false);
     _stripSecrets(json);
-    final file = File(AppPaths.settingsPath);
+    final file = File(_settingsPath);
+    if (_disposed && !await file.parent.exists()) return;
     final tmp = File('${file.path}.tmp');
     await tmp.writeAsString(jsonEncode(json), flush: true);
     await tmp.rename(file.path);
+    if (_disposed && !await file.parent.exists()) return;
     try {
       await _writeSecret(_secretsKey, jsonEncode(_extractSecrets(s)), _desktopVault);
     } catch (e) {
@@ -278,15 +292,18 @@ class SettingsStore extends ChangeNotifier {
       'githubToken': _persistedGithubToken,
       'nodes': {for (final entry in _workNodeSecrets.entries) entry.key: entry.value.toJson()},
     });
-    final write = _workSecretsQueue.then((_) async {
-      try {
-        await _writeSecret(_workSecretsKey, payload, _desktopVault);
-      } catch (e) {
-        debugPrint('work secure storage write failed: $e');
-      }
+    return _ioZone.run(() {
+      final write = _workSecretsQueue.then((_) async {
+        if (_disposed && !await File(_settingsPath).parent.exists()) return;
+        try {
+          await _writeSecret(_workSecretsKey, payload, _desktopVault);
+        } catch (e) {
+          debugPrint('work secure storage write failed: $e');
+        }
+      });
+      _workSecretsQueue = write.catchError((Object _) {});
+      return write;
     });
-    _workSecretsQueue = write.catchError((Object _) {});
-    return write;
   }
 
   /// Reads sensitive credentials for a single remote Work node from `mewhub.work.secrets.v1`.
@@ -457,7 +474,13 @@ class SettingsStore extends ChangeNotifier {
 
   @override
   void dispose() {
-    flush();
+    _disposed = true;
+    final hadPendingSave = _dirty || (_saveTimer?.isActive ?? false);
+    _saveTimer?.cancel();
+    _saveTimer = null;
+    if (hadPendingSave) {
+      unawaited(flush().catchError((Object _) {}));
+    }
     super.dispose();
   }
 }

@@ -397,6 +397,7 @@ void main() {
         work.dispose();
         await tester.runAsync(() async {
           h.app.dispose();
+          await h.store.flush();
           h.store.dispose();
           await h.db.close();
           if (await h.tmpDir.exists()) await h.tmpDir.delete(recursive: true);
@@ -443,6 +444,7 @@ void main() {
         work.dispose();
         await tester.runAsync(() async {
           h.app.dispose();
+          await h.store.flush();
           h.store.dispose();
           await h.db.close();
           if (await h.tmpDir.exists()) await h.tmpDir.delete(recursive: true);
@@ -496,6 +498,7 @@ void main() {
         work.dispose();
         await tester.runAsync(() async {
           h.app.dispose();
+          await h.store.flush();
           h.store.dispose();
           await h.db.close();
           if (await h.tmpDir.exists()) await h.tmpDir.delete(recursive: true);
@@ -671,6 +674,7 @@ void main() {
         work.dispose();
         await tester.runAsync(() async {
           h.app.dispose();
+          await h.store.flush();
           h.store.dispose();
           await h.db.close();
           if (await h.tmpDir.exists()) await h.tmpDir.delete(recursive: true);
@@ -729,6 +733,7 @@ void main() {
         work.dispose();
         await tester.runAsync(() async {
           h.app.dispose();
+          await h.store.flush();
           h.store.dispose();
           await h.db.close();
           if (await h.tmpDir.exists()) await h.tmpDir.delete(recursive: true);
@@ -788,6 +793,7 @@ void main() {
         work.dispose();
         await tester.runAsync(() async {
           h.app.dispose();
+          await h.store.flush();
           h.store.dispose();
           await h.db.close();
           if (await h.tmpDir.exists()) await h.tmpDir.delete(recursive: true);
@@ -899,6 +905,7 @@ void main() {
           work.dispose();
           await tester.runAsync(() async {
             h.app.dispose();
+            await h.store.flush();
             h.store.dispose();
             await h.db.close();
             if (await h.tmpDir.exists()) await h.tmpDir.delete(recursive: true);
@@ -976,6 +983,7 @@ void main() {
         work.dispose();
         await tester.runAsync(() async {
           h.app.dispose();
+          await h.store.flush();
           h.store.dispose();
           await h.db.close();
           if (await h.tmpDir.exists()) await h.tmpDir.delete(recursive: true);
@@ -1102,6 +1110,7 @@ void main() {
         work.dispose();
         await tester.runAsync(() async {
           h.app.dispose();
+          await h.store.flush();
           h.store.dispose();
           await h.db.close();
           if (await h.tmpDir.exists()) await h.tmpDir.delete(recursive: true);
@@ -1208,6 +1217,7 @@ void main() {
         work.dispose();
         await tester.runAsync(() async {
           h.app.dispose();
+          await h.store.flush();
           h.store.dispose();
           await h.db.close();
           if (await h.tmpDir.exists()) await h.tmpDir.delete(recursive: true);
@@ -1248,6 +1258,7 @@ void main() {
         work.dispose();
         await tester.runAsync(() async {
           h.app.dispose();
+          await h.store.flush();
           h.store.dispose();
           await h.db.close();
           if (await h.tmpDir.exists()) await h.tmpDir.delete(recursive: true);
@@ -1361,6 +1372,7 @@ void main() {
         work.dispose();
         await tester.runAsync(() async {
           h.app.dispose();
+          await h.store.flush();
           h.store.dispose();
           await h.db.close();
           if (await h.tmpDir.exists()) await h.tmpDir.delete(recursive: true);
@@ -1419,6 +1431,7 @@ void main() {
         work.dispose();
         await tester.runAsync(() async {
           h.app.dispose();
+          await h.store.flush();
           h.store.dispose();
           await h.db.close();
           if (await h.tmpDir.exists()) await h.tmpDir.delete(recursive: true);
@@ -1695,6 +1708,7 @@ void main() {
           work.dispose();
           await tester.runAsync(() async {
             h.app.dispose();
+            await h.store.flush();
             h.store.dispose();
             await h.db.close();
             if (await h.tmpDir.exists()) await h.tmpDir.delete(recursive: true);
