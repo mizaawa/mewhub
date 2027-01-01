@@ -1162,6 +1162,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
 
+      final sentPolicies = <String>[];
       final sentPrompts = <String, List<String>>{'n-codex': [], 'n-claude': []};
       final createdSessions = <String, List<Map<String, dynamic>>>{'n-codex': [], 'n-claude': []};
       final sockets = <WebSocket>[];
@@ -1183,6 +1184,7 @@ void main() {
                 final params = (frame['params'] as Map<String, dynamic>?) ?? const {};
                 final prompt = (params['prompt'] as String?) ?? (params['input'] as String?) ?? '';
                 sentPrompts[nodeId]!.add(prompt);
+                sentPolicies.add(params['approval_policy'] as String);
               }
               if (id != null && ws.closeCode == null && ws.readyState == WebSocket.open) {
                 try {
@@ -1322,12 +1324,28 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('work-composer-slash')));
         await _pumpFrames(tester);
 
-        // /init sends AGENTS.md on Codex CLI
+        // Keep the original /init in the event ledger. The worker selects the project file.
         await tester.enterText(find.byKey(const ValueKey('work-composer-input')), '/init');
         await _pumpFrames(tester, 4);
         await tester.tap(find.byKey(const ValueKey('work-composer-send')));
         await _pumpUntil(tester, () => sentPrompts['n-codex']!.isNotEmpty);
-        expect(sentPrompts['n-codex']!.single, contains('AGENTS.md'));
+        expect(sentPrompts['n-codex']!.single, '/init');
+        final priorPolicy = work.activeSessionController!.session.approvalPolicy;
+        final input = find.byKey(const ValueKey('work-composer-input'));
+        await tester.enterText(input, '/plan');
+        await _pumpFrames(tester, 2);
+        await tester.tap(find.byKey(const ValueKey('work-composer-send')));
+        await _pumpFrames(tester, 4);
+        expect(tester.widget<TextField>(input).controller!.text, '/plan ');
+        expect(sentPrompts['n-codex'], ['/init']);
+        expect(work.activeSessionController!.session.approvalPolicy, priorPolicy);
+        await tester.enterText(input, '/plan update the UI');
+        await _pumpFrames(tester, 2);
+        await tester.tap(find.byKey(const ValueKey('work-composer-send')));
+        await _pumpUntil(tester, () => sentPrompts['n-codex']!.length == 2);
+        expect(sentPrompts['n-codex']!.last, '/plan update the UI');
+        expect(sentPolicies.last, priorPolicy.wire);
+        expect(work.activeSessionController!.session.approvalPolicy, priorPolicy);
 
         // Switch active node to Claude Code, connect it, and start fresh empty session
         await tester.runAsync(() async {
@@ -1358,12 +1376,12 @@ void main() {
         await _pumpFrames(tester, 4);
         expect(find.byKey(const ValueKey('work-slash-codex-only-hint')), findsOneWidget);
 
-        // /init sends CLAUDE.md on Claude Code
+        // Claude Code gets the same raw command.
         await tester.enterText(find.byKey(const ValueKey('work-composer-input')), '/init');
         await _pumpFrames(tester, 2);
         await tester.tap(find.byKey(const ValueKey('work-composer-send')));
         await _pumpUntil(tester, () => sentPrompts['n-claude']!.isNotEmpty);
-        expect(sentPrompts['n-claude']!.single, contains('CLAUDE.md'));
+        expect(sentPrompts['n-claude']!.single, '/init');
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
         await _pumpFrames(tester, 4);
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));

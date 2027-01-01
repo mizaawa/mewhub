@@ -80,6 +80,7 @@ func (w *codexExecWorker) SetApprovalPolicy(policy string) {
 	norm := NormalizeApprovalPolicy(policy)
 	w.mu.Lock()
 	w.cfg.ApprovalPolicy = norm
+	w.cfg.SandboxMode = NormalizeCodexSandboxMode(norm, "")
 	cfgCopy := w.cfg
 	w.mu.Unlock()
 	if cfgCopy.CodexHome != "" {

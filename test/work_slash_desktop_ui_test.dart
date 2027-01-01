@@ -229,6 +229,14 @@ void main() {
       final field = tester.widget<TextField>(find.byKey(const ValueKey('work-composer-input')));
       expect(field.controller?.text, '/review ');
 
+      // Completing by typing also closes the palette and inserts the separator.
+      await tester.enterText(find.byKey(const ValueKey('work-composer-input')), '/plan');
+      await _frames(tester, 4);
+      expect(field.controller?.text, '/plan ');
+      expect(field.controller?.selection.baseOffset, 6);
+      expect(find.byKey(const ValueKey('work-slash-palette')), findsNothing);
+      expect(sent, isEmpty);
+
       // Typing `/compact` and pressing Enter executes immediately.
       await tester.enterText(find.byKey(const ValueKey('work-composer-input')), '/compact');
       await _frames(tester, 4);

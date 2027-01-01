@@ -87,10 +87,10 @@ const List<WorkSlashCommand> kWorkNativeSlashCommands = [
     id: WorkSlashCommandId.plan,
     name: 'plan',
     argHint: '<goal>',
-    titleZh: '生成执行计划',
-    titleEn: 'Draft Plan',
-    descriptionZh: '修改代码前先生成可审阅的执行计划',
-    descriptionEn: 'Draft an implementation plan before editing',
+    titleZh: '先规划再执行',
+    titleEn: 'Plan and execute',
+    descriptionZh: '本轮先列出计划，再按当前权限执行并验证，不改变会话权限',
+    descriptionEn: 'Plan, implement and verify this task using the current permissions',
     iconKey: 'checklist',
     category: 'code',
     immediate: false,
@@ -301,10 +301,10 @@ const List<WorkSlashCommand> kWorkClaudeSlashCommands = [
     id: WorkSlashCommandId.plan,
     name: 'plan',
     argHint: '<goal>',
-    titleZh: '生成执行计划',
-    titleEn: 'Draft Plan',
-    descriptionZh: '修改代码前先生成可审阅的执行计划',
-    descriptionEn: 'Draft an implementation plan before editing',
+    titleZh: '先规划再执行',
+    titleEn: 'Plan and execute',
+    descriptionZh: '本轮先列出计划，再按当前权限执行并验证，不改变会话权限',
+    descriptionEn: 'Plan, implement and verify this task using the current permissions',
     iconKey: 'checklist',
     category: 'code',
     immediate: false,
@@ -515,10 +515,10 @@ const List<WorkSlashCommand> kWorkOpenCodeSlashCommands = [
     id: WorkSlashCommandId.plan,
     name: 'plan',
     argHint: '<goal>',
-    titleZh: '生成执行计划',
-    titleEn: 'Draft Plan',
-    descriptionZh: '修改代码前先生成可审阅的执行计划',
-    descriptionEn: 'Draft an implementation plan before editing',
+    titleZh: '先规划再执行',
+    titleEn: 'Plan and execute',
+    descriptionZh: '本轮先列出计划，再按当前权限执行并验证，不改变会话权限',
+    descriptionEn: 'Plan, implement and verify this task using the current permissions',
     iconKey: 'checklist',
     category: 'code',
     immediate: false,
@@ -787,6 +787,16 @@ bool _isSubsequence(String needle, String haystack) {
     }
   }
   return ni == needle.length;
+}
+
+/// An alias like /sh must not consume the prefix of /shell while typing.
+bool isCompleteWorkSlashCommand(String token, {String? engineId}) {
+  if (!token.startsWith('/') || token.length < 2) return false;
+  final name = token.substring(1).toLowerCase();
+  final names = _visualCompatAliases.keys.followedBy(
+    workSlashCommandsForEngine(engineId).expand((cmd) => [cmd.name, ...cmd.aliases]),
+  );
+  return names.contains(name) && !names.any((other) => other != name && other.startsWith(name));
 }
 
 /// Parses raw composer text starting with `'/'` into a typed invocation.

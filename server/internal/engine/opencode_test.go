@@ -159,9 +159,9 @@ func TestWriteOpenCodeRuntimeFilesAndPolicies(t *testing.T) {
 	}
 
 	for _, tc := range []struct {
-		policy     string
-		wantEdit   string
-		wantShell  string
+		policy    string
+		wantEdit  string
+		wantShell string
 	}{
 		{"full_bypass", "allow", "allow"},
 		{"plan", "deny", "deny"},
@@ -942,8 +942,8 @@ for line in sys.stdin:
 func TestOpenCodeACPToolDeferralExitCodeDedupeAndSubagentLinking(t *testing.T) {
 	var evs []Event
 	w := &openCodeWorker{
-		cfg: LaunchConfig{SessionID: "ses_tools", WorkspacePath: t.TempDir()},
-		cb:  Callbacks{OnEvent: func(ev Event) { evs = append(evs, ev) }},
+		cfg:               LaunchConfig{SessionID: "ses_tools", WorkspacePath: t.TempDir()},
+		cb:                Callbacks{OnEvent: func(ev Event) { evs = append(evs, ev) }},
 		opencodeSessionID: "ses_main_1",
 	}
 	turn := newOpenCodeTurnState("trn_tools", "gpt-test", "full_bypass")
@@ -1461,5 +1461,17 @@ func TestOpenCodeWave31Hotfixes(t *testing.T) {
 	}
 }
 
-
-
+func TestOpenCodeRunResetsAgentWithoutBroadeningPolicy(t *testing.T) {
+	for _, policy := range []string{"plan", "ask", "sandbox_auto", "full_bypass"} {
+		args, cleanup := buildOpenCodeRunArgs(TurnRequest{Prompt: "hello"}, "test", policy, "", "ses_existing", "", t.TempDir())
+		cleanup()
+		want := "build"
+		if policy == "plan" {
+			want = "plan"
+		}
+		line := strings.Join(args, " ")
+		if !strings.Contains(line, "--agent "+want+" ") || strings.Contains(line, "--auto") != (policy == "full_bypass") {
+			t.Fatalf("%s: unexpected agent/approval flags: %v", policy, args)
+		}
+	}
+}

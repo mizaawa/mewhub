@@ -15,6 +15,7 @@ import '../widgets/desktop_layout.dart';
 import '../widgets/mew_dropdown.dart';
 import '../widgets/motion.dart';
 import 'work_slash_palette.dart';
+import 'work_slash_text.dart';
 
 /// Pending image or file attachment displayed as a chip inside [WorkComposer].
 class WorkComposerAttachment {
@@ -168,7 +169,7 @@ class WorkComposer extends StatefulWidget {
 }
 
 class WorkComposerState extends State<WorkComposer> with SingleTickerProviderStateMixin, WidgetsBindingObserver {
-  final _text = TextEditingController();
+  late final _text = WorkPromptEditingController(engineId: widget.engineId);
   late final FocusNode _focus = FocusNode(onKeyEvent: _handleKeyEvent);
   final LayerLink _composerLayerLink = LayerLink();
   final GlobalKey _composerCardKey = GlobalKey();
@@ -244,6 +245,7 @@ class WorkComposerState extends State<WorkComposer> with SingleTickerProviderSta
       _workspaceFilesRequested = false;
     }
     if (oldWidget.engineId != widget.engineId) {
+      _text.engineId = widget.engineId;
       _activeSlashIndex = 0;
     }
     final nextMultiAgent = widget.executionTier == WorkExecutionTier.ultra;
@@ -613,6 +615,20 @@ class WorkComposerState extends State<WorkComposer> with SingleTickerProviderSta
     }
 
     final key = event.logicalKey;
+    // Auto-spacing closes the palette. Keep Enter working for commands such
+    // as /compact even when normal message sending on Enter is disabled.
+    if (event is KeyDownEvent &&
+        (key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.numpadEnter) &&
+        _text.text.startsWith('/') &&
+        _text.text.endsWith(' ') &&
+        _text.value.composing.isCollapsed &&
+        HardwareKeyboard.instance.logicalKeysPressed.length == 1) {
+      final invocation = parseWorkSlashInput(_text.text, engineId: widget.engineId);
+      if (invocation.command?.immediate == true && invocation.args.isEmpty) {
+        unawaited(_submit());
+        return KeyEventResult.handled;
+      }
+    }
     final cmds = _isCodexOnlyPsQuery ? const <WorkSlashCommand>[] : _slashCommands;
     if (cmds.isNotEmpty) {
       if (key == LogicalKeyboardKey.arrowDown) {
@@ -963,6 +979,7 @@ class WorkComposerState extends State<WorkComposer> with SingleTickerProviderSta
             child: TextField(
               key: const ValueKey('work-composer-input'),
               controller: _text,
+              inputFormatters: [WorkSlashSpaceFormatter(widget.engineId)],
               focusNode: _focus,
               autofocus: false,
               minLines: 1,

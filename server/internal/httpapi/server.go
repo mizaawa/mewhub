@@ -182,7 +182,7 @@ func NewServer(opts Options) *Server {
 		opts.Engines.Register(&engine.MockAdapter{})
 	}
 	if opts.PackVersion == "" {
-		opts.PackVersion = "2.10.0"
+		opts.PackVersion = "2.10.1"
 	}
 
 	collector := metrics.NewCollector(metrics.Options{
@@ -2189,7 +2189,7 @@ func (s *Server) tryDispatchNextQueuedTurn(sessionID string) {
 
 	go func(item protocol.QueuedMessage, turnID string) {
 		defer s.dispatchWg.Done()
-		_, err := s.startTurnReserved(context.Background(), turnID, item.SessionID, item.Prompt, item.Images, item.ModelRef, item.ReasoningEffort, item.ExecutionTier, item.ApprovalPolicy, item.ClientMsgID)
+		_, err := s.startTurnWithInput(context.Background(), turnID, item, "")
 		if err != nil {
 			s.workMu.Lock()
 			if s.activeTurns[item.SessionID] == turnID {
@@ -2270,6 +2270,35 @@ func (s *Server) startTurnWithTier(ctx context.Context, sessionID, prompt string
 }
 
 func (s *Server) startTurnReserved(ctx context.Context, turnID, sessionID, prompt string, images []string, modelRef, reasoningEffort, executionTier, approvalPolicy, clientMsgID string) (map[string]any, error) {
+	return s.startTurnWithInput(ctx, turnID, protocol.QueuedMessage{
+		SessionID: sessionID, Prompt: prompt, Images: images, ModelRef: modelRef,
+		ReasoningEffort: reasoningEffort, ExecutionTier: executionTier, ApprovalPolicy: approvalPolicy, ClientMsgID: clientMsgID,
+	}, "")
+}
+
+// Preserve the reservation across native-to-model fallback. The command was
+// already recorded, so the internal instructions must not become another bubble.
+func (s *Server) commandFallback(ctx context.Context, sessionID, placeholder, command, input string) (map[string]any, error) {
+	s.workMu.Lock()
+	if s.activeTurns[sessionID] != placeholder {
+		s.workMu.Unlock()
+		return nil, ErrTurnAlreadyActive
+	}
+	turnID := "trn_" + uuid.NewString()
+	s.activeTurns[sessionID] = turnID
+	delete(s.emittedTurnStarted, sessionID)
+	s.workMu.Unlock()
+	res, err := s.startTurnWithInput(ctx, turnID, protocol.QueuedMessage{SessionID: sessionID, Prompt: command}, input)
+	if err != nil {
+		s.releaseCommand(sessionID, turnID)
+	}
+	return res, err
+}
+
+func (s *Server) startTurnWithInput(ctx context.Context, turnID string, msg protocol.QueuedMessage, workerPrompt string) (map[string]any, error) {
+	sessionID, prompt, images := msg.SessionID, msg.Prompt, msg.Images
+	modelRef, reasoningEffort, executionTier := msg.ModelRef, msg.ReasoningEffort, msg.ExecutionTier
+	approvalPolicy, clientMsgID := msg.ApprovalPolicy, msg.ClientMsgID
 	if s.draining.Load() {
 		return nil, errors.New("node is draining for upgrade; new turns temporarily paused")
 	}
@@ -2419,17 +2448,19 @@ func (s *Server) startTurnReserved(ctx context.Context, turnID, sessionID, promp
 	s.emittedTurnStarted[sessionID] = turnID
 	s.activeTurns[sessionID] = turnID
 	s.workMu.Unlock()
-	_, _ = s.hub.Publish(sessionID, turnID, "", protocol.EventTurnStarted, map[string]any{
-		"prompt":           prompt,
-		"text":             prompt,
+	// Always send the lifecycle event. Commands already have a user entry.
+	started := map[string]any{
 		"attachments":      attachments,
 		"client_msg_id":    clientMsgID,
 		"model_ref":        resolvedRef,
 		"reasoning_effort": effectiveEffort,
 		"execution_tier":   effectiveTier,
-	})
-
-	workerPrompt := prompt
+	}
+	if workerPrompt == "" {
+		started["prompt"], started["text"] = prompt, prompt
+		workerPrompt = engine.WorkPrompt(sess.EngineID, effectivePolicy, prompt)
+	}
+	_, _ = s.hub.Publish(sessionID, turnID, "", protocol.EventTurnStarted, started)
 
 	actualTurnID, err := worker.StartTurn(ctx, engine.TurnRequest{
 		TurnID:          turnID,
@@ -2835,27 +2866,44 @@ func isReservedPlaceholderTurnID(turnID string) bool {
 	return strings.HasPrefix(turnID, "trn_compact_") || strings.HasPrefix(turnID, "trn_review_")
 }
 
+// A native command may complete without a model turn. Record the command
+// separately, before any native callbacks, and suppress the worker's echo.
+func (s *Server) reserveCommand(sessionID, name, args string) (engine.Worker, string, error) {
+	s.workMu.Lock()
+	if s.activeTurns[sessionID] != "" || s.pendingSteerHandoff[sessionID] != "" {
+		s.workMu.Unlock()
+		return nil, "", ErrTurnAlreadyActive
+	}
+	placeholder := "trn_" + name + "_" + uuid.NewString()
+	s.activeTurns[sessionID] = placeholder
+	s.emittedTurnStarted[sessionID] = placeholder
+	w := s.workers[sessionID]
+	s.workMu.Unlock()
+
+	text := strings.TrimSpace("/" + name + " " + args)
+	_, _ = s.hub.Publish(sessionID, placeholder, "", protocol.EventTurnCommand, map[string]any{"text": text})
+	return w, placeholder, nil
+}
+
+func (s *Server) releaseCommand(sessionID, placeholder string) {
+	s.workMu.Lock()
+	defer s.workMu.Unlock()
+	if s.activeTurns[sessionID] == placeholder {
+		delete(s.activeTurns, sessionID)
+	}
+	if s.emittedTurnStarted[sessionID] == placeholder {
+		delete(s.emittedTurnStarted, sessionID)
+	}
+}
+
 func (s *Server) compactSession(ctx context.Context, sessionID string) (map[string]any, error) {
 	sess, err := s.store.GetSession(sessionID)
 	if err != nil {
 		return nil, err
 	}
-	s.workMu.Lock()
-	if s.activeTurns[sessionID] != "" || s.pendingSteerHandoff[sessionID] != "" {
-		s.workMu.Unlock()
-		return nil, ErrTurnAlreadyActive
-	}
-	placeholder := "trn_compact_" + uuid.NewString()
-	s.activeTurns[sessionID] = placeholder
-	w := s.workers[sessionID]
-	s.workMu.Unlock()
-
-	releasePlaceholder := func() {
-		s.workMu.Lock()
-		if s.activeTurns[sessionID] == placeholder {
-			delete(s.activeTurns, sessionID)
-		}
-		s.workMu.Unlock()
+	w, placeholder, err := s.reserveCommand(sessionID, "compact", "")
+	if err != nil {
+		return nil, err
 	}
 
 	msg := "Context compacted natively via Codex app-server."
@@ -2900,7 +2948,7 @@ func (s *Server) compactSession(ctx context.Context, sessionID string) (map[stri
 				})
 				return map[string]any{"ok": true, "mode": "native", "turn_id": activeTurnID}, nil
 			}
-			releasePlaceholder()
+			s.releaseCommand(sessionID, placeholder)
 			_, _ = s.hub.Publish(sessionID, "", "", protocol.EventSystemNotice, map[string]any{
 				"severity": "info",
 				"code":     "context_compacted",
@@ -2910,8 +2958,8 @@ func (s *Server) compactSession(ctx context.Context, sessionID string) (map[stri
 		}
 	} else if cw, ok := w.(engine.CompactableWorker); ok {
 		err := cw.CompactThread(ctx)
-		releasePlaceholder()
 		if err == nil {
+			s.releaseCommand(sessionID, placeholder)
 			_, _ = s.hub.Publish(sessionID, "", "", protocol.EventSystemNotice, map[string]any{
 				"severity": "info",
 				"code":     "context_compacted",
@@ -2921,10 +2969,8 @@ func (s *Server) compactSession(ctx context.Context, sessionID string) (map[stri
 		}
 	}
 
-	releasePlaceholder()
-
 	const compactPrompt = "Summarize the conversation so far concisely into a compact handoff context: goals, decisions made, files modified, current status, and open next steps."
-	res, err := s.startTurnWithTier(ctx, sessionID, compactPrompt, nil, "", "", "", "", "")
+	res, err := s.commandFallback(ctx, sessionID, placeholder, "/compact", compactPrompt)
 	if err != nil {
 		return nil, err
 	}
@@ -2947,22 +2993,9 @@ func (s *Server) reviewSessionWithTarget(ctx context.Context, sessionID, instruc
 	baseBranch = strings.TrimSpace(baseBranch)
 	commitSHA = strings.TrimSpace(commitSHA)
 
-	s.workMu.Lock()
-	if s.activeTurns[sessionID] != "" || s.pendingSteerHandoff[sessionID] != "" {
-		s.workMu.Unlock()
-		return nil, ErrTurnAlreadyActive
-	}
-	placeholder := "trn_review_" + uuid.NewString()
-	s.activeTurns[sessionID] = placeholder
-	w := s.workers[sessionID]
-	s.workMu.Unlock()
-
-	releasePlaceholder := func() {
-		s.workMu.Lock()
-		if s.activeTurns[sessionID] == placeholder {
-			delete(s.activeTurns, sessionID)
-		}
-		s.workMu.Unlock()
+	w, placeholder, err := s.reserveCommand(sessionID, "review", instructions)
+	if err != nil {
+		return nil, err
 	}
 
 	var (
@@ -3012,8 +3045,6 @@ func (s *Server) reviewSessionWithTarget(ctx context.Context, sessionID, instruc
 		}, nil
 	}
 
-	releasePlaceholder()
-
 	var prompt strings.Builder
 	if commitSHA != "" {
 		fmt.Fprintf(&prompt, "Perform a focused code review of commit `%s` (`git show %s`).", commitSHA, commitSHA)
@@ -3027,7 +3058,7 @@ func (s *Server) reviewSessionWithTarget(ctx context.Context, sessionID, instruc
 		fmt.Fprintf(&prompt, "\n\nAdditional focus instructions:\n%s", instructions)
 	}
 
-	res, err := s.startTurnWithTier(ctx, sessionID, prompt.String(), nil, "", "", "", "", "")
+	res, err := s.commandFallback(ctx, sessionID, placeholder, strings.TrimSpace("/review "+instructions), prompt.String())
 	if err != nil {
 		return nil, err
 	}
@@ -3548,7 +3579,13 @@ func (s *Server) handleEngineEvent(sessionID string, ev engine.Event) {
 			}
 		}
 		if alreadyEmitted {
-			return
+			if !isReservedPlaceholderTurnID(prevTurnID) {
+				return
+			}
+			// Native commands can start a real turn after turn.command. Retain
+			// the lifecycle transition, but never echo native model instructions.
+			delete(ev.Payload, "prompt")
+			delete(ev.Payload, "text")
 		}
 	}
 

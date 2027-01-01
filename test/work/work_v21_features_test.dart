@@ -689,7 +689,7 @@ void main() {
         // Policy dropdown moved up to telemetry bar preserves Full Bypass confirmation dialog.
         await tester.tap(find.byKey(const ValueKey('work-policy-pill')));
         await _frames(tester, 10);
-        expect(find.text('规划'), findsOneWidget);
+        expect(find.text('仅规划'), findsOneWidget);
         expect(find.text('审批'), findsWidgets);
         expect(find.text('自动'), findsOneWidget);
         expect(find.text('完全放行'), findsOneWidget);

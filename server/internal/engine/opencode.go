@@ -358,6 +358,12 @@ func BuildOpenCodeConfig(cfg LaunchConfig, modelOverride, policyOverride string)
 	}
 
 	mcpServers := buildOpenCodeMCPServersMap(cfg)
+	// OpenCode v2 ignores the provider if variants are keyed by effort instead
+	// of being an array of {id, settings} entries.
+	var variants []map[string]any
+	for _, effort := range []string{"low", "medium", "high", "xhigh", "max"} {
+		variants = append(variants, map[string]any{"id": effort, "settings": map[string]any{"reasoningEffort": effort}})
+	}
 	doc := map[string]any{
 		"$schema":     opencodeConfigSchemaURL,
 		"update":      "disable",
@@ -374,14 +380,8 @@ func BuildOpenCodeConfig(cfg LaunchConfig, modelOverride, policyOverride string)
 				},
 				"models": map[string]any{
 					effectiveModel: map[string]any{
-						"name": effectiveModel,
-						"variants": map[string]any{
-							"low":    map[string]any{"reasoningEffort": "low"},
-							"medium": map[string]any{"reasoningEffort": "medium"},
-							"high":   map[string]any{"reasoningEffort": "high"},
-							"xhigh":  map[string]any{"reasoningEffort": "xhigh"},
-							"max":    map[string]any{"reasoningEffort": "max"},
-						},
+						"name":     effectiveModel,
+						"variants": variants,
 					},
 				},
 			},
@@ -2526,7 +2526,12 @@ func buildOpenCodeRunArgs(req TurnRequest, effectiveModel, effectivePolicy, effe
 	if effectivePolicy == "plan" {
 		args = append(args, "--agent", "plan")
 	} else {
-		args = append(args, "--auto")
+		// A resumed session may still have the plan agent selected. --auto
+		// would also approve actions that require an explicit user decision.
+		args = append(args, "--agent", "build")
+		if effectivePolicy == "full_bypass" {
+			args = append(args, "--auto")
+		}
 	}
 	if forkFrom != "" && !strings.HasPrefix(forkFrom, "ses_pending_") {
 		args = append(args, "--session", forkFrom, "--fork")

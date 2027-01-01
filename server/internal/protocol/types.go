@@ -15,6 +15,7 @@ const (
 
 	EventTurnStarted     = "turn.started"
 	EventTurnSteered     = "turn.steered"
+	EventTurnCommand     = "turn.command"
 	EventTurnCompleted   = "turn.completed"
 	EventTurnInterrupted = "turn.interrupted"
 	EventTurnFailed      = "turn.failed"

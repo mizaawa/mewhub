@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1386,7 +1387,7 @@ func TestDefaultUpstreamProxyAndProxyProtocols(t *testing.T) {
 		portBuf := make([]byte, 2)
 		_, _ = io.ReadFull(conn, portBuf)
 		port := int(portBuf[0])<<8 | int(portBuf[1])
-		target := fmt.Sprintf("%s:%d", host, port)
+		target := net.JoinHostPort(host, strconv.Itoa(port))
 		socksMu.Lock()
 		gotTarget = target
 		socksMu.Unlock()

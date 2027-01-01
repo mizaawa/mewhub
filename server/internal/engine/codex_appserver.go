@@ -184,7 +184,7 @@ type codexAppServerWorker struct {
 	threadID              string
 	activeTurnID          string
 	activePolicy          string
-	inPlanMode            bool
+	needsDefaultMode      bool
 	turnHistory           []string
 	pendingTurns          map[string]*pendingTurnMeta
 	lastPendingTurn       *pendingTurnMeta
@@ -338,7 +338,7 @@ func (w *codexAppServerWorker) ensureStarted(ctx context.Context) error {
 	initParams := map[string]any{
 		"clientInfo": map[string]any{
 			"name":    "mewhub-daemon",
-			"version": "2.10.0",
+			"version": "2.10.1",
 		},
 		"capabilities": map[string]any{
 			"experimentalApi": true,
@@ -352,6 +352,9 @@ func (w *codexAppServerWorker) ensureStarted(ctx context.Context) error {
 
 	// Transparent wake: if sleeping worker had a previous threadID, automatically call thread/resume!
 	if savedThread != "" {
+		w.procMu.Lock()
+		w.needsDefaultMode = true
+		w.procMu.Unlock()
 		pol := w.currentApprovalPolicy()
 		resumeParams := map[string]any{
 			"threadId":          savedThread,
@@ -473,7 +476,7 @@ func (w *codexAppServerWorker) StartThread(ctx context.Context) (string, error) 
 	}
 	w.procMu.Lock()
 	w.threadID = tid
-	w.inPlanMode = false
+	w.needsDefaultMode = false
 	w.turnHistory = nil
 	w.lastTokenUsageTotals = codexTokenTotals{}
 	w.procMu.Unlock()
@@ -486,6 +489,9 @@ func (w *codexAppServerWorker) ResumeThread(ctx context.Context, threadID string
 		w.lastTokenUsageTotals = codexTokenTotals{}
 	}
 	w.threadID = threadID
+	// A saved thread can carry Plan collaboration state from another worker.
+	// The local flag alone cannot tell us which mode the thread will resume in.
+	w.needsDefaultMode = true
 	running := w.running
 	w.procMu.Unlock()
 
@@ -1001,14 +1007,14 @@ func (w *codexAppServerWorker) StartTurn(ctx context.Context, req TurnRequest) (
 		settings["reasoning_effort"] = eff
 	}
 	w.procMu.Lock()
-	wasInPlanMode := w.inPlanMode
+	needsDefaultMode := w.needsDefaultMode
 	w.procMu.Unlock()
 	if isPlanMode {
 		params["collaborationMode"] = map[string]any{
 			"mode":     "plan",
 			"settings": settings,
 		}
-	} else if wasInPlanMode {
+	} else if needsDefaultMode {
 		params["collaborationMode"] = map[string]any{
 			"mode":     "default",
 			"settings": settings,
@@ -1053,7 +1059,7 @@ func (w *codexAppServerWorker) StartTurn(ctx context.Context, req TurnRequest) (
 	}
 	w.procMu.Lock()
 	w.activeTurnID = turnID
-	w.inPlanMode = isPlanMode
+	w.needsDefaultMode = isPlanMode
 	w.recordTurnHistoryLocked(turnID)
 	if req.TurnID != "" && req.TurnID != turnID {
 		if w.turnIDToSynthetic == nil {
@@ -1083,16 +1089,17 @@ func (w *codexAppServerWorker) SteerTurn(ctx context.Context, turnID, text strin
 	}
 	w.procMu.Unlock()
 
+	input := []map[string]any{{"type": "text", "text": WorkPrompt(w.EngineID(), w.currentApprovalPolicy(), text)}}
 	_, err := w.callWithRetry(ctx, "turn/steer", map[string]any{
 		"threadId":       tid,
 		"expectedTurnId": turnID,
-		"input":          []map[string]any{{"type": "text", "text": text}},
+		"input":          input,
 	})
 	if err != nil && isRPCCodeError(err, -32602) {
 		_, err = w.callWithRetry(ctx, "turn/steer", map[string]any{
 			"threadId": tid,
 			"turnId":   turnID,
-			"input":    []map[string]any{{"type": "text", "text": text}},
+			"input":    input,
 		})
 	}
 	if err == nil {

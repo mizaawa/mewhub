@@ -1151,6 +1151,7 @@ class WorkEventReducerAccumulator {
           }
         }
 
+      case 'turn.command':
       case 'turn.steered':
         final clientMsgId = asStrOrNull(p['client_msg_id'] ?? p['clientMsgId']);
         if (clientMsgId != null && clientMsgId.isNotEmpty) {

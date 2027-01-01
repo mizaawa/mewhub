@@ -224,9 +224,14 @@ func TestOpenCodeVariantsAndUltraCodeFiles(t *testing.T) {
 	if err := json.Unmarshal(rawCfg, &doc); err != nil {
 		t.Fatal(err)
 	}
-	variants := doc["providers"].(map[string]any)["mewhub_vault"].(map[string]any)["models"].(map[string]any)["gpt-5.3-codex"].(map[string]any)["variants"].(map[string]any)
+	variants := doc["providers"].(map[string]any)["mewhub_vault"].(map[string]any)["models"].(map[string]any)["gpt-5.3-codex"].(map[string]any)["variants"].([]any)
+	efforts := make(map[string]any)
+	for _, variant := range variants {
+		v := variant.(map[string]any)
+		efforts[v["id"].(string)] = v["settings"].(map[string]any)["reasoningEffort"]
+	}
 	for _, lv := range []string{"low", "medium", "high", "xhigh", "max"} {
-		if _, ok := variants[lv]; !ok {
+		if efforts[lv] != lv {
 			t.Fatalf("missing OpenCode variant %q: %+v", lv, variants)
 		}
 	}

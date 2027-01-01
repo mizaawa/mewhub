@@ -47,7 +47,7 @@ for raw in sys.stdin:
     params = msg.get("params") or {}
     if m == "initialize":
         print(json.dumps({"jsonrpc":"2.0","id":rid,"result":{"serverInfo":{"name":"fake-codex-0.180"}}}), flush=True)
-    elif m == "thread/start":
+    elif m in ("thread/start", "thread/resume"):
         print(json.dumps({"jsonrpc":"2.0","id":rid,"result":{"thread":{"id":"thr_p1"}}}), flush=True)
     elif m == "thread/compact/start":
         print(json.dumps({"jsonrpc":"2.0","id":rid,"error":{"code":-32601,"message":"method not found"}}), flush=True)
@@ -152,7 +152,13 @@ for raw in sys.stdin:
 		t.Fatalf("StartTurn default: %v", err)
 	}
 
-	// Turn 3: full_bypass -> dangerFullAccess, no collaborationMode.
+	// Resume a potentially read-only thread without a local plan turn.
+	resumeCtx, cancelResume := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancelResume()
+	if err := w.ResumeThread(resumeCtx, "thr_saved_plan"); err != nil {
+		t.Fatalf("ResumeThread: %v", err)
+	}
+	// Turn 3: full_bypass -> dangerFullAccess, explicitly leave any saved plan mode.
 	if _, err := w.StartTurn(context.Background(), TurnRequest{
 		Prompt:         "run all",
 		ApprovalPolicy: "full_bypass",
@@ -315,9 +321,9 @@ for raw in sys.stdin:
 		t.Fatalf("unexpected turn 2 sandboxPolicy: %#v", sp2)
 	}
 
-	// Verify Turn 3 full_bypass omits collaborationMode and sets dangerFullAccess.
-	if _, exists := turnCalls[2]["collaborationMode"]; exists {
-		t.Fatalf("turn 3 should omit collaborationMode: %#v", turnCalls[2])
+	// A resumed thread can carry a plan even though the local worker was in default mode.
+	if cm, _ := turnCalls[2]["collaborationMode"].(map[string]any); cm["mode"] != "default" {
+		t.Fatalf("turn 3 should reset collaborationMode after resume: %#v", turnCalls[2])
 	}
 	sp3 := turnCalls[2]["sandboxPolicy"].(map[string]any)
 	if sp3["type"] != "dangerFullAccess" {
@@ -1204,5 +1210,3 @@ for raw in sys.stdin:
 		t.Fatalf("unexpected synthesizeGitDiffHeaders add: %q", synthAdd)
 	}
 }
-
-

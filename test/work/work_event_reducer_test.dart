@@ -12,6 +12,22 @@ import 'package:mewhub/work/work_models.dart';
 
 void main() {
   group('WorkEventReducer', () {
+    test('native slash commands are user entries without starting a phantom turn', () {
+      final state = WorkEventReducer.reduce(const [
+        WorkEvent(eventId: 'c1', sessionId: 's', seq: 1, tsMs: 1, type: 'turn.command', payload: {'text': '/compact'}),
+        WorkEvent(
+          eventId: 'c2',
+          sessionId: 's',
+          seq: 2,
+          tsMs: 2,
+          type: 'turn.command',
+          payload: {'text': '/review UI'},
+        ),
+      ]);
+      expect(state.entries.whereType<UserPromptEntry>().map((e) => e.text), ['/compact', '/review UI']);
+      expect(state.sessionState, isNot(WorkSessionState.running));
+    });
+
     test('merges consecutive L0 read-only exploration tools into ExplorationGroupEntry and separates non-L0 tools', () {
       final events = <WorkEvent>[
         const WorkEvent(

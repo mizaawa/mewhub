@@ -178,8 +178,8 @@ func TestV22MetricsFeaturesAndScratchSecurity(t *testing.T) {
 	var caps map[string]any
 	_ = json.NewDecoder(capResp.Body).Decode(&caps)
 	_ = capResp.Body.Close()
-	if caps["pack_version"] != "2.10.0" {
-		t.Fatalf("expected pack_version 2.10.0, got %v", caps["pack_version"])
+	if caps["pack_version"] != "2.10.1" {
+		t.Fatalf("expected pack_version 2.10.1, got %v", caps["pack_version"])
 	}
 	rawFeats, _ := caps["features"].([]any)
 	featSet := map[string]bool{}
@@ -479,6 +479,20 @@ func TestV22StorageOverviewCleanDeletePruneBulkDeleteAndSlash(t *testing.T) {
 	// Verify system.notice with code=context_compacted was emitted.
 	srv.hub.FlushSession(s3.SessionID)
 	evs, _ := store.ListEventsAfter(s3.SessionID, 0, 100)
+	var commands []string
+	for _, ev := range evs {
+		var p map[string]any
+		if ev.Type == protocol.EventTurnCommand {
+			_ = json.Unmarshal(ev.Payload, &p)
+			commands = append(commands, strFromAny(p["text"]))
+		}
+		if ev.Type == protocol.EventTurnStarted && (strings.Contains(string(ev.Payload), "Perform a focused code review") || strings.Contains(string(ev.Payload), "Summarize the conversation")) {
+			t.Fatal("internal command instructions leaked into the user timeline")
+		}
+	}
+	if strings.Join(commands, "|") != "/compact|/review check races|/compact|/review security" {
+		t.Fatalf("unexpected native/fallback command history: %q", commands)
+	}
 	sawCompactNotice := false
 	for _, ev := range evs {
 		if ev.Type == protocol.EventSystemNotice && strings.Contains(string(ev.Payload), "context_compacted") {

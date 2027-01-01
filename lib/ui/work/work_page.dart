@@ -713,7 +713,17 @@ class _WorkPageState extends State<WorkPage> {
       final activeSession = work.activeSessionController?.session ?? work.activeSession;
       final activeEngine = _resolveActiveEngine(activeNode, activeSession);
       final invocation = parseWorkSlashInput(trimmed, engineId: activeEngine.id);
-      if (invocation.kind == WorkSlashInvocationKind.nativeCommand && invocation.command != null) {
+      // Prompt commands follow the ordinary send path (including attachments,
+      // queueing and offline replay). The daemon expands only the worker input.
+      final command = invocation.command?.id;
+      if (command == WorkSlashCommandId.plan && invocation.args.isEmpty) {
+        _composerKey.currentState?.setText('/plan ');
+        toast(context, t('请在 /plan 后输入任务目标', 'Enter a goal after /plan'));
+        return;
+      }
+      if (invocation.kind == WorkSlashInvocationKind.nativeCommand &&
+          command != WorkSlashCommandId.plan &&
+          command != WorkSlashCommandId.init) {
         await _handleNativeSlashCommand(work, invocation, activeEngine: activeEngine);
         return;
       }
@@ -910,7 +920,6 @@ class _WorkPageState extends State<WorkPage> {
     final node = work.activeNode;
     final controller = work.activeSessionController;
     final engine = activeEngine ?? _resolveActiveEngine(node, controller?.session ?? work.activeSession);
-    final isClaude = engine.id == WorkCodingEngine.claudeCode.id;
     final cmd = invocation.command!;
     final isOnline =
         node != null &&
@@ -944,43 +953,9 @@ class _WorkPageState extends State<WorkPage> {
       case WorkSlashCommandId.review:
         await _openCodeReviewFlow(work, controller, args: invocation.args);
       case WorkSlashCommandId.plan:
-        if (invocation.args.isNotEmpty) {
-          final target = await _ensureActiveController(work);
-          if (target == null) {
-            if (mounted) toast(context, t('请先连接一个远端工作节点', 'Please connect a remote work node first'), error: true);
-            return;
-          }
-          await target.updateApprovalPolicy(WorkApprovalPolicy.plan);
-          await target.sendTurn(
-            'Draft a clear step-by-step implementation plan before making any code edits:\n\n${invocation.args}',
-            approvalPolicy: WorkApprovalPolicy.plan,
-          );
-          _toastControllerError(target);
-        } else {
-          if (controller != null) {
-            await controller.updateApprovalPolicy(WorkApprovalPolicy.plan);
-            final hasErr = controller.lastError?.isNotEmpty ?? false;
-            _toastControllerError(controller);
-            if (!hasErr && mounted) {
-              toast(context, t('已切换为规划 (Plan) 模式', 'Switched to Plan mode'));
-            }
-          } else if (node != null) {
-            await work.saveNode(node.copyWith(defaultApprovalPolicy: WorkApprovalPolicy.plan));
-            if (mounted) toast(context, t('已切换为规划 (Plan) 模式', 'Switched to Plan mode'));
-          }
-        }
       case WorkSlashCommandId.init:
-        final target = await _ensureActiveController(work);
-        if (target == null) {
-          if (mounted) toast(context, t('请先连接一个远端工作节点', 'Please connect a remote work node first'), error: true);
-          return;
-        }
-        await target.sendTurn(
-          isClaude
-              ? 'Inspect this repository and initialize or update a concise CLAUDE.md covering project layout, tech stack, build/test commands, and coding conventions. Keep it direct, practical, and engineering-focused without redundant confirmation gates.'
-              : 'Inspect this repository and initialize or update a concise AGENTS.md covering project layout, architecture, build/test commands, and coding conventions. Keep it direct, practical, and engineering-focused without redundant confirmation gates.',
-        );
-        _toastControllerError(target);
+        // Dispatched as regular prompts by _sendPrompt.
+        return;
       case WorkSlashCommandId.doctor:
         if (node == null) {
           if (mounted) toast(context, t('请先连接一个远端工作节点', 'Please connect a remote work node first'), error: true);
@@ -1414,7 +1389,7 @@ class _WorkPageState extends State<WorkPage> {
   }
 
   String _approvalPolicyLabel(WorkApprovalPolicy policy) => switch (policy) {
-    WorkApprovalPolicy.plan => t('规划', 'Plan'),
+    WorkApprovalPolicy.plan => t('仅规划', 'Plan only'),
     WorkApprovalPolicy.ask => t('审批', 'Ask'),
     WorkApprovalPolicy.sandboxAuto => t('自动', 'Auto'),
     WorkApprovalPolicy.fullBypass => t('完全放行', 'Full Bypass'),
@@ -3895,7 +3870,7 @@ class _WorkTelemetryBar extends StatelessWidget {
   List<MewDropdownOption<WorkApprovalPolicy>> _policyOptions(ColorScheme scheme, MewThemeColors mew) => [
     MewDropdownOption(
       value: WorkApprovalPolicy.plan,
-      label: t('规划', 'Plan'),
+      label: t('仅规划', 'Plan only'),
       subtitle: t('仅分析与生成计划，不改动文件', 'Plan only without editing files'),
       icon: Icons.architecture_rounded,
       accentColor: scheme.tertiary,

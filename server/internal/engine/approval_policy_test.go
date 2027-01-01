@@ -227,7 +227,9 @@ for raw in sys.stdin:
 		}
 		mu.Unlock()
 		rawLogCheck, _ := os.ReadFile(logPath)
-		if hasAppr && autoCount >= 4 && strings.Contains(string(rawLogCheck), `"approved_for_session"`) {
+		// Approval events can arrive before the fake CLI flushes all RPC replies.
+		if hasAppr && autoCount >= 4 && strings.Contains(string(rawLogCheck), `"approved_for_session"`) &&
+			strings.Count(string(rawLogCheck), `"action": "accept"`) >= 3 {
 			break
 		}
 		time.Sleep(20 * time.Millisecond)

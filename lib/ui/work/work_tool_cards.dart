@@ -13,6 +13,7 @@ import '../widgets/common.dart';
 import '../widgets/markdown_view.dart';
 import '../widgets/motion.dart';
 import 'approval_dock.dart';
+import 'work_slash_text.dart';
 
 export '../../work/work_session_controller.dart' show isDisplayableSubagent;
 
@@ -394,6 +395,11 @@ class WorkUserPromptBubble extends StatelessWidget {
     final mew = MewThemeColors.of(context);
     final dark = theme.brightness == Brightness.dark;
     final queued = entry.queuedOffline;
+    final promptStyle = theme.textTheme.bodyMedium?.copyWith(
+      color: queued ? scheme.onSurface : scheme.onPrimaryContainer,
+      height: 1.48,
+    );
+    final slashSpan = workSlashSpan(entry.text, scheme);
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -459,13 +465,10 @@ class WorkUserPromptBubble extends StatelessWidget {
                       ],
                     ),
                   ),
-                SelectableText(
-                  entry.text,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: queued ? scheme.onSurface : scheme.onPrimaryContainer,
-                    height: 1.48,
-                  ),
-                ),
+                if (slashSpan == null)
+                  SelectableText(entry.text, style: promptStyle)
+                else
+                  SelectableText.rich(slashSpan, style: promptStyle),
                 if (entry.attachments.isNotEmpty) ...[
                   const SizedBox(height: 6),
                   Wrap(
