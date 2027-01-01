@@ -13,6 +13,8 @@ void main() {
       final token = span.children!.first as TextSpan;
       expect(token.text, prompt.split(RegExp(r'\s')).first);
       expect(token.style!.fontWeight, FontWeight.w800);
+      expect(token.style!.color, colors.primary);
+      expect(token.style!.backgroundColor, isNull);
     }
     for (final prompt in ['read /plan now', '/tmp/file.txt', 'https://example.com', '/plan.md', '/']) {
       expect(workSlashSpan(prompt, colors), isNull);
@@ -43,14 +45,25 @@ void main() {
     }
   });
 
-  test('incomplete command is tinted, complete command is a block even during Chinese input', () {
-    const colors = ColorScheme.light();
-    final partial = workSlashSpan('/pla', colors, engineId: 'opencode')!;
-    expect((partial.children!.first as TextSpan).style!.backgroundColor, isNull);
-    final block = workSlashSpan('/plan 修改', colors, composing: const TextRange(start: 6, end: 8))!;
-    expect((block.children!.first as TextSpan).style!.backgroundColor, colors.tertiary);
-    expect(block.toPlainText(), '/plan 修改');
-    expect((block.children![2] as TextSpan).style!.decoration, TextDecoration.underline);
+  test('completion and Chinese composition preserve the same text-only highlight', () {
+    const colors = ColorScheme.light(primary: Color(0xFFB27842), tertiary: Color(0xFF006B52));
+    final partial = workSlashSpan('/pla', colors)!;
+    final style = (partial.children!.first as TextSpan).style!;
+    expect(style.color, colors.primary);
+    expect(style.backgroundColor, isNull);
+    expect(style.letterSpacing, isNull);
+    for (final text in ['/plan', '/plan ', '/plan 修改']) {
+      final span = workSlashSpan(text, colors)!;
+      expect((span.children!.first as TextSpan).style, style);
+      expect(span.toPlainText(), text);
+      if (text.length > 5) {
+        expect((span.children![1] as TextSpan).style, isNull);
+      }
+    }
+    final composing = workSlashSpan('/plan 修改', colors, composing: const TextRange(start: 6, end: 8))!;
+    expect((composing.children!.first as TextSpan).style, style);
+    expect(composing.toPlainText(), '/plan 修改');
+    expect((composing.children![2] as TextSpan).style!.decoration, TextDecoration.underline);
   });
 
   testWidgets('slash command stays selectable and distinct in the timeline and composer', (tester) async {
@@ -80,8 +93,8 @@ void main() {
       final token = span.children!.first as TextSpan;
       expect(token.text, '/plan');
       expect(token.style!.fontWeight, FontWeight.w800);
-      expect(token.style!.backgroundColor, isNotNull);
-      expect(token.style!.color, isNot(token.style!.backgroundColor));
+      expect(token.style!.backgroundColor, isNull);
+      expect(token.style!.color, Theme.of(tester.element(find.byType(SelectableText))).colorScheme.primary);
       final editing = controller.buildTextSpan(context: tester.element(find.byType(TextField)), withComposing: true);
       expect(editing.toPlainText(), raw);
       expect((editing.children!.first as TextSpan).style, token.style);

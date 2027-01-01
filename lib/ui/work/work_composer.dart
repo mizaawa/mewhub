@@ -169,7 +169,7 @@ class WorkComposer extends StatefulWidget {
 }
 
 class WorkComposerState extends State<WorkComposer> with SingleTickerProviderStateMixin, WidgetsBindingObserver {
-  late final _text = WorkPromptEditingController(engineId: widget.engineId);
+  final _text = WorkPromptEditingController();
   late final FocusNode _focus = FocusNode(onKeyEvent: _handleKeyEvent);
   final LayerLink _composerLayerLink = LayerLink();
   final GlobalKey _composerCardKey = GlobalKey();
@@ -245,7 +245,6 @@ class WorkComposerState extends State<WorkComposer> with SingleTickerProviderSta
       _workspaceFilesRequested = false;
     }
     if (oldWidget.engineId != widget.engineId) {
-      _text.engineId = widget.engineId;
       _activeSlashIndex = 0;
     }
     final nextMultiAgent = widget.executionTier == WorkExecutionTier.ultra;

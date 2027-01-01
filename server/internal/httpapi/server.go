@@ -182,7 +182,7 @@ func NewServer(opts Options) *Server {
 		opts.Engines.Register(&engine.MockAdapter{})
 	}
 	if opts.PackVersion == "" {
-		opts.PackVersion = "2.10.1"
+		opts.PackVersion = "2.10.2"
 	}
 
 	collector := metrics.NewCollector(metrics.Options{

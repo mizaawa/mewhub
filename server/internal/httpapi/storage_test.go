@@ -178,8 +178,8 @@ func TestV22MetricsFeaturesAndScratchSecurity(t *testing.T) {
 	var caps map[string]any
 	_ = json.NewDecoder(capResp.Body).Decode(&caps)
 	_ = capResp.Body.Close()
-	if caps["pack_version"] != "2.10.1" {
-		t.Fatalf("expected pack_version 2.10.1, got %v", caps["pack_version"])
+	if caps["pack_version"] != "2.10.2" {
+		t.Fatalf("expected pack_version 2.10.2, got %v", caps["pack_version"])
 	}
 	rawFeats, _ := caps["features"].([]any)
 	featSet := map[string]bool{}
