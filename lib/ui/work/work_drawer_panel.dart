@@ -91,8 +91,6 @@ class _WorkDrawerPanelState extends State<WorkDrawerPanel> {
   String? _menuOpenId;
   String? _workspaceMenuOpenId;
   bool _scratchMenuOpen = false;
-  String? _hoveredFolderId;
-  String? _hoveredSessionId;
   bool _refreshing = false;
   String? _lastRefreshedNodeId;
 
@@ -978,7 +976,7 @@ class _WorkDrawerPanelState extends State<WorkDrawerPanel> {
     }
 
     final allExpanded =
-        allProjects.isNotEmpty && allProjects.every((f) => _isFolderExpanded(activeNodeId, f.id, isDesktop));
+        allProjects.isNotEmpty && allProjects.every((f) => _isFolderExpanded(activeNodeId, f.id, false));
 
     final defaultScratchLimit = isDesktop ? WorkDrawerPanel.kDesktopScratchLimit : WorkDrawerPanel.kMobileScratchLimit;
     final persistedScratchLimit = WorkDrawerPanel._persistedScratchVisibleCounts[activeNodeId] ?? defaultScratchLimit;
@@ -992,6 +990,39 @@ class _WorkDrawerPanelState extends State<WorkDrawerPanel> {
     final showConversationsSection = query.isEmpty || visibleScratch.isNotEmpty;
     final showSearchEmpty = query.isNotEmpty && visibleProjects.isEmpty && visibleScratch.isEmpty;
 
+    Widget buildTopActionButton({
+      required Key buttonKey,
+      required String tooltip,
+      required IconData icon,
+      required VoidCallback? onPressed,
+      bool loading = false,
+    }) => IconButton(
+      key: buttonKey,
+      tooltip: tooltip,
+      onPressed: onPressed,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints.tightFor(width: 30, height: 30),
+      style: IconButton.styleFrom(
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        backgroundColor: scheme.surfaceContainerLow.withValues(alpha: dark ? 0.65 : 0.88),
+        foregroundColor: scheme.onSurfaceVariant,
+        disabledForegroundColor: scheme.onSurfaceVariant.withValues(alpha: 0.38),
+        disabledBackgroundColor: scheme.surfaceContainerLow.withValues(alpha: dark ? 0.35 : 0.50),
+        shape: CircleBorder(
+          side: BorderSide(color: mew.cardBorder.withValues(alpha: dark ? 0.72 : 0.82), width: 0.8),
+        ),
+      ),
+      icon: loading
+          ? RepaintBoundary(
+              child: SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(strokeWidth: 2, color: scheme.primary),
+              ),
+            )
+          : Icon(icon, size: 16.5),
+    );
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1001,55 +1032,62 @@ class _WorkDrawerPanelState extends State<WorkDrawerPanel> {
           child: Row(
             children: [
               Expanded(
-                child: FilledButton.tonalIcon(
-                  key: const ValueKey('work-drawer-new-session'),
-                  style: FilledButton.styleFrom(
-                    shape: const StadiumBorder(),
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                    minimumSize: const Size(0, 34),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  onPressed: () => unawaited(_createSession(work, workspacePath: '_none')),
-                  icon: const Icon(Icons.add_task_rounded, size: 16),
-                  label: Text(
-                    activeNode == null ? t('连接云电脑', 'Connect') : t('新建工作', 'New work'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.2),
+                child: SizedBox(
+                  height: 36,
+                  child: FilledButton.tonalIcon(
+                    key: const ValueKey('work-drawer-new-session'),
+                    style: FilledButton.styleFrom(
+                      shape: const StadiumBorder(),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      minimumSize: const Size(0, 36),
+                      maximumSize: const Size(double.infinity, 36),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: () => unawaited(_createSession(work, workspacePath: '_none')),
+                    icon: const Icon(Icons.add_task_rounded, size: 15),
+                    label: Text(
+                      activeNode == null ? t('连接云电脑', 'Connect') : t('新建工作', 'New work'),
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.0),
+                    ),
                   ),
                 ),
               ),
               if (activeNode != null) ...[
                 const SizedBox(width: 6),
-                Flexible(
-                  child: OutlinedButton.icon(
-                    key: const ValueKey('work-drawer-new-project'),
-                    style: OutlinedButton.styleFrom(
-                      shape: const StadiumBorder(),
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                      minimumSize: const Size(0, 34),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      side: BorderSide(color: mew.cardBorder, width: 0.9),
-                    ),
-                    onPressed: () => unawaited(showCreateProjectSheet(context, work)),
-                    icon: const Icon(Icons.create_new_folder_outlined, size: 15),
-                    label: Text(
-                      t('新建项目', 'Project'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 11.8),
+                Expanded(
+                  child: SizedBox(
+                    height: 36,
+                    child: OutlinedButton.icon(
+                      key: const ValueKey('work-drawer-new-project'),
+                      style: OutlinedButton.styleFrom(
+                        shape: const StadiumBorder(),
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        minimumSize: const Size(0, 36),
+                        maximumSize: const Size(double.infinity, 36),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        side: BorderSide(color: mew.cardBorder, width: 0.9),
+                      ),
+                      onPressed: () => unawaited(showCreateProjectSheet(context, work)),
+                      icon: const Icon(Icons.create_new_folder_outlined, size: 15),
+                      label: Text(
+                        t('新建项目', 'Project'),
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 11.8),
+                      ),
                     ),
                   ),
                 ),
-                const SizedBox(width: 2),
-                if (!isSingleAccordion)
-                  IconButton(
-                    key: const ValueKey('work-drawer-toggle-all-folders'),
+                const SizedBox(width: 6),
+                if (!isSingleAccordion) ...[
+                  buildTopActionButton(
+                    buttonKey: const ValueKey('work-drawer-toggle-all-folders'),
                     tooltip: allExpanded ? t('全部折起', 'Collapse all') : t('全部展开', 'Expand all'),
-                    style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
-                    visualDensity: VisualDensity.compact,
-                    constraints: const BoxConstraints.tightFor(width: 28, height: 28),
-                    padding: EdgeInsets.zero,
+                    icon: allExpanded ? Icons.unfold_less_rounded : Icons.unfold_more_rounded,
                     onPressed: allProjects.isEmpty
                         ? null
                         : () => _toggleAllFolders(
@@ -1058,37 +1096,22 @@ class _WorkDrawerPanelState extends State<WorkDrawerPanel> {
                             allExpanded,
                             isSingleAccordion: isSingleAccordion,
                           ),
-                    icon: Icon(
-                      allExpanded ? Icons.unfold_less_rounded : Icons.unfold_more_rounded,
-                      size: 17.5,
-                      color: scheme.onSurfaceVariant,
-                    ),
                   ),
-                IconButton(
-                  key: const ValueKey('work-drawer-archived'),
+                  const SizedBox(width: 4),
+                ],
+                buildTopActionButton(
+                  buttonKey: const ValueKey('work-drawer-archived'),
                   tooltip: t('已归档任务', 'Archived tasks'),
-                  style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
-                  visualDensity: VisualDensity.compact,
-                  constraints: const BoxConstraints.tightFor(width: 28, height: 28),
-                  padding: EdgeInsets.zero,
+                  icon: Icons.archive_outlined,
                   onPressed: () => unawaited(_showArchivedWorkSheet(context, work, activeNodeId)),
-                  icon: Icon(Icons.archive_outlined, size: 17.5, color: scheme.onSurfaceVariant),
                 ),
-                IconButton(
-                  key: const ValueKey('work-drawer-refresh'),
+                const SizedBox(width: 4),
+                buildTopActionButton(
+                  buttonKey: const ValueKey('work-drawer-refresh'),
                   tooltip: t('刷新项目与历史', 'Refresh projects & history'),
-                  style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
-                  visualDensity: VisualDensity.compact,
-                  constraints: const BoxConstraints.tightFor(width: 28, height: 28),
-                  padding: EdgeInsets.zero,
+                  icon: Icons.refresh_rounded,
+                  loading: _refreshing,
                   onPressed: _refreshing ? null : () => unawaited(_refreshAll(work)),
-                  icon: _refreshing
-                      ? SizedBox(
-                          width: 14,
-                          height: 14,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: scheme.primary),
-                        )
-                      : Icon(Icons.refresh_rounded, size: 17.5, color: scheme.onSurfaceVariant),
                 ),
               ],
             ],
@@ -1188,16 +1211,18 @@ class _WorkDrawerPanelState extends State<WorkDrawerPanel> {
                             for (var i = 0; i < visibleProjects.length; i++)
                               Padding(
                                 padding: EdgeInsets.only(bottom: i == visibleProjects.length - 1 ? 2 : 8),
-                                child: _buildFolderCard(
-                                  context,
-                                  work: work,
-                                  nodeId: activeNodeId,
-                                  folder: visibleProjects[i],
-                                  allFolders: allProjects,
-                                  query: query,
-                                  defaultExpanded: isDesktop,
-                                  isSingleAccordion: isSingleAccordion,
-                                  previewLimit: previewLimit,
+                                child: RepaintBoundary(
+                                  child: _buildFolderCard(
+                                    context,
+                                    work: work,
+                                    nodeId: activeNodeId,
+                                    folder: visibleProjects[i],
+                                    allFolders: allProjects,
+                                    query: query,
+                                    defaultExpanded: false,
+                                    isSingleAccordion: isSingleAccordion,
+                                    previewLimit: previewLimit,
+                                  ),
                                 ),
                               ),
                         ],
@@ -1491,11 +1516,11 @@ class _WorkDrawerPanelState extends State<WorkDrawerPanel> {
     final scheme = theme.colorScheme;
     final mew = MewThemeColors.of(context);
     final dark = theme.brightness == Brightness.dark;
+    final simplifyShadows = MewPerf.shouldSimplifyShadows(context);
     final stateKey = _stateKey(nodeId, folder.id);
     final isSearching = query.isNotEmpty;
     final expanded = isSearching || _isFolderExpanded(nodeId, folder.id, defaultExpanded);
     final showAll = isSearching || WorkDrawerPanel._persistedShowAllFolders.contains(stateKey);
-    final hovered = _hoveredFolderId == folder.id;
     final menuOpen = _workspaceMenuOpenId == folder.id;
     final isPinned = nodeId.isNotEmpty && work.isWorkspacePinned(nodeId, folder.id, workspace: folder.workspace);
 
@@ -1516,11 +1541,6 @@ class _WorkDrawerPanelState extends State<WorkDrawerPanel> {
     }
 
     final animDuration = MewMotion.duration(context, MewMotion.fast);
-    final cardFill = expanded
-        ? Color.alphaBlend(scheme.primary.withValues(alpha: dark ? 0.08 : 0.045), mew.cardSurface)
-        : (hovered
-              ? Color.alphaBlend(scheme.primary.withValues(alpha: dark ? 0.05 : 0.025), mew.cardSurface)
-              : mew.cardSurface);
     final cardBorder = menuOpen
         ? scheme.primary.withValues(alpha: dark ? 0.65 : 0.55)
         : expanded
@@ -1528,7 +1548,7 @@ class _WorkDrawerPanelState extends State<WorkDrawerPanel> {
         : isPinned
         ? scheme.primary.withValues(alpha: dark ? 0.40 : 0.30)
         : mew.cardBorder.withValues(alpha: dark ? 0.85 : 0.90);
-    final cardShadow = expanded
+    final cardShadow = (expanded && !simplifyShadows)
         ? [
             BoxShadow(
               color: scheme.primary.withValues(alpha: dark ? 0.14 : 0.08),
@@ -1545,384 +1565,403 @@ class _WorkDrawerPanelState extends State<WorkDrawerPanel> {
 
     final visibleSessions = showAll ? folder.sessions : folder.sessions.take(previewLimit).toList();
     final hiddenCount = folder.sessions.length - previewLimit;
-    final showAddInline = expanded || hovered || menuOpen;
     final hasSubRow = (folder.isGitRepo && folder.gitBranch.isNotEmpty) || runningCount > 0 || unreadCompletedCount > 0;
 
-    return AnimatedContainer(
-      duration: animDuration,
-      curve: MewMotion.decelerate,
-      decoration: BoxDecoration(
-        color: cardFill,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: cardBorder, width: (expanded || menuOpen) ? 1.15 : (isPinned ? 1.0 : 0.85)),
-        boxShadow: cardShadow,
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          MouseRegion(
-            onEnter: (_) {
-              if (_hoveredFolderId != folder.id) setState(() => _hoveredFolderId = folder.id);
-            },
-            onExit: (_) {
-              if (_hoveredFolderId == folder.id) setState(() => _hoveredFolderId = null);
-            },
-            child: Builder(
-              builder: (headerContext) => Material(
-                color: Colors.transparent,
-                child: GestureDetector(
-                  onSecondaryTapUp: (_) => unawaited(_folderMenu(headerContext, work, folder)),
-                  child: InkWell(
-                    key: ValueKey('work-folder-${folder.id}'),
-                    hoverColor: scheme.primary.withValues(alpha: dark ? 0.10 : 0.05),
-                    onTap: isSearching
-                        ? null
-                        : () => _toggleFolderExpanded(
-                            nodeId,
-                            folder.id,
-                            expanded,
-                            isSingleAccordion: isSingleAccordion,
-                            folders: allFolders,
-                          ),
-                    onLongPress: () => unawaited(_folderMenu(headerContext, work, folder)),
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(0, 8, 5, 8),
-                      child: Row(
-                        children: [
-                          // Crisp 3px vertical primary accent bar when expanded
-                          AnimatedContainer(
-                            duration: animDuration,
-                            curve: MewMotion.decelerate,
-                            width: 3,
-                            height: expanded ? 26 : 0,
-                            margin: const EdgeInsets.only(right: 6),
+    final rawCollapsibleBody = !expanded
+        ? const SizedBox.shrink()
+        : Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Divider(height: 1, thickness: 0.7, color: scheme.primary.withValues(alpha: dark ? 0.20 : 0.14)),
+              if (folder.sessions.isEmpty)
+                InkWell(
+                  hoverColor: scheme.primary.withValues(alpha: dark ? 0.08 : 0.04),
+                  onTap: () => unawaited(_createSession(work, workspacePath: folder.id)),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(34, 10, 12, 11),
+                    child: Text(
+                      t('暂无任务 · 点击新建', 'No tasks yet · Tap to start'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: scheme.onSurfaceVariant.withValues(alpha: 0.78),
+                        fontSize: 11.4,
+                      ),
+                    ),
+                  ),
+                )
+              else
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(0, 5, 6, 7),
+                  child: Stack(
+                    children: [
+                      Positioned(
+                        left: 23.25,
+                        top: 6,
+                        bottom: 8,
+                        child: IgnorePointer(
+                          child: Container(
+                            width: 1.5,
                             decoration: BoxDecoration(
-                              color: expanded ? scheme.primary : Colors.transparent,
-                              borderRadius: const BorderRadius.horizontal(right: Radius.circular(3)),
+                              color: scheme.primary.withValues(alpha: dark ? 0.30 : 0.22),
+                              borderRadius: MewRadius.rPill,
                             ),
                           ),
-                          // 30x30 Folder Icon Badge
-                          AnimatedContainer(
-                            duration: animDuration,
-                            curve: MewMotion.decelerate,
-                            width: 30,
-                            height: 30,
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(9),
-                              gradient: expanded
-                                  ? LinearGradient(
-                                      begin: Alignment.topLeft,
-                                      end: Alignment.bottomRight,
-                                      colors: [
-                                        scheme.primary.withValues(alpha: dark ? 0.30 : 0.20),
-                                        mew.accentGlow.withValues(alpha: dark ? 0.18 : 0.22),
-                                      ],
-                                    )
-                                  : null,
-                              color: expanded
-                                  ? null
-                                  : scheme.surfaceContainerHigh.withValues(alpha: dark ? 0.72 : 0.90),
-                              border: Border.all(
-                                color: expanded
-                                    ? scheme.primary.withValues(alpha: dark ? 0.50 : 0.38)
-                                    : mew.cardBorder.withValues(alpha: 0.75),
-                                width: expanded ? 1.0 : 0.8,
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.only(left: 30),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (final session in visibleSessions)
+                              _sessionTile(
+                                context,
+                                work,
+                                session,
+                                fallbackLabel: folder.label,
+                                selected: session.id == work.activeSessionId,
                               ),
-                              boxShadow: expanded
-                                  ? [
-                                      BoxShadow(
-                                        color: scheme.primary.withValues(alpha: dark ? 0.28 : 0.18),
-                                        blurRadius: 8,
-                                        offset: const Offset(0, 2),
-                                      ),
-                                    ]
-                                  : null,
-                            ),
-                            child: Icon(
-                              expanded ? Icons.folder_open_rounded : Icons.folder_rounded,
-                              size: 16.5,
-                              color: expanded ? scheme.primary : scheme.onSurfaceVariant,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          // Name + git branch / running / unread rollup badges
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Row(
+                            if (!isSearching && folder.sessions.length > previewLimit)
+                              _buildExpandLimitButton(
+                                context,
+                                folderId: folder.id,
+                                stateKey: stateKey,
+                                showAll: showAll,
+                                hiddenCount: hiddenCount,
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          );
+
+    final collapsibleBody = MewMotion.reduceMotion(context)
+        ? rawCollapsibleBody
+        : AnimatedSize(
+            duration: animDuration,
+            curve: MewMotion.decelerate,
+            alignment: Alignment.topCenter,
+            child: rawCollapsibleBody,
+          );
+
+    return _HoverNotifierBuilder(
+      child: collapsibleBody,
+      builder: (context, hovered, setHovered, bodyChild) {
+        final cardFill = expanded
+            ? Color.alphaBlend(scheme.primary.withValues(alpha: dark ? 0.08 : 0.045), mew.cardSurface)
+            : (hovered
+                  ? Color.alphaBlend(scheme.primary.withValues(alpha: dark ? 0.05 : 0.025), mew.cardSurface)
+                  : mew.cardSurface);
+        final showAddInline = expanded || hovered || menuOpen;
+
+        return AnimatedContainer(
+          duration: animDuration,
+          curve: MewMotion.decelerate,
+          decoration: BoxDecoration(
+            color: cardFill,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: cardBorder, width: (expanded || menuOpen) ? 1.15 : (isPinned ? 1.0 : 0.85)),
+            boxShadow: cardShadow,
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              MouseRegion(
+                onEnter: (_) => setHovered(true),
+                onExit: (_) => setHovered(false),
+                child: Builder(
+                  builder: (headerContext) => Material(
+                    color: Colors.transparent,
+                    child: GestureDetector(
+                      onSecondaryTapUp: (_) => unawaited(_folderMenu(headerContext, work, folder)),
+                      child: InkWell(
+                        key: ValueKey('work-folder-${folder.id}'),
+                        hoverColor: scheme.primary.withValues(alpha: dark ? 0.10 : 0.05),
+                        onTap: isSearching
+                            ? null
+                            : () => _toggleFolderExpanded(
+                                nodeId,
+                                folder.id,
+                                expanded,
+                                isSingleAccordion: isSingleAccordion,
+                                folders: allFolders,
+                              ),
+                        onLongPress: () => unawaited(_folderMenu(headerContext, work, folder)),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(0, 8, 5, 8),
+                          child: Row(
+                            children: [
+                              // Crisp 3px vertical primary accent bar when expanded
+                              AnimatedContainer(
+                                duration: animDuration,
+                                curve: MewMotion.decelerate,
+                                width: 3,
+                                height: expanded ? 26 : 0,
+                                margin: const EdgeInsets.only(right: 6),
+                                decoration: BoxDecoration(
+                                  color: expanded ? scheme.primary : Colors.transparent,
+                                  borderRadius: const BorderRadius.horizontal(right: Radius.circular(3)),
+                                ),
+                              ),
+                              // 30x30 Folder Icon Badge
+                              AnimatedContainer(
+                                duration: animDuration,
+                                curve: MewMotion.decelerate,
+                                width: 30,
+                                height: 30,
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(9),
+                                  gradient: expanded
+                                      ? LinearGradient(
+                                          begin: Alignment.topLeft,
+                                          end: Alignment.bottomRight,
+                                          colors: [
+                                            scheme.primary.withValues(alpha: dark ? 0.30 : 0.20),
+                                            mew.accentGlow.withValues(alpha: dark ? 0.18 : 0.22),
+                                          ],
+                                        )
+                                      : null,
+                                  color: expanded
+                                      ? null
+                                      : scheme.surfaceContainerHigh.withValues(alpha: dark ? 0.72 : 0.90),
+                                  border: Border.all(
+                                    color: expanded
+                                        ? scheme.primary.withValues(alpha: dark ? 0.50 : 0.38)
+                                        : mew.cardBorder.withValues(alpha: 0.75),
+                                    width: expanded ? 1.0 : 0.8,
+                                  ),
+                                  boxShadow: (expanded && !simplifyShadows)
+                                      ? [
+                                          BoxShadow(
+                                            color: scheme.primary.withValues(alpha: dark ? 0.28 : 0.18),
+                                            blurRadius: 8,
+                                            offset: const Offset(0, 2),
+                                          ),
+                                        ]
+                                      : const <BoxShadow>[],
+                                ),
+                                child: Icon(
+                                  expanded ? Icons.folder_open_rounded : Icons.folder_rounded,
+                                  size: 16.5,
+                                  color: expanded ? scheme.primary : scheme.onSurfaceVariant,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              // Name + git branch / running / unread rollup badges
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Flexible(
-                                      child: Text(
-                                        folder.label,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: theme.textTheme.titleSmall?.copyWith(
-                                          fontSize: 13.0,
-                                          fontWeight: expanded ? FontWeight.w800 : FontWeight.w700,
-                                          color: expanded ? scheme.onSurface : scheme.onSurface.withValues(alpha: 0.90),
-                                          height: 1.2,
-                                        ),
-                                      ),
-                                    ),
-                                    if (isPinned) ...[
-                                      const SizedBox(width: 4),
-                                      Icon(
-                                        Icons.push_pin_rounded,
-                                        key: ValueKey('work-folder-pin-badge-${folder.id}'),
-                                        size: 12,
-                                        color: scheme.primary,
-                                      ),
-                                    ],
-                                    if (pendingApprovals > 0) ...[
-                                      const SizedBox(width: 5),
-                                      Container(
-                                        constraints: const BoxConstraints(minWidth: 16),
-                                        height: 16,
-                                        padding: const EdgeInsets.symmetric(horizontal: 4),
-                                        alignment: Alignment.center,
-                                        decoration: BoxDecoration(color: scheme.error, borderRadius: MewRadius.rPill),
-                                        child: Text(
-                                          pendingApprovals > 9 ? '9+' : '$pendingApprovals',
-                                          style: TextStyle(
-                                            color: scheme.onError,
-                                            fontSize: 9.5,
-                                            fontWeight: FontWeight.w800,
-                                            height: 1,
+                                    Row(
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            folder.label,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: theme.textTheme.titleSmall?.copyWith(
+                                              fontSize: 13.0,
+                                              fontWeight: expanded ? FontWeight.w800 : FontWeight.w700,
+                                              color: expanded
+                                                  ? scheme.onSurface
+                                                  : scheme.onSurface.withValues(alpha: 0.90),
+                                              height: 1.2,
+                                            ),
                                           ),
                                         ),
+                                        if (isPinned) ...[
+                                          const SizedBox(width: 4),
+                                          Icon(
+                                            Icons.push_pin_rounded,
+                                            key: ValueKey('work-folder-pin-badge-${folder.id}'),
+                                            size: 12,
+                                            color: scheme.primary,
+                                          ),
+                                        ],
+                                        if (pendingApprovals > 0) ...[
+                                          const SizedBox(width: 5),
+                                          Container(
+                                            constraints: const BoxConstraints(minWidth: 16),
+                                            height: 16,
+                                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                                            alignment: Alignment.center,
+                                            decoration: BoxDecoration(
+                                              color: scheme.error,
+                                              borderRadius: MewRadius.rPill,
+                                            ),
+                                            child: Text(
+                                              pendingApprovals > 9 ? '9+' : '$pendingApprovals',
+                                              style: TextStyle(
+                                                color: scheme.onError,
+                                                fontSize: 9.5,
+                                                fontWeight: FontWeight.w800,
+                                                height: 1,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                    if (hasSubRow) ...[
+                                      const SizedBox(height: 2.5),
+                                      Wrap(
+                                        spacing: 4,
+                                        runSpacing: 2,
+                                        crossAxisAlignment: WrapCrossAlignment.center,
+                                        children: [
+                                          if (folder.isGitRepo && folder.gitBranch.isNotEmpty)
+                                            Text(
+                                              '⎇ ${folder.gitBranch}',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: theme.textTheme.labelSmall?.copyWith(
+                                                fontSize: 10.1,
+                                                color: expanded
+                                                    ? scheme.primary.withValues(alpha: 0.85)
+                                                    : scheme.onSurfaceVariant.withValues(alpha: 0.82),
+                                                fontWeight: FontWeight.w600,
+                                                height: 1.15,
+                                              ),
+                                            ),
+                                          if (runningCount > 0)
+                                            Container(
+                                              key: ValueKey('work-folder-running-${folder.id}'),
+                                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                                              decoration: BoxDecoration(
+                                                color: scheme.primary.withValues(alpha: dark ? 0.24 : 0.13),
+                                                borderRadius: MewRadius.rPill,
+                                              ),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  RepaintBoundary(
+                                                    child: SizedBox(
+                                                      width: 8.5,
+                                                      height: 8.5,
+                                                      child: CircularProgressIndicator(
+                                                        strokeWidth: 1.5,
+                                                        color: scheme.primary,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 3.5),
+                                                  Text(
+                                                    t('运行中 $runningCount', 'Run $runningCount'),
+                                                    style: TextStyle(
+                                                      fontSize: 9.5,
+                                                      fontWeight: FontWeight.w700,
+                                                      color: scheme.primary,
+                                                      height: 1.1,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          if (unreadCompletedCount > 0)
+                                            Container(
+                                              key: ValueKey('work-folder-unread-${folder.id}'),
+                                              padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 1.5),
+                                              decoration: BoxDecoration(
+                                                color: mew.success.withValues(alpha: dark ? 0.26 : 0.15),
+                                                borderRadius: MewRadius.rPill,
+                                                border: Border.all(
+                                                  color: mew.success.withValues(alpha: 0.35),
+                                                  width: 0.6,
+                                                ),
+                                              ),
+                                              child: Text(
+                                                t('$unreadCompletedCount 未读', '$unreadCompletedCount unread'),
+                                                style: TextStyle(
+                                                  fontSize: 9.5,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: dark
+                                                      ? Color.lerp(mew.success, Colors.white, 0.22)!
+                                                      : mew.success,
+                                                  height: 1.1,
+                                                ),
+                                              ),
+                                            ),
+                                        ],
                                       ),
                                     ],
                                   ],
                                 ),
-                                if (hasSubRow) ...[
-                                  const SizedBox(height: 2.5),
-                                  Wrap(
-                                    spacing: 4,
-                                    runSpacing: 2,
-                                    crossAxisAlignment: WrapCrossAlignment.center,
-                                    children: [
-                                      if (folder.isGitRepo && folder.gitBranch.isNotEmpty)
-                                        Text(
-                                          '⎇ ${folder.gitBranch}',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: theme.textTheme.labelSmall?.copyWith(
-                                            fontSize: 10.1,
-                                            color: expanded
-                                                ? scheme.primary.withValues(alpha: 0.85)
-                                                : scheme.onSurfaceVariant.withValues(alpha: 0.82),
-                                            fontWeight: FontWeight.w600,
-                                            height: 1.15,
-                                          ),
-                                        ),
-                                      if (runningCount > 0)
-                                        Container(
-                                          key: ValueKey('work-folder-running-${folder.id}'),
-                                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-                                          decoration: BoxDecoration(
-                                            color: scheme.primary.withValues(alpha: dark ? 0.24 : 0.13),
-                                            borderRadius: MewRadius.rPill,
-                                          ),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              SizedBox(
-                                                width: 8.5,
-                                                height: 8.5,
-                                                child: CircularProgressIndicator(
-                                                  strokeWidth: 1.5,
-                                                  color: scheme.primary,
-                                                ),
-                                              ),
-                                              const SizedBox(width: 3.5),
-                                              Text(
-                                                t('运行中 $runningCount', 'Run $runningCount'),
-                                                style: TextStyle(
-                                                  fontSize: 9.5,
-                                                  fontWeight: FontWeight.w700,
-                                                  color: scheme.primary,
-                                                  height: 1.1,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      if (unreadCompletedCount > 0)
-                                        Container(
-                                          key: ValueKey('work-folder-unread-${folder.id}'),
-                                          padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 1.5),
-                                          decoration: BoxDecoration(
-                                            color: mew.success.withValues(alpha: dark ? 0.26 : 0.15),
-                                            borderRadius: MewRadius.rPill,
-                                            border: Border.all(color: mew.success.withValues(alpha: 0.35), width: 0.6),
-                                          ),
-                                          child: Text(
-                                            t('$unreadCompletedCount 未读', '$unreadCompletedCount unread'),
-                                            style: TextStyle(
-                                              fontSize: 9.5,
-                                              fontWeight: FontWeight.w800,
-                                              color: dark ? Color.lerp(mew.success, Colors.white, 0.22)! : mew.success,
-                                              height: 1.1,
-                                            ),
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 3),
-                          // Compact task count pill
-                          Container(
-                            constraints: const BoxConstraints(minWidth: 20),
-                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: expanded
-                                  ? scheme.primary.withValues(alpha: dark ? 0.24 : 0.14)
-                                  : scheme.surfaceContainerHigh.withValues(alpha: dark ? 0.72 : 0.85),
-                              borderRadius: MewRadius.rPill,
-                            ),
-                            child: Text(
-                              '${folder.sessions.length}',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                fontSize: 10.2,
-                                fontWeight: FontWeight.w700,
-                                color: expanded ? scheme.primary : scheme.onSurfaceVariant,
-                                fontFeatures: const [FontFeature.tabularFigures()],
-                                height: 1.1,
                               ),
-                            ),
+                              const SizedBox(width: 3),
+                              // Compact task count pill
+                              Container(
+                                constraints: const BoxConstraints(minWidth: 20),
+                                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: expanded
+                                      ? scheme.primary.withValues(alpha: dark ? 0.24 : 0.14)
+                                      : scheme.surfaceContainerHigh.withValues(alpha: dark ? 0.72 : 0.85),
+                                  borderRadius: MewRadius.rPill,
+                                ),
+                                child: Text(
+                                  '${folder.sessions.length}',
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    fontSize: 10.2,
+                                    fontWeight: FontWeight.w700,
+                                    color: expanded ? scheme.primary : scheme.onSurfaceVariant,
+                                    fontFeatures: const [FontFeature.tabularFigures()],
+                                    height: 1.1,
+                                  ),
+                                ),
+                              ),
+                              if (showAddInline) ...[
+                                const SizedBox(width: 1),
+                                _FolderActionIcon(
+                                  actionKey: ValueKey('work-folder-new-${folder.id}'),
+                                  icon: Icons.add_rounded,
+                                  tooltip: t('在此新建任务', 'New task here'),
+                                  onTap: () => unawaited(_createSession(work, workspacePath: folder.id)),
+                                ),
+                              ],
+                              const SizedBox(width: 1),
+                              Builder(
+                                builder: (menuBtnCtx) => _FolderActionIcon(
+                                  actionKey: ValueKey('work-folder-menu-${folder.id}'),
+                                  icon: Icons.more_horiz_rounded,
+                                  tooltip: t('项目操作', 'Folder actions'),
+                                  onTap: () => unawaited(_folderMenu(menuBtnCtx, work, folder)),
+                                ),
+                              ),
+                              AnimatedRotation(
+                                turns: expanded ? 0.25 : 0.0,
+                                duration: animDuration,
+                                curve: MewMotion.decelerate,
+                                child: Icon(
+                                  Icons.chevron_right_rounded,
+                                  size: 16.5,
+                                  color: expanded ? scheme.primary : scheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
                           ),
-                          if (showAddInline) ...[
-                            const SizedBox(width: 1),
-                            _FolderActionIcon(
-                              actionKey: ValueKey('work-folder-new-${folder.id}'),
-                              icon: Icons.add_rounded,
-                              tooltip: t('在此新建任务', 'New task here'),
-                              onTap: () => unawaited(_createSession(work, workspacePath: folder.id)),
-                            ),
-                          ],
-                          const SizedBox(width: 1),
-                          Builder(
-                            builder: (menuBtnCtx) => _FolderActionIcon(
-                              actionKey: ValueKey('work-folder-menu-${folder.id}'),
-                              icon: Icons.more_horiz_rounded,
-                              tooltip: t('项目操作', 'Folder actions'),
-                              onTap: () => unawaited(_folderMenu(menuBtnCtx, work, folder)),
-                            ),
-                          ),
-                          AnimatedRotation(
-                            turns: expanded ? 0.25 : 0.0,
-                            duration: animDuration,
-                            curve: MewMotion.decelerate,
-                            child: Icon(
-                              Icons.chevron_right_rounded,
-                              size: 16.5,
-                              color: expanded ? scheme.primary : scheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
-          ),
 
-          // Collapsible Body with vertical tree guide rail
-          Builder(
-            builder: (context) {
-              final body = !expanded
-                  ? const SizedBox.shrink()
-                  : Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Divider(height: 1, thickness: 0.7, color: scheme.primary.withValues(alpha: dark ? 0.20 : 0.14)),
-                        if (folder.sessions.isEmpty)
-                          InkWell(
-                            hoverColor: scheme.primary.withValues(alpha: dark ? 0.08 : 0.04),
-                            onTap: () => unawaited(_createSession(work, workspacePath: folder.id)),
-                            child: Padding(
-                              padding: const EdgeInsets.fromLTRB(34, 10, 12, 11),
-                              child: Text(
-                                t('暂无任务 · 点击新建', 'No tasks yet · Tap to start'),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  color: scheme.onSurfaceVariant.withValues(alpha: 0.78),
-                                  fontSize: 11.4,
-                                ),
-                              ),
-                            ),
-                          )
-                        else
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(0, 5, 6, 7),
-                            child: Stack(
-                              children: [
-                                Positioned(
-                                  left: 23.25,
-                                  top: 6,
-                                  bottom: 8,
-                                  child: IgnorePointer(
-                                    child: Container(
-                                      width: 1.5,
-                                      decoration: BoxDecoration(
-                                        color: scheme.primary.withValues(alpha: dark ? 0.30 : 0.22),
-                                        borderRadius: MewRadius.rPill,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                Padding(
-                                  padding: const EdgeInsets.only(left: 30),
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                                    children: [
-                                      for (final session in visibleSessions)
-                                        _sessionTile(
-                                          context,
-                                          work,
-                                          session,
-                                          fallbackLabel: folder.label,
-                                          selected: session.id == work.activeSessionId,
-                                        ),
-                                      if (!isSearching && folder.sessions.length > previewLimit)
-                                        _buildExpandLimitButton(
-                                          context,
-                                          folderId: folder.id,
-                                          stateKey: stateKey,
-                                          showAll: showAll,
-                                          hiddenCount: hiddenCount,
-                                        ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                      ],
-                    );
-              if (MewMotion.reduceMotion(context)) return body;
-              return AnimatedSize(
-                duration: animDuration,
-                curve: MewMotion.decelerate,
-                alignment: Alignment.topCenter,
-                child: body,
-              );
-            },
+              // Collapsible Body with vertical tree guide rail
+              ?bodyChild,
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -2006,7 +2045,6 @@ class _WorkDrawerPanelState extends State<WorkDrawerPanel> {
         ? controller.totalDeletions
         : session.deletions;
     final highlighted = _menuOpenId == session.id;
-    final hovered = _hoveredSessionId == session.id;
     final preview = session.lastPreview.replaceAll(RegExp(r'\s+'), ' ').trim();
     final String title;
     if (!session.isDefaultPlaceholderTitle) {
@@ -2035,14 +2073,6 @@ class _WorkDrawerPanelState extends State<WorkDrawerPanel> {
     }
     final hasSubMeta = session.gitBranch.isNotEmpty || additions > 0 || deletions > 0;
 
-    final tileColor = highlighted
-        ? scheme.primaryContainer.withValues(alpha: dark ? 0.65 : 0.78)
-        : selected
-        ? scheme.secondaryContainer.withValues(alpha: dark ? 0.90 : 0.96)
-        : hovered
-        ? scheme.primary.withValues(alpha: dark ? 0.09 : 0.05)
-        : Colors.transparent;
-
     return KeyedSubtree(
       key: ValueKey('work-session-${session.id}'),
       child: Dismissible(
@@ -2063,224 +2093,240 @@ class _WorkDrawerPanelState extends State<WorkDrawerPanel> {
         ),
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 1.5),
-          child: MouseRegion(
-            onEnter: (_) {
-              if (_hoveredSessionId != session.id) setState(() => _hoveredSessionId = session.id);
-            },
-            onExit: (_) {
-              if (_hoveredSessionId == session.id) setState(() => _hoveredSessionId = null);
-            },
-            child: Builder(
-              builder: (rowContext) => Material(
-                color: tileColor,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  side: highlighted
-                      ? BorderSide(color: scheme.primary.withValues(alpha: 0.55), width: 1.1)
-                      : selected
-                      ? BorderSide(color: scheme.primary.withValues(alpha: dark ? 0.30 : 0.22), width: 0.8)
-                      : BorderSide.none,
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: GestureDetector(
-                  onSecondaryTapUp: (_) => unawaited(_sessionMenu(rowContext, work, session)),
-                  child: InkWell(
-                    hoverColor: scheme.primary.withValues(alpha: dark ? 0.10 : 0.05),
-                    onTap: () {
-                      FocusManager.instance.primaryFocus?.unfocus();
-                      work.setMode(AppWorkspaceMode.work);
-                      unawaited(work.openSession(session.id));
-                      if (!widget.embedded) widget.onClose();
-                    },
-                    onLongPress: () => unawaited(_sessionMenu(rowContext, work, session)),
-                    child: Padding(
-                      padding: flat ? const EdgeInsets.fromLTRB(8, 7, 4, 7) : const EdgeInsets.fromLTRB(9, 6.5, 4, 6.5),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
+          child: _HoverNotifierBuilder(
+            builder: (context, hovered, setHovered, _) {
+              final tileColor = highlighted
+                  ? scheme.primaryContainer.withValues(alpha: dark ? 0.65 : 0.78)
+                  : selected
+                  ? scheme.secondaryContainer.withValues(alpha: dark ? 0.90 : 0.96)
+                  : hovered
+                  ? scheme.primary.withValues(alpha: dark ? 0.09 : 0.05)
+                  : Colors.transparent;
+
+              return MouseRegion(
+                onEnter: (_) => setHovered(true),
+                onExit: (_) => setHovered(false),
+                child: Builder(
+                  builder: (rowContext) => Material(
+                    color: tileColor,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      side: highlighted
+                          ? BorderSide(color: scheme.primary.withValues(alpha: 0.55), width: 1.1)
+                          : selected
+                          ? BorderSide(color: scheme.primary.withValues(alpha: dark ? 0.30 : 0.22), width: 0.8)
+                          : BorderSide.none,
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: GestureDetector(
+                      onSecondaryTapUp: (_) => unawaited(_sessionMenu(rowContext, work, session)),
+                      child: InkWell(
+                        hoverColor: scheme.primary.withValues(alpha: dark ? 0.10 : 0.05),
+                        onTap: () {
+                          FocusManager.instance.primaryFocus?.unfocus();
+                          work.setMode(AppWorkspaceMode.work);
+                          unawaited(work.openSession(session.id));
+                          if (!widget.embedded) widget.onClose();
+                        },
+                        onLongPress: () => unawaited(_sessionMenu(rowContext, work, session)),
+                        child: Padding(
+                          padding: flat
+                              ? const EdgeInsets.fromLTRB(8, 7, 4, 7)
+                              : const EdgeInsets.fromLTRB(9, 6.5, 4, 6.5),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              if (session.pinned) ...[
-                                Icon(
-                                  Icons.push_pin_rounded,
-                                  key: ValueKey('work-session-pin-badge-${session.id}'),
-                                  size: 11.5,
-                                  color: scheme.primary,
-                                ),
-                                const SizedBox(width: 4),
-                              ],
-                              Expanded(
-                                child: Text(
-                                  title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontWeight: (selected || highlighted || hasUnreadCompletion)
-                                        ? FontWeight.w700
-                                        : FontWeight.w600,
-                                    fontSize: 12.6,
-                                    height: 1.22,
-                                  ),
-                                ),
-                              ),
-                              if (pendingApprovals > 0) ...[
-                                const SizedBox(width: 4),
-                                Container(
-                                  constraints: const BoxConstraints(minWidth: 17),
-                                  height: 17,
-                                  padding: const EdgeInsets.symmetric(horizontal: 4.5),
-                                  alignment: Alignment.center,
-                                  decoration: BoxDecoration(color: scheme.error, borderRadius: MewRadius.rPill),
-                                  child: Text(
-                                    pendingApprovals > 9 ? '9+' : '$pendingApprovals',
-                                    style: TextStyle(color: scheme.onError, fontSize: 9.5, fontWeight: FontWeight.w800),
-                                  ),
-                                ),
-                              ] else if (isRunning) ...[
-                                const SizedBox(width: 4),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 2),
-                                  decoration: BoxDecoration(
-                                    color: scheme.primary.withValues(alpha: dark ? 0.24 : 0.12),
-                                    borderRadius: MewRadius.rPill,
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      SizedBox(
-                                        width: 9,
-                                        height: 9,
-                                        child: CircularProgressIndicator(strokeWidth: 1.6, color: scheme.primary),
-                                      ),
-                                      const SizedBox(width: 3.5),
-                                      Text(
-                                        t('运行中', 'Running'),
-                                        style: TextStyle(
-                                          fontSize: 9.4,
-                                          fontWeight: FontWeight.w700,
-                                          color: scheme.primary,
-                                          height: 1.05,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ] else if (hasUnreadCompletion) ...[
-                                const SizedBox(width: 4),
-                                Container(
-                                  key: ValueKey('work-session-unread-${session.id}'),
-                                  padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 2),
-                                  decoration: BoxDecoration(
-                                    color: mew.success.withValues(alpha: dark ? 0.26 : 0.14),
-                                    borderRadius: MewRadius.rPill,
-                                    border: Border.all(color: mew.success.withValues(alpha: 0.35), width: 0.6),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Container(
-                                        width: 5.5,
-                                        height: 5.5,
-                                        decoration: BoxDecoration(color: mew.success, shape: BoxShape.circle),
-                                      ),
-                                      const SizedBox(width: 3.5),
-                                      Text(
-                                        t('已完成', 'Done'),
-                                        style: TextStyle(
-                                          fontSize: 9.4,
-                                          fontWeight: FontWeight.w800,
-                                          color: dark ? Color.lerp(mew.success, Colors.white, 0.22)! : mew.success,
-                                          height: 1.05,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                              const SizedBox(width: 2),
-                              Builder(
-                                builder: (menuBtnCtx) => _FolderActionIcon(
-                                  actionKey: ValueKey('work-session-menu-${session.id}'),
-                                  icon: Icons.more_horiz_rounded,
-                                  tooltip: t('对话操作', 'Conversation actions'),
-                                  size: 26,
-                                  iconSize: 15,
-                                  active: highlighted,
-                                  iconColor: scheme.onSurfaceVariant.withValues(
-                                    alpha: (highlighted || hovered || selected) ? 0.90 : 0.56,
-                                  ),
-                                  onTap: () => unawaited(_sessionMenu(menuBtnCtx, work, session, alignRight: true)),
-                                ),
-                              ),
-                            ],
-                          ),
-                          if (hasSubMeta) ...[
-                            const SizedBox(height: 2.5),
-                            Padding(
-                              padding: const EdgeInsets.only(right: 6),
-                              child: Wrap(
-                                spacing: 6,
-                                runSpacing: 2,
-                                crossAxisAlignment: WrapCrossAlignment.center,
+                              Row(
                                 children: [
-                                  if (session.gitBranch.isNotEmpty)
-                                    Text(
-                                      '⎇ ${session.gitBranch}',
+                                  if (session.pinned) ...[
+                                    Icon(
+                                      Icons.push_pin_rounded,
+                                      key: ValueKey('work-session-pin-badge-${session.id}'),
+                                      size: 11.5,
+                                      color: scheme.primary,
+                                    ),
+                                    const SizedBox(width: 4),
+                                  ],
+                                  Expanded(
+                                    child: Text(
+                                      title,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: theme.textTheme.labelSmall?.copyWith(
-                                        color: scheme.onSurfaceVariant,
-                                        fontSize: 10.0,
+                                      style: TextStyle(
+                                        fontWeight: (selected || highlighted || hasUnreadCompletion)
+                                            ? FontWeight.w700
+                                            : FontWeight.w600,
+                                        fontSize: 12.6,
+                                        height: 1.22,
                                       ),
                                     ),
-                                  if (additions > 0 || deletions > 0)
-                                    RichText(
-                                      text: TextSpan(
-                                        style: theme.textTheme.labelSmall?.copyWith(
-                                          fontSize: 9.8,
-                                          fontWeight: FontWeight.w700,
-                                          fontFeatures: const [FontFeature.tabularFigures()],
+                                  ),
+                                  if (pendingApprovals > 0) ...[
+                                    const SizedBox(width: 4),
+                                    Container(
+                                      constraints: const BoxConstraints(minWidth: 17),
+                                      height: 17,
+                                      padding: const EdgeInsets.symmetric(horizontal: 4.5),
+                                      alignment: Alignment.center,
+                                      decoration: BoxDecoration(color: scheme.error, borderRadius: MewRadius.rPill),
+                                      child: Text(
+                                        pendingApprovals > 9 ? '9+' : '$pendingApprovals',
+                                        style: TextStyle(
+                                          color: scheme.onError,
+                                          fontSize: 9.5,
+                                          fontWeight: FontWeight.w800,
                                         ),
+                                      ),
+                                    ),
+                                  ] else if (isRunning) ...[
+                                    const SizedBox(width: 4),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: scheme.primary.withValues(alpha: dark ? 0.24 : 0.12),
+                                        borderRadius: MewRadius.rPill,
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
                                         children: [
-                                          TextSpan(
-                                            text: '+$additions',
-                                            style: TextStyle(color: mew.success),
+                                          RepaintBoundary(
+                                            child: SizedBox(
+                                              width: 9,
+                                              height: 9,
+                                              child: CircularProgressIndicator(strokeWidth: 1.6, color: scheme.primary),
+                                            ),
                                           ),
-                                          const TextSpan(text: ' '),
-                                          TextSpan(
-                                            text: '-$deletions',
-                                            style: TextStyle(color: scheme.error),
+                                          const SizedBox(width: 3.5),
+                                          Text(
+                                            t('运行中', 'Running'),
+                                            style: TextStyle(
+                                              fontSize: 9.4,
+                                              fontWeight: FontWeight.w700,
+                                              color: scheme.primary,
+                                              height: 1.05,
+                                            ),
                                           ),
                                         ],
                                       ),
                                     ),
+                                  ] else if (hasUnreadCompletion) ...[
+                                    const SizedBox(width: 4),
+                                    Container(
+                                      key: ValueKey('work-session-unread-${session.id}'),
+                                      padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: mew.success.withValues(alpha: dark ? 0.26 : 0.14),
+                                        borderRadius: MewRadius.rPill,
+                                        border: Border.all(color: mew.success.withValues(alpha: 0.35), width: 0.6),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Container(
+                                            width: 5.5,
+                                            height: 5.5,
+                                            decoration: BoxDecoration(color: mew.success, shape: BoxShape.circle),
+                                          ),
+                                          const SizedBox(width: 3.5),
+                                          Text(
+                                            t('已完成', 'Done'),
+                                            style: TextStyle(
+                                              fontSize: 9.4,
+                                              fontWeight: FontWeight.w800,
+                                              color: dark ? Color.lerp(mew.success, Colors.white, 0.22)! : mew.success,
+                                              height: 1.05,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                  const SizedBox(width: 2),
+                                  Builder(
+                                    builder: (menuBtnCtx) => _FolderActionIcon(
+                                      actionKey: ValueKey('work-session-menu-${session.id}'),
+                                      icon: Icons.more_horiz_rounded,
+                                      tooltip: t('对话操作', 'Conversation actions'),
+                                      size: 26,
+                                      iconSize: 15,
+                                      active: highlighted,
+                                      iconColor: scheme.onSurfaceVariant.withValues(
+                                        alpha: (highlighted || hovered || selected) ? 0.90 : 0.56,
+                                      ),
+                                      onTap: () => unawaited(_sessionMenu(menuBtnCtx, work, session, alignRight: true)),
+                                    ),
+                                  ),
                                 ],
                               ),
-                            ),
-                          ],
-                          if (preview.isNotEmpty) ...[
-                            const SizedBox(height: 2.5),
-                            Padding(
-                              padding: const EdgeInsets.only(right: 6),
-                              child: Text(
-                                preview,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  color: scheme.onSurfaceVariant.withValues(alpha: 0.78),
-                                  fontSize: 10.8,
-                                  height: 1.22,
+                              if (hasSubMeta) ...[
+                                const SizedBox(height: 2.5),
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 6),
+                                  child: Wrap(
+                                    spacing: 6,
+                                    runSpacing: 2,
+                                    crossAxisAlignment: WrapCrossAlignment.center,
+                                    children: [
+                                      if (session.gitBranch.isNotEmpty)
+                                        Text(
+                                          '⎇ ${session.gitBranch}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: theme.textTheme.labelSmall?.copyWith(
+                                            color: scheme.onSurfaceVariant,
+                                            fontSize: 10.0,
+                                          ),
+                                        ),
+                                      if (additions > 0 || deletions > 0)
+                                        RichText(
+                                          text: TextSpan(
+                                            style: theme.textTheme.labelSmall?.copyWith(
+                                              fontSize: 9.8,
+                                              fontWeight: FontWeight.w700,
+                                              fontFeatures: const [FontFeature.tabularFigures()],
+                                            ),
+                                            children: [
+                                              TextSpan(
+                                                text: '+$additions',
+                                                style: TextStyle(color: mew.success),
+                                              ),
+                                              const TextSpan(text: ' '),
+                                              TextSpan(
+                                                text: '-$deletions',
+                                                style: TextStyle(color: scheme.error),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                    ],
+                                  ),
                                 ),
-                              ),
-                            ),
-                          ],
-                        ],
+                              ],
+                              if (preview.isNotEmpty) ...[
+                                const SizedBox(height: 2.5),
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 6),
+                                  child: Text(
+                                    preview,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: scheme.onSurfaceVariant.withValues(alpha: 0.78),
+                                      fontSize: 10.8,
+                                      height: 1.22,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            ),
+              );
+            },
           ),
         ),
       ),
@@ -2732,7 +2778,7 @@ class _ArchivedWorkSessionsSheetState extends State<_ArchivedWorkSessionsSheet> 
             if (_loading)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 32),
-                child: Center(child: CircularProgressIndicator()),
+                child: Center(child: RepaintBoundary(child: CircularProgressIndicator())),
               )
             else if (_error != null)
               Container(
@@ -2811,10 +2857,12 @@ class _ArchivedWorkSessionsSheetState extends State<_ArchivedWorkSessionsSheet> 
                               ),
                               onPressed: busy ? null : () => unawaited(_unarchive(s)),
                               icon: busy
-                                  ? SizedBox(
-                                      width: 13,
-                                      height: 13,
-                                      child: CircularProgressIndicator(strokeWidth: 2, color: scheme.primary),
+                                  ? RepaintBoundary(
+                                      child: SizedBox(
+                                        width: 13,
+                                        height: 13,
+                                        child: CircularProgressIndicator(strokeWidth: 2, color: scheme.primary),
+                                      ),
                                     )
                                   : const Icon(Icons.unarchive_outlined, size: 16),
                               label: Text(t('取消归档', 'Unarchive'), style: const TextStyle(fontSize: 12)),
@@ -2841,4 +2889,35 @@ class _ArchivedWorkSessionsSheetState extends State<_ArchivedWorkSessionsSheet> 
       ),
     );
   }
+}
+
+class _HoverNotifierBuilder extends StatefulWidget {
+  const _HoverNotifierBuilder({required this.builder, this.child});
+
+  final Widget Function(BuildContext context, bool hovered, void Function(bool) setHovered, Widget? child) builder;
+  final Widget? child;
+
+  @override
+  State<_HoverNotifierBuilder> createState() => _HoverNotifierBuilderState();
+}
+
+class _HoverNotifierBuilderState extends State<_HoverNotifierBuilder> {
+  final ValueNotifier<bool> _hovered = ValueNotifier<bool>(false);
+
+  void _setHovered(bool value) {
+    if (_hovered.value != value) _hovered.value = value;
+  }
+
+  @override
+  void dispose() {
+    _hovered.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+    valueListenable: _hovered,
+    child: widget.child,
+    builder: (ctx, hovered, child) => widget.builder(ctx, hovered, _setHovered, child),
+  );
 }

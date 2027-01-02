@@ -547,30 +547,47 @@ void main() {
         await work.saveNode(node);
       });
 
-      for (final drawerWidth in [296.0, 320.0]) {
-        tester.view.devicePixelRatio = 1.0;
-        tester.view.physicalSize = const Size(400, 800);
-        await tester.pumpWidget(
-          wrapWithWork(
-            Scaffold(
-              body: SizedBox(
-                width: drawerWidth,
-                height: 800,
-                child: WorkDrawerPanel(embedded: drawerWidth >= 320, onClose: () {}),
+      for (final lang in [AppLang.zh, AppLang.en]) {
+        I18n.apply(lang);
+        for (final drawerWidth in [280.0, 304.0, 320.0, 390.0]) {
+          tester.view.devicePixelRatio = 1.0;
+          tester.view.physicalSize = Size(drawerWidth >= 390 ? 1280 : 400, 800);
+          await tester.pumpWidget(
+            wrapWithWork(
+              Scaffold(
+                body: SizedBox(
+                  width: drawerWidth,
+                  height: 800,
+                  child: WorkDrawerPanel(embedded: drawerWidth >= 320, onClose: () {}),
+                ),
               ),
             ),
-          ),
-        );
-        await _frames(tester);
-        expect(tester.takeException(), isNull, reason: 'WorkDrawerPanel overflowed at width=$drawerWidth');
+          );
+          await _frames(tester);
+          expect(tester.takeException(), isNull, reason: 'WorkDrawerPanel overflowed at width=$drawerWidth lang=$lang');
 
-        // Footer GitHub pill, storage button, and node settings button align vertically.
-        final githubRect = tester.getRect(find.byKey(const ValueKey('work-drawer-github-badge')));
-        final storageRect = tester.getRect(find.byKey(const ValueKey('work-drawer-storage')));
-        final settingsRect = tester.getRect(find.byKey(const ValueKey('work-drawer-node-settings')));
-        expect((githubRect.center.dy - storageRect.center.dy).abs(), lessThanOrEqualTo(1.0));
-        expect((storageRect.center.dy - settingsRect.center.dy).abs(), lessThanOrEqualTo(0.5));
+          final newSessionRect = tester.getRect(find.byKey(const ValueKey('work-drawer-new-session')));
+          final newProjectRect = tester.getRect(find.byKey(const ValueKey('work-drawer-new-project')));
+          final refreshRect = tester.getRect(find.byKey(const ValueKey('work-drawer-refresh')));
+          final searchRect = tester.getRect(find.byKey(const ValueKey('work-drawer-search')));
+          expect((newSessionRect.width - newProjectRect.width).abs(), lessThanOrEqualTo(1.5));
+          expect(newSessionRect.height, closeTo(36.0, 1.0));
+          expect(newProjectRect.height, closeTo(36.0, 1.0));
+          expect(
+            (refreshRect.right - searchRect.right).abs(),
+            lessThanOrEqualTo(1.5),
+            reason: 'Trailing refresh button should align flush with search bar right edge at width=$drawerWidth',
+          );
+
+          // Footer GitHub pill, storage button, and node settings button align vertically.
+          final githubRect = tester.getRect(find.byKey(const ValueKey('work-drawer-github-badge')));
+          final storageRect = tester.getRect(find.byKey(const ValueKey('work-drawer-storage')));
+          final settingsRect = tester.getRect(find.byKey(const ValueKey('work-drawer-node-settings')));
+          expect((githubRect.center.dy - storageRect.center.dy).abs(), lessThanOrEqualTo(1.0));
+          expect((storageRect.center.dy - settingsRect.center.dy).abs(), lessThanOrEqualTo(0.5));
+        }
       }
+      I18n.apply(AppLang.zh);
       tester.view.resetPhysicalSize();
       tester.view.resetDevicePixelRatio();
     });

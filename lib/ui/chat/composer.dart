@@ -424,163 +424,165 @@ class ComposerState extends State<Composer> {
     // over the input card and is solid only under its lower half and the
     // gesture bar, instead of a solid band that used to eat a third of the
     // screen.
-    return CustomPaint(
-      painter: _ComposerScrim(color: scheme.surface, solidHeight: bottom + 8 + 46),
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(10, 6, 10, 8 + bottom),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            maybeAnimateSize(
-              duration: MewMotion.fast,
-              child: _showSlashPrompts
-                  ? SlashPromptBar(
-                      templates: s.allPromptTemplates,
-                      query: slashQuery,
-                      onSelect: _applySlashTemplate,
-                      onManage: _openPromptTemplates,
-                    )
-                  : const SizedBox(width: double.infinity),
-            ),
-            maybeAnimateSize(
-              duration: MewMotion.standard,
-              child: _toolsOpen ? _toolsPanel(context) : const SizedBox(width: double.infinity),
-            ),
-            AnimatedContainer(
-              key: const ValueKey('composer-input'),
-              duration: MewMotion.duration(context, MewMotion.fast),
-              curve: MewMotion.decelerate,
-              decoration: BoxDecoration(
-                color: mew.elevatedSurface,
-                borderRadius: MewRadius.rLg,
-                border: Border.all(
-                  color: focused ? scheme.primary.withValues(alpha: 0.48) : mew.cardBorder.withValues(alpha: 0.92),
-                  width: focused ? 1.15 : 0.9,
-                ),
-                boxShadow: focused ? MewShadows.floating(context) : MewShadows.soft(context),
+    return RepaintBoundary(
+      child: CustomPaint(
+        painter: _ComposerScrim(color: scheme.surface, solidHeight: bottom + 8 + 46),
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(10, 6, 10, 8 + bottom),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              maybeAnimateSize(
+                duration: MewMotion.fast,
+                child: _showSlashPrompts
+                    ? SlashPromptBar(
+                        templates: s.allPromptTemplates,
+                        query: slashQuery,
+                        onSelect: _applySlashTemplate,
+                        onManage: _openPromptTemplates,
+                      )
+                    : const SizedBox(width: double.infinity),
               ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  maybeAnimateSize(
-                    duration: MewMotion.standard,
-                    alignment: Alignment.topCenter,
-                    child: _attachments.isEmpty ? const SizedBox(width: double.infinity) : _attachmentTray(context),
+              maybeAnimateSize(
+                duration: MewMotion.standard,
+                child: _toolsOpen ? _toolsPanel(context) : const SizedBox(width: double.infinity),
+              ),
+              AnimatedContainer(
+                key: const ValueKey('composer-input'),
+                duration: MewMotion.duration(context, MewMotion.fast),
+                curve: MewMotion.decelerate,
+                decoration: BoxDecoration(
+                  color: mew.elevatedSurface,
+                  borderRadius: MewRadius.rLg,
+                  border: Border.all(
+                    color: focused ? scheme.primary.withValues(alpha: 0.48) : mew.cardBorder.withValues(alpha: 0.92),
+                    width: focused ? 1.15 : 0.9,
                   ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(18, 3, 12, 0),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _text,
-                            focusNode: _focus,
-                            autofocus: false,
-                            minLines: 1,
-                            maxLines: 7,
-                            textInputAction: (s.display.sendOnEnter && !MewDesktop.isDesktop)
-                                ? TextInputAction.send
-                                : TextInputAction.newline,
-                            onSubmitted: (s.display.sendOnEnter && !MewDesktop.isDesktop) ? (_) => _send() : null,
-                            style: TextStyle(fontSize: 15.5 * s.display.fontScale, height: 1.45),
-                            decoration: InputDecoration(
-                              hintText: t('和 MewBot 说点什么…', 'Message MewBot…'),
-                              border: InputBorder.none,
-                              enabledBorder: InputBorder.none,
-                              focusedBorder: InputBorder.none,
-                              filled: false,
-                              contentPadding: const EdgeInsets.symmetric(vertical: 12),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Padding(
-                          padding: const EdgeInsets.only(top: 8),
-                          child: _ExpandButton(onTap: _openFullEditor),
-                        ),
-                      ],
+                  boxShadow: focused ? MewShadows.floating(context) : MewShadows.soft(context),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    maybeAnimateSize(
+                      duration: MewMotion.standard,
+                      alignment: Alignment.topCenter,
+                      child: _attachments.isEmpty ? const SizedBox(width: double.infinity) : _attachmentTray(context),
                     ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(7, 0, 7, 7),
-                    child: LayoutBuilder(
-                      builder: (context, rowBox) {
-                        final compact = rowBox.maxWidth < (widget.supportsReasoning ? 360 : 330);
-                        final iconGap = compact ? 0.0 : 2.0;
-                        return Row(
-                          children: [
-                            _RoundIcon(
-                              icon: Icons.add_rounded,
-                              compact: compact,
-                              onTap: () {
-                                unfocus();
-                                setState(() => _toolsOpen = !_toolsOpen);
-                              },
-                              rotate: _toolsOpen,
-                              tooltip: _toolsOpen ? t('收起工具', 'Close tools') : t('展开工具', 'Open tools'),
-                            ),
-                            if (iconGap > 0) SizedBox(width: iconGap),
-                            _RoundIcon(
-                              icon: Icons.travel_explore_rounded,
-                              compact: compact,
-                              active: widget.searchEnabled,
-                              onTap: () {
-                                unfocus();
-                                widget.onToggleSearch();
-                              },
-                              tooltip: t('联网搜索', 'Web search'),
-                            ),
-                            if (iconGap > 0) SizedBox(width: iconGap),
-                            _RoundIcon(
-                              key: const ValueKey('composer-prompts-btn'),
-                              icon: Icons.bolt_rounded,
-                              compact: compact,
-                              active: _showSlashPrompts,
-                              onTap: _openPromptTemplates,
-                              tooltip: MewL10n.quickPromptsTitle,
-                            ),
-                            SizedBox(width: compact ? 3 : 4),
-                            // Model and reasoning live in the input's own action
-                            // row now, so they no longer cost a separate line.
-                            Expanded(
-                              child: Row(
-                                children: [
-                                  Flexible(
-                                    child: _ModelChip(
-                                      model: widget.modelLabel,
-                                      provider: widget.providerLabel,
-                                      compact: compact,
-                                      onTap: () {
-                                        unfocus();
-                                        widget.onPickModel();
-                                      },
-                                    ),
-                                  ),
-                                  if (widget.supportsReasoning) ...[
-                                    SizedBox(width: compact ? 4 : 6),
-                                    _ReasoningChip(level: widget.reasoning, compact: compact, onTap: _reasoningSheet),
-                                  ],
-                                ],
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 3, 12, 0),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _text,
+                              focusNode: _focus,
+                              autofocus: false,
+                              minLines: 1,
+                              maxLines: 7,
+                              textInputAction: (s.display.sendOnEnter && !MewDesktop.isDesktop)
+                                  ? TextInputAction.send
+                                  : TextInputAction.newline,
+                              onSubmitted: (s.display.sendOnEnter && !MewDesktop.isDesktop) ? (_) => _send() : null,
+                              style: TextStyle(fontSize: 15.5 * s.display.fontScale, height: 1.45),
+                              decoration: InputDecoration(
+                                hintText: t('和 MewBot 说点什么…', 'Message MewBot…'),
+                                border: InputBorder.none,
+                                enabledBorder: InputBorder.none,
+                                focusedBorder: InputBorder.none,
+                                filled: false,
+                                contentPadding: const EdgeInsets.symmetric(vertical: 12),
                               ),
                             ),
-                            SizedBox(width: compact ? 4 : 6),
-                            _SendButton(
-                              generating: widget.generating,
-                              enabled: widget.generating || _canSend,
-                              busy: _busy,
-                              compact: compact,
-                              onTap: _send,
-                            ),
-                          ],
-                        );
-                      },
+                          ),
+                          const SizedBox(width: 6),
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: _ExpandButton(onTap: _openFullEditor),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(7, 0, 7, 7),
+                      child: LayoutBuilder(
+                        builder: (context, rowBox) {
+                          final compact = rowBox.maxWidth < (widget.supportsReasoning ? 360 : 330);
+                          final iconGap = compact ? 0.0 : 2.0;
+                          return Row(
+                            children: [
+                              _RoundIcon(
+                                icon: Icons.add_rounded,
+                                compact: compact,
+                                onTap: () {
+                                  unfocus();
+                                  setState(() => _toolsOpen = !_toolsOpen);
+                                },
+                                rotate: _toolsOpen,
+                                tooltip: _toolsOpen ? t('收起工具', 'Close tools') : t('展开工具', 'Open tools'),
+                              ),
+                              if (iconGap > 0) SizedBox(width: iconGap),
+                              _RoundIcon(
+                                icon: Icons.travel_explore_rounded,
+                                compact: compact,
+                                active: widget.searchEnabled,
+                                onTap: () {
+                                  unfocus();
+                                  widget.onToggleSearch();
+                                },
+                                tooltip: t('联网搜索', 'Web search'),
+                              ),
+                              if (iconGap > 0) SizedBox(width: iconGap),
+                              _RoundIcon(
+                                key: const ValueKey('composer-prompts-btn'),
+                                icon: Icons.bolt_rounded,
+                                compact: compact,
+                                active: _showSlashPrompts,
+                                onTap: _openPromptTemplates,
+                                tooltip: MewL10n.quickPromptsTitle,
+                              ),
+                              SizedBox(width: compact ? 3 : 4),
+                              // Model and reasoning live in the input's own action
+                              // row now, so they no longer cost a separate line.
+                              Expanded(
+                                child: Row(
+                                  children: [
+                                    Flexible(
+                                      child: _ModelChip(
+                                        model: widget.modelLabel,
+                                        provider: widget.providerLabel,
+                                        compact: compact,
+                                        onTap: () {
+                                          unfocus();
+                                          widget.onPickModel();
+                                        },
+                                      ),
+                                    ),
+                                    if (widget.supportsReasoning) ...[
+                                      SizedBox(width: compact ? 4 : 6),
+                                      _ReasoningChip(level: widget.reasoning, compact: compact, onTap: _reasoningSheet),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                              SizedBox(width: compact ? 4 : 6),
+                              _SendButton(
+                                generating: widget.generating,
+                                enabled: widget.generating || _canSend,
+                                busy: _busy,
+                                compact: compact,
+                                onTap: _send,
+                              ),
+                            ],
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -1373,7 +1375,7 @@ class _SendButton extends StatelessWidget {
               : null,
           color: enabled ? null : scheme.surfaceContainerHighest,
           borderRadius: BorderRadius.circular(generating ? (compact ? 13 : 15) : size / 2),
-          boxShadow: enabled
+          boxShadow: enabled && !MewPerf.shouldSimplifyShadows(context)
               ? [BoxShadow(color: scheme.primary.withValues(alpha: 0.35), blurRadius: 12, offset: const Offset(0, 4))]
               : null,
         ),
@@ -1620,9 +1622,15 @@ class _FullScreenEditorState extends State<FullScreenEditor> {
               color: scheme.surfaceContainerLowest,
               borderRadius: MewRadius.rXl,
               border: Border.all(color: scheme.outlineVariant),
-              boxShadow: [
-                BoxShadow(color: scheme.shadow.withValues(alpha: 0.12), blurRadius: 30, offset: const Offset(0, 10)),
-              ],
+              boxShadow: MewPerf.shouldSimplifyShadows(context)
+                  ? [BoxShadow(color: scheme.shadow.withValues(alpha: 0.12), blurRadius: 8, offset: const Offset(0, 4))]
+                  : [
+                      BoxShadow(
+                        color: scheme.shadow.withValues(alpha: 0.12),
+                        blurRadius: 30,
+                        offset: const Offset(0, 10),
+                      ),
+                    ],
             ),
             child: Column(
               children: [

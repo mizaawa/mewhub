@@ -47,6 +47,7 @@ var (
 	_ AgentEngineAdapter        = (*OpenCodeAdapter)(nil)
 	_ Worker                    = (*openCodeWorker)(nil)
 	_ CompactableWorker         = (*openCodeWorker)(nil)
+	_ AsyncCompactableWorker    = (*openCodeWorker)(nil)
 	_ ReviewableWorker          = (*openCodeWorker)(nil)
 	_ ReviewTargetWorker        = (*openCodeWorker)(nil)
 	_ ShellWorker               = (*openCodeWorker)(nil)
@@ -917,6 +918,7 @@ type openCodeTurnState struct {
 
 	mu                    sync.Mutex
 	activeTools           map[string]*openCodeToolMeta
+	completedTools        map[string]bool
 	childSessionToAgentID map[string]string
 	streamedMsgIDs        map[string]bool
 	streamedText          map[string]*strings.Builder
@@ -948,6 +950,7 @@ func newOpenCodeTurnState(turnID, model, policy string) *openCodeTurnState {
 		done:                  make(chan struct{}),
 		finished:              make(chan struct{}),
 		activeTools:           make(map[string]*openCodeToolMeta),
+		completedTools:        make(map[string]bool),
 		childSessionToAgentID: make(map[string]string),
 		streamedMsgIDs:        make(map[string]bool),
 		streamedText:          make(map[string]*strings.Builder),
@@ -1108,6 +1111,8 @@ func (w *openCodeWorker) ForkThread(ctx context.Context, threadID string) (strin
 
 type openCodeTurnOptions struct {
 	ephemeralPolicy bool
+	isCompact       bool
+	timeout         time.Duration
 }
 
 func (w *openCodeWorker) restoreEphemeralPolicyFiles() {
@@ -1206,7 +1211,13 @@ func (w *openCodeWorker) configSignature(model, policy string, ultraCode bool) s
 }
 
 func (w *openCodeWorker) launchACPTurn(_ context.Context, turn *openCodeTurnState, req TurnRequest, opts openCodeTurnOptions, effectiveModel, effectivePolicy, effectiveEffort string, ultraCodeMode bool) error {
-	runCtx, cancel := context.WithCancel(context.Background())
+	var runCtx context.Context
+	var cancel context.CancelFunc
+	if opts.timeout > 0 {
+		runCtx, cancel = context.WithTimeout(context.Background(), opts.timeout)
+	} else {
+		runCtx, cancel = context.WithCancel(context.Background())
+	}
 	turn.cancel = cancel
 
 	startedPayload := map[string]any{"prompt": req.Prompt}
@@ -1512,13 +1523,14 @@ func (w *openCodeWorker) runACPTurnLoop(
 
 	w.flushStreamedMessages(turn)
 	restoreEphemeral()
-	w.clearActiveTurn(turn)
 
 	w.mu.Lock()
 	interrupted := turn.interrupted
 	interruptEmitted := turn.interruptEmitted
 	w.mu.Unlock()
 	if interrupted {
+		w.flushActiveTools(turn, "cancelled", true)
+		w.clearActiveTurn(turn)
 		if !interruptEmitted {
 			w.mu.Lock()
 			turn.interruptEmitted = true
@@ -1528,6 +1540,8 @@ func (w *openCodeWorker) runACPTurnLoop(
 		return
 	}
 	if err != nil {
+		w.flushActiveTools(turn, "failed", true)
+		w.clearActiveTurn(turn)
 		stderr := strings.TrimSpace(client.stderrBuf.String())
 		msg := err.Error()
 		if stderr != "" && !strings.Contains(msg, stderr) {
@@ -1567,6 +1581,8 @@ func (w *openCodeWorker) runACPTurnLoop(
 	}
 
 	if strings.EqualFold(parsed.StopReason, "cancelled") {
+		w.flushActiveTools(turn, "cancelled", true)
+		w.clearActiveTurn(turn)
 		w.mu.Lock()
 		turn.interrupted = true
 		if !turn.interruptEmitted {
@@ -1579,6 +1595,15 @@ func (w *openCodeWorker) runACPTurnLoop(
 		return
 	}
 
+	w.flushActiveTools(turn, "completed", false)
+	w.clearActiveTurn(turn)
+	if opts.isCompact {
+		w.emit(protocol.EventSystemNotice, turn.turnID, "", map[string]any{
+			"severity": "info",
+			"code":     "context_compacted",
+			"message":  "Context compacted.",
+		})
+	}
 	w.emit(protocol.EventTurnCompleted, turn.turnID, "", map[string]any{
 		"status":      "completed",
 		"stop_reason": parsed.StopReason,
@@ -1808,12 +1833,157 @@ func extractOpenCodeChildSessionID(upd map[string]any) string {
 	return ""
 }
 
+func (t *openCodeTurnState) markToolCompletedLocked(callID string) {
+	if callID == "" {
+		return
+	}
+	if t.completedTools == nil || len(t.completedTools) > 1024 {
+		t.completedTools = make(map[string]bool)
+	}
+	t.completedTools[callID] = true
+}
+
+func (w *openCodeWorker) emitOpenCodeMetaDone(turn *openCodeTurnState, callID string, meta *openCodeToolMeta, status string, isErr bool) {
+	if meta == nil || meta.isPlanTool || !meta.emitted {
+		return
+	}
+	normStatus := normalizeTerminalToolStatus(status, isErr)
+	durationMs := int64(0)
+	if !meta.startedAt.IsZero() {
+		durationMs = time.Since(meta.startedAt).Milliseconds()
+	}
+	if meta.isSubagent {
+		now := time.Now().UnixMilli()
+		evType := protocol.EventAgentCompleted
+		if isErr || normStatus != "completed" {
+			evType = protocol.EventAgentFailed
+		}
+		payload := map[string]any{
+			"agent_id":        callID,
+			"session_id":      w.cfg.SessionID,
+			"turn_id":         turn.turnID,
+			"parent_agent_id": "agent_main",
+			"name":            meta.agentName,
+			"role":            meta.agentRole,
+			"status":          normStatus,
+			"task_summary":    meta.summary,
+			"prompt":          meta.prompt,
+			"current_action":  normStatus,
+			"updated_at":      now,
+			"completed_at":    now,
+		}
+		if meta.model != "" {
+			payload["model_ref"] = meta.model
+			payload["model"] = meta.model
+		}
+		w.emit(evType, turn.turnID, callID, payload)
+		return
+	}
+	kind := meta.kind
+	if kind == "" {
+		kind = "tool"
+	}
+	payload := map[string]any{
+		"call_id":     callID,
+		"kind":        kind,
+		"name":        firstNonEmpty(meta.name, kind),
+		"status":      normStatus,
+		"is_error":    isErr,
+		"duration_ms": durationMs,
+	}
+	if meta.parentAgentID != "" {
+		payload["agent_id"] = meta.parentAgentID
+		payload["parent_agent_id"] = meta.parentAgentID
+	}
+	w.emit(protocol.EventToolCompleted, turn.turnID, callID, payload)
+}
+
+func (w *openCodeWorker) flushChildTools(turn *openCodeTurnState, parentCallID, status string, isErr bool) {
+	if turn == nil || parentCallID == "" {
+		return
+	}
+	type entry struct {
+		id   string
+		meta *openCodeToolMeta
+	}
+	var children []entry
+	turn.mu.Lock()
+	for id, meta := range turn.activeTools {
+		if meta != nil && meta.parentAgentID == parentCallID {
+			children = append(children, entry{id: id, meta: meta})
+			delete(turn.activeTools, id)
+			turn.markToolCompletedLocked(id)
+		}
+	}
+	turn.mu.Unlock()
+
+	sort.Slice(children, func(i, j int) bool {
+		if !children[i].meta.startedAt.Equal(children[j].meta.startedAt) {
+			return children[i].meta.startedAt.Before(children[j].meta.startedAt)
+		}
+		return children[i].id < children[j].id
+	})
+	for _, ch := range children {
+		if ch.meta.isSubagent {
+			w.flushChildTools(turn, ch.id, status, isErr)
+		}
+		w.emitOpenCodeMetaDone(turn, ch.id, ch.meta, status, isErr)
+	}
+}
+
+func (w *openCodeWorker) flushActiveTools(turn *openCodeTurnState, terminalStatus string, isErr bool) {
+	if turn == nil {
+		return
+	}
+	type entry struct {
+		id   string
+		meta *openCodeToolMeta
+	}
+	var tools, agents []entry
+	turn.mu.Lock()
+	for id, meta := range turn.activeTools {
+		delete(turn.activeTools, id)
+		turn.markToolCompletedLocked(id)
+		if meta == nil || meta.isPlanTool || !meta.emitted {
+			continue
+		}
+		if meta.isSubagent {
+			agents = append(agents, entry{id: id, meta: meta})
+		} else {
+			tools = append(tools, entry{id: id, meta: meta})
+		}
+	}
+	turn.mu.Unlock()
+
+	sortEntries := func(items []entry) {
+		sort.Slice(items, func(i, j int) bool {
+			if !items[i].meta.startedAt.Equal(items[j].meta.startedAt) {
+				return items[i].meta.startedAt.Before(items[j].meta.startedAt)
+			}
+			return items[i].id < items[j].id
+		})
+	}
+	sortEntries(tools)
+	sortEntries(agents)
+	for _, item := range tools {
+		w.emitOpenCodeMetaDone(turn, item.id, item.meta, terminalStatus, isErr)
+	}
+	for _, item := range agents {
+		w.emitOpenCodeMetaDone(turn, item.id, item.meta, terminalStatus, isErr)
+	}
+}
+
 func (w *openCodeWorker) handleACPToolUpdate(turn *openCodeTurnState, eventSessionID string, upd map[string]any) {
-	callID := firstString(upd, "toolCallId", "id")
+	callID := firstString(upd, "toolCallId", "callId", "call_id", "tool_call_id", "id")
 	if callID == "" {
 		callID = "tool_" + uuid.NewString()
 	}
-	status := strings.ToLower(firstString(upd, "status"))
+	status := strings.ToLower(strings.TrimSpace(firstString(upd, "status")))
+	if status == "" {
+		if ro, ok := upd["rawOutput"].(map[string]any); ok {
+			status = strings.ToLower(strings.TrimSpace(firstString(ro, "status")))
+		}
+	}
 	toolName := firstString(upd, "name")
 	rawTitle := firstString(upd, "title")
 	rawKind := strings.ToLower(firstString(upd, "kind"))
@@ -1826,6 +1996,13 @@ func (w *openCodeWorker) handleACPToolUpdate(turn *openCodeTurnState, eventSessi
 	childSID := extractOpenCodeChildSessionID(upd)
 
 	turn.mu.Lock()
+	if turn.completedTools != nil && turn.completedTools[callID] {
+		turn.mu.Unlock()
+		return
+	}
+	if turn.activeTools == nil {
+		turn.activeTools = make(map[string]*openCodeToolMeta)
+	}
 	meta := turn.activeTools[callID]
 	if meta == nil {
 		meta = &openCodeToolMeta{startedAt: time.Now()}
@@ -1856,6 +2033,9 @@ func (w *openCodeWorker) handleACPToolUpdate(turn *openCodeTurnState, eventSessi
 		meta.isSubagent = true
 		if childSID != "" {
 			meta.childSessionID = childSID
+			if turn.childSessionToAgentID == nil {
+				turn.childSessionToAgentID = make(map[string]string)
+			}
 			turn.childSessionToAgentID[childSID] = callID
 		}
 		if meta.agentName == "" {
@@ -1892,9 +2072,10 @@ func (w *openCodeWorker) handleACPToolUpdate(turn *openCodeTurnState, eventSessi
 	kind, title, argsPreview, riskLevel := classifyOpenCodeTool(meta.name, rawKind, meta.title, meta.rawInput, w.effectiveWorkDir())
 	meta.kind = kind
 
-	isTerminal := status == "completed" || status == "failed" || status == "error" || status == "cancelled"
+	isTerminal := isTerminalToolStatus(status)
+	isActiveStatus := status == "in_progress" || status == "inprogress" || status == "running" || status == "started" || status == "active" || status == "executing"
 	deferBareShell := (ln == "shell" || ln == "bash") && !isTerminal && firstString(meta.rawInput, "command") == ""
-	shouldEmitStart := !meta.emitted && !meta.isPlanTool && !deferBareShell && (status == "in_progress" || isTerminal || len(meta.rawInput) > 0)
+	shouldEmitStart := !meta.emitted && !meta.isPlanTool && !deferBareShell && (isActiveStatus || isTerminal || len(meta.rawInput) > 0)
 	if shouldEmitStart {
 		meta.emitted = true
 	}
@@ -1970,10 +2151,12 @@ func (w *openCodeWorker) handleACPToolUpdate(turn *openCodeTurnState, eventSessi
 		meta.diffSent = true
 	}
 	delete(turn.activeTools, callID)
+	turn.markToolCompletedLocked(callID)
 	turn.mu.Unlock()
 
 	exitCode, hasExitCode := extractOpenCodeExitCode(upd["rawOutput"])
-	isErr := status == "failed" || status == "error" || (hasExitCode && exitCode != 0)
+	isErr := isToolFailureStatus(status) || (hasExitCode && exitCode != 0)
+	finalStatus := normalizeTerminalToolStatus(status, isErr)
 	outText := extractACPContentListText(upd["content"])
 	if outText == "" {
 		if ro, ok := upd["rawOutput"].(map[string]any); ok {
@@ -1987,14 +2170,10 @@ func (w *openCodeWorker) handleACPToolUpdate(turn *openCodeTurnState, eventSessi
 	}
 
 	if isSubagent {
+		w.flushChildTools(turn, callID, finalStatus, isErr || finalStatus != "completed")
 		now := time.Now().UnixMilli()
-		finalStatus := "completed"
 		evType := protocol.EventAgentCompleted
-		if isErr {
-			finalStatus = "failed"
-			evType = protocol.EventAgentFailed
-		} else if status == "cancelled" {
-			finalStatus = "cancelled"
+		if isErr || finalStatus != "completed" {
 			evType = protocol.EventAgentFailed
 		}
 		payload := map[string]any{
@@ -2020,7 +2199,7 @@ func (w *openCodeWorker) handleACPToolUpdate(turn *openCodeTurnState, eventSessi
 		return
 	}
 
-	if !isErr && status != "cancelled" && !diffSent && len(pendingDiffs) > 0 {
+	if !isErr && finalStatus == "completed" && !diffSent && len(pendingDiffs) > 0 {
 		w.emit(protocol.EventFileDiffUpdated, turn.turnID, callID, map[string]any{
 			"files": pendingDiffs,
 		})
@@ -2042,12 +2221,6 @@ func (w *openCodeWorker) handleACPToolUpdate(turn *openCodeTurnState, eventSessi
 			deltaPayload["parent_agent_id"] = parentAgentID
 		}
 		w.emit(protocol.EventToolOutputDelta, turn.turnID, callID, deltaPayload)
-	}
-	finalStatus := "completed"
-	if isErr {
-		finalStatus = "failed"
-	} else if status == "cancelled" {
-		finalStatus = "cancelled"
 	}
 	completedPayload := map[string]any{
 		"call_id":     callID,
@@ -2452,7 +2625,13 @@ func (w *openCodeWorker) launchRunJSONTurn(
 	w.mu.Unlock()
 
 	args, cleanupFiles := buildOpenCodeRunArgs(req, effectiveModel, effectivePolicy, effectiveEffort, resumeID, forkFrom, filepath.Join(w.opencodeHome, "cache", "inputs"))
-	runCtx, cancel := context.WithCancel(context.Background())
+	var runCtx context.Context
+	var cancel context.CancelFunc
+	if opts.timeout > 0 {
+		runCtx, cancel = context.WithTimeout(context.Background(), opts.timeout)
+	} else {
+		runCtx, cancel = context.WithCancel(context.Background())
+	}
 	turn.cancel = cancel
 
 	cmd := exec.CommandContext(runCtx, w.opencodeBin, args...)
@@ -2678,13 +2857,14 @@ func (w *openCodeWorker) consumeRunJSONStream(turn *openCodeTurnState, opts open
 	waitErr := turn.runCmd.Wait()
 	stderrText := strings.TrimSpace(stderrBuf.String())
 	restoreEphemeral()
-	w.clearActiveTurn(turn)
 
 	w.mu.Lock()
 	interrupted := turn.interrupted
 	interruptEmitted := turn.interruptEmitted
 	w.mu.Unlock()
 	if interrupted {
+		w.flushActiveTools(turn, "cancelled", true)
+		w.clearActiveTurn(turn)
 		if !interruptEmitted {
 			w.mu.Lock()
 			turn.interruptEmitted = true
@@ -2695,6 +2875,8 @@ func (w *openCodeWorker) consumeRunJSONStream(turn *openCodeTurnState, opts open
 	}
 
 	if sawError {
+		w.flushActiveTools(turn, "failed", true)
+		w.clearActiveTurn(turn)
 		if errMsg == "" {
 			errMsg = "OpenCode turn failed"
 		}
@@ -2702,12 +2884,23 @@ func (w *openCodeWorker) consumeRunJSONStream(turn *openCodeTurnState, opts open
 		return
 	}
 	if waitErr != nil {
+		w.flushActiveTools(turn, "failed", true)
+		w.clearActiveTurn(turn)
 		msg := waitErr.Error()
 		if stderrText != "" {
 			msg = tailText(stderrText, 1024)
 		}
 		w.finishTurnError(turn, msg)
 		return
+	}
+	w.flushActiveTools(turn, "completed", false)
+	w.clearActiveTurn(turn)
+	if opts.isCompact {
+		w.emit(protocol.EventSystemNotice, turn.turnID, "", map[string]any{
+			"severity": "info",
+			"code":     "context_compacted",
+			"message":  "Context compacted.",
+		})
 	}
 	// OpenCode v2.x pitfall: `opencode run --format json` can exit 0 without emitting a
 	// final `step_finish` event; always treat exit 0 with no error event as completed.
@@ -2720,13 +2913,20 @@ func (w *openCodeWorker) handleRunJSONToolUse(turn *openCodeTurnState, part map[
 	if part == nil {
 		return
 	}
-	callID := firstNonEmpty(firstString(part, "id", "callID", "partID"), "tool_"+uuid.NewString())
+	callID := firstNonEmpty(firstString(part, "id", "callID", "call_id", "toolCallId", "tool_call_id", "partID"), "tool_"+uuid.NewString())
 	toolName := firstString(part, "tool", "name")
 	ln := strings.ToLower(strings.TrimSpace(toolName))
 	state, _ := part["state"].(map[string]any)
-	status := strings.ToLower(firstString(state, "status"))
+	status := strings.ToLower(strings.TrimSpace(firstString(state, "status")))
 	input, _ := state["input"].(map[string]any)
 	rawTitle := firstString(state, "title")
+
+	turn.mu.Lock()
+	if turn.completedTools != nil && turn.completedTools[callID] {
+		turn.mu.Unlock()
+		return
+	}
+	turn.mu.Unlock()
 
 	if ln == "todowrite" {
 		if rawTodos, hasTodos := input["todos"].([]any); hasTodos {
@@ -2742,7 +2942,8 @@ func (w *openCodeWorker) handleRunJSONToolUse(turn *openCodeTurnState, part map[
 		metaRaw = state["metadata"]
 	}
 	exitCode, hasExitCode := extractOpenCodeExitCode(metaRaw)
-	isErr := status == "error" || status == "failed" || (hasExitCode && exitCode != 0)
+	isErr := isToolFailureStatus(status) || (hasExitCode && exitCode != 0)
+	explicitNonTerminal := status != "" && !isTerminalToolStatus(status)
 	outText := firstString(state, "output", "error")
 	output, truncated := truncateRunes(outText, opencodeMaxToolOutRunes)
 
@@ -2753,6 +2954,35 @@ func (w *openCodeWorker) handleRunJSONToolUse(turn *openCodeTurnState, part map[
 		prompt := firstString(input, "prompt", "task", "description")
 		summary := firstNonEmpty(firstString(input, "description", "task", "prompt"), rawTitle)
 		model := firstString(input, "model")
+
+		turn.mu.Lock()
+		if turn.activeTools == nil {
+			turn.activeTools = make(map[string]*openCodeToolMeta)
+		}
+		meta := turn.activeTools[callID]
+		if meta == nil {
+			meta = &openCodeToolMeta{startedAt: time.Now()}
+			turn.activeTools[callID] = meta
+		}
+		meta.name = toolName
+		meta.kind = "agent"
+		meta.isSubagent = true
+		meta.agentName = name
+		meta.agentRole = role
+		meta.prompt = prompt
+		meta.summary = summary
+		meta.model = model
+		shouldEmitStart := !meta.emitted
+		if shouldEmitStart {
+			meta.emitted = true
+			meta.spawned = true
+		}
+		if !explicitNonTerminal {
+			delete(turn.activeTools, callID)
+			turn.markToolCompletedLocked(callID)
+		}
+		turn.mu.Unlock()
+
 		base := map[string]any{
 			"agent_id":        callID,
 			"session_id":      w.cfg.SessionID,
@@ -2771,20 +3001,22 @@ func (w *openCodeWorker) handleRunJSONToolUse(turn *openCodeTurnState, part map[
 			base["model_ref"] = model
 			base["model"] = model
 		}
-		w.emit(protocol.EventAgentSpawned, turn.turnID, callID, base)
+		if shouldEmitStart {
+			w.emit(protocol.EventAgentSpawned, turn.turnID, callID, base)
+		}
+		if explicitNonTerminal {
+			return
+		}
 
+		finalStatus := normalizeTerminalToolStatus(status, isErr)
+		w.flushChildTools(turn, callID, finalStatus, isErr || finalStatus != "completed")
 		donePayload := make(map[string]any, len(base)+2)
 		for k, v := range base {
 			donePayload[k] = v
 		}
 		evType := protocol.EventAgentCompleted
-		finalStatus := "completed"
-		if isErr {
+		if isErr || finalStatus != "completed" {
 			evType = protocol.EventAgentFailed
-			finalStatus = "failed"
-		} else if status == "cancelled" {
-			evType = protocol.EventAgentFailed
-			finalStatus = "cancelled"
 		}
 		donePayload["status"] = finalStatus
 		donePayload["current_action"] = finalStatus
@@ -2796,20 +3028,53 @@ func (w *openCodeWorker) handleRunJSONToolUse(turn *openCodeTurnState, part map[
 
 	kind, title, argsPreview, riskLevel := classifyOpenCodeTool(toolName, "", rawTitle, input, w.effectiveWorkDir())
 	resolvedName := firstNonEmpty(toolName, kind)
-	startedPayload := map[string]any{
-		"call_id":      callID,
-		"kind":         kind,
-		"name":         resolvedName,
-		"title":        title,
-		"args_preview": argsPreview,
-		"risk_level":   riskLevel,
-	}
-	if len(input) > 0 {
-		startedPayload["args"] = input
-	}
-	w.emit(protocol.EventToolStarted, turn.turnID, callID, startedPayload)
 
-	if !isErr && status != "cancelled" {
+	turn.mu.Lock()
+	if turn.activeTools == nil {
+		turn.activeTools = make(map[string]*openCodeToolMeta)
+	}
+	meta := turn.activeTools[callID]
+	if meta == nil {
+		meta = &openCodeToolMeta{startedAt: time.Now()}
+		turn.activeTools[callID] = meta
+	}
+	meta.name = resolvedName
+	meta.kind = kind
+	meta.title = title
+	if len(input) > 0 {
+		meta.rawInput = input
+	}
+	shouldEmitStart := !meta.emitted
+	if shouldEmitStart {
+		meta.emitted = true
+	}
+	startedAt := meta.startedAt
+	if !explicitNonTerminal {
+		delete(turn.activeTools, callID)
+		turn.markToolCompletedLocked(callID)
+	}
+	turn.mu.Unlock()
+
+	if shouldEmitStart {
+		startedPayload := map[string]any{
+			"call_id":      callID,
+			"kind":         kind,
+			"name":         resolvedName,
+			"title":        title,
+			"args_preview": argsPreview,
+			"risk_level":   riskLevel,
+		}
+		if len(input) > 0 {
+			startedPayload["args"] = input
+		}
+		w.emit(protocol.EventToolStarted, turn.turnID, callID, startedPayload)
+	}
+	if explicitNonTerminal {
+		return
+	}
+
+	finalStatus := normalizeTerminalToolStatus(status, isErr)
+	if !isErr && finalStatus == "completed" {
 		if files := extractOpenCodeDiffEntries(toolName, input, nil, metaRaw, w.effectiveWorkDir()); len(files) > 0 {
 			w.emit(protocol.EventFileDiffUpdated, turn.turnID, callID, map[string]any{
 				"files": files,
@@ -2838,11 +3103,8 @@ func (w *openCodeWorker) handleRunJSONToolUse(turn *openCodeTurnState, part map[
 			durationMs = endMs - startMs
 		}
 	}
-	finalStatus := "completed"
-	if isErr {
-		finalStatus = "failed"
-	} else if status == "cancelled" {
-		finalStatus = "cancelled"
+	if durationMs == 0 && !startedAt.IsZero() {
+		durationMs = time.Since(startedAt).Milliseconds()
 	}
 	completedPayload := map[string]any{
 		"call_id":     callID,
@@ -2992,6 +3254,27 @@ func (w *openCodeWorker) ResolveApprovalWithAnswersBy(_ context.Context, approva
 	return nil
 }
 
+func (w *openCodeWorker) StartCompact(ctx context.Context) (string, bool, error) {
+	w.mu.Lock()
+	sid := w.opencodeSessionID
+	w.mu.Unlock()
+	if sid == "" {
+		return "", false, errors.New("no active OpenCode session to compact")
+	}
+	turn, err := w.startTurnInternal(ctx, TurnRequest{
+		Prompt:         "/compact",
+		ApprovalPolicy: "plan",
+	}, openCodeTurnOptions{
+		ephemeralPolicy: true,
+		isCompact:       true,
+		timeout:         5 * time.Minute,
+	})
+	if err != nil {
+		return "", false, err
+	}
+	return turn.turnID, true, nil
+}
+
 func (w *openCodeWorker) CompactThread(ctx context.Context) error {
 	w.mu.Lock()
 	sid := w.opencodeSessionID
@@ -3004,6 +3287,7 @@ func (w *openCodeWorker) CompactThread(ctx context.Context) error {
 		ApprovalPolicy: "plan",
 	}, openCodeTurnOptions{
 		ephemeralPolicy: true,
+		timeout:         5 * time.Minute,
 	})
 	if err != nil {
 		return err

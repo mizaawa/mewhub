@@ -92,7 +92,7 @@ class WorkAppState extends ChangeNotifier {
   final Map<String, int> _pendingRemoteReadSeqs = <String, int>{};
   final Set<String> _clientTitlingSessions = <String>{};
 
-  String _clientAppVersion = '2.10.2';
+  String _clientAppVersion = '2.10.3';
   String? _pendingHandoffContext;
   String? _pendingHandoffTitle;
   Timer? _syncDebounceTimer;

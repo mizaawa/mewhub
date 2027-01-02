@@ -1467,7 +1467,12 @@ class WorkTransportClient {
 
   Future<Map<String, dynamic>> compactSession(String sessionId) async {
     final sid = Uri.encodeComponent(sessionId);
-    final data = await _requestJson('POST', '/api/v1/sessions/$sid/compact', body: const <String, dynamic>{});
+    final data = await _requestJson(
+      'POST',
+      '/api/v1/sessions/$sid/compact',
+      body: const <String, dynamic>{},
+      timeout: const Duration(seconds: 60),
+    );
     return asMap(data);
   }
 

@@ -1030,8 +1030,9 @@ func TestOpenCodeACPToolDeferralExitCodeDedupeAndSubagentLinking(t *testing.T) {
 		"toolCallId": "sub_1", "name": "subagent", "status": "completed",
 		"content": []any{map[string]any{"type": "content", "content": map[string]any{"type": "text", "text": "found it"}}},
 	})
-	if len(evs) != 3 || evs[2].Type != protocol.EventAgentCompleted || evs[2].Payload["output_preview"] != "found it" {
-		t.Fatalf("expected agent.completed, got %+v", evs)
+	if len(evs) != 4 || evs[2].Type != protocol.EventToolCompleted || evs[2].ItemID != "ses_child_9:inner_1" ||
+		evs[3].Type != protocol.EventAgentCompleted || evs[3].Payload["output_preview"] != "found it" {
+		t.Fatalf("expected child tool.completed then agent.completed, got %+v", evs)
 	}
 
 	// 6. todowrite emits plan.updated without dangling tool.started/completed.

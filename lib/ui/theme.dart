@@ -345,22 +345,13 @@ abstract final class MewPerf {
 class MewShadows {
   const MewShadows._();
 
-  /// Whisper-soft lift for hairline cards in light mode; clean hairline-only in dark mode.
+  /// Whisper-soft lift for hairline cards in light mode; clean hairline-only on Linux / reduced motion.
   static List<BoxShadow> soft(BuildContext context) {
+    if (MewPerf.shouldSimplifyShadows(context)) return const <BoxShadow>[];
     final theme = Theme.of(context);
     final mew = MewThemeColors.resolve(theme);
-    final simplify = MewPerf.shouldSimplifyShadows(context);
     if (theme.brightness == Brightness.dark) {
-      return [
-        BoxShadow(
-          color: mew.shadowColor.withValues(alpha: simplify ? 0.18 : 0.22),
-          blurRadius: simplify ? 7 : 12,
-          offset: Offset(0, simplify ? 2 : 4),
-        ),
-      ];
-    }
-    if (simplify) {
-      return [BoxShadow(color: mew.shadowColor.withValues(alpha: 0.06), blurRadius: 8, offset: const Offset(0, 2))];
+      return [BoxShadow(color: mew.shadowColor.withValues(alpha: 0.22), blurRadius: 12, offset: const Offset(0, 4))];
     }
     return [
       BoxShadow(color: mew.shadowColor.withValues(alpha: 0.055), blurRadius: 14, offset: const Offset(0, 4)),
@@ -375,7 +366,7 @@ class MewShadows {
     final simplify = MewPerf.shouldSimplifyShadows(context);
     if (theme.brightness == Brightness.dark) {
       if (simplify) {
-        return [BoxShadow(color: Colors.black.withValues(alpha: 0.44), blurRadius: 16, offset: const Offset(0, 6))];
+        return [BoxShadow(color: Colors.black.withValues(alpha: 0.44), blurRadius: 10, offset: const Offset(0, 4))];
       }
       return [
         BoxShadow(color: Colors.black.withValues(alpha: 0.52), blurRadius: 28, offset: const Offset(0, 12)),
@@ -383,7 +374,7 @@ class MewShadows {
       ];
     }
     if (simplify) {
-      return [BoxShadow(color: mew.shadowColor.withValues(alpha: 0.13), blurRadius: 14, offset: const Offset(0, 6))];
+      return [BoxShadow(color: mew.shadowColor.withValues(alpha: 0.13), blurRadius: 10, offset: const Offset(0, 4))];
     }
     return [
       BoxShadow(color: mew.shadowColor.withValues(alpha: 0.14), blurRadius: 26, offset: const Offset(0, 10)),
@@ -400,13 +391,13 @@ class MewShadows {
       return [
         BoxShadow(
           color: Colors.black.withValues(alpha: simplify ? 0.30 : 0.36),
-          blurRadius: simplify ? 12 : 20,
-          offset: Offset(0, simplify ? 4 : 8),
+          blurRadius: simplify ? 8 : 20,
+          offset: Offset(0, simplify ? 3 : 8),
         ),
       ];
     }
     if (simplify) {
-      return [BoxShadow(color: mew.shadowColor.withValues(alpha: 0.09), blurRadius: 12, offset: const Offset(0, 4))];
+      return [BoxShadow(color: mew.shadowColor.withValues(alpha: 0.09), blurRadius: 8, offset: const Offset(0, 3))];
     }
     return [
       BoxShadow(color: mew.shadowColor.withValues(alpha: 0.10), blurRadius: 20, offset: const Offset(0, 6)),

@@ -1157,13 +1157,15 @@ class _Suggestions extends StatelessWidget {
                       color: scheme.surfaceContainerLowest,
                       borderRadius: MewRadius.rPill,
                       border: Border.all(color: scheme.primary.withValues(alpha: 0.24), width: 0.85),
-                      boxShadow: [
-                        BoxShadow(
-                          color: scheme.shadow.withValues(alpha: 0.08),
-                          blurRadius: 10,
-                          offset: const Offset(0, 3),
-                        ),
-                      ],
+                      boxShadow: MewPerf.shouldSimplifyShadows(context)
+                          ? null
+                          : [
+                              BoxShadow(
+                                color: scheme.shadow.withValues(alpha: 0.08),
+                                blurRadius: 10,
+                                offset: const Offset(0, 3),
+                              ),
+                            ],
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -1254,13 +1256,15 @@ class _Welcome extends StatelessWidget {
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       border: Border.all(color: scheme.primary.withValues(alpha: 0.25), width: 1.5),
-                      boxShadow: [
-                        BoxShadow(
-                          color: scheme.primary.withValues(alpha: dark ? 0.18 : 0.14),
-                          blurRadius: 24,
-                          offset: const Offset(0, 8),
-                        ),
-                      ],
+                      boxShadow: MewPerf.shouldSimplifyShadows(context)
+                          ? null
+                          : [
+                              BoxShadow(
+                                color: scheme.primary.withValues(alpha: dark ? 0.18 : 0.14),
+                                blurRadius: 24,
+                                offset: const Offset(0, 8),
+                              ),
+                            ],
                     ),
                     child: AvatarView(value: a.avatar.isEmpty ? '🐱' : a.avatar, fallback: a.name, size: 74),
                   ),
@@ -1301,13 +1305,15 @@ class _Welcome extends StatelessWidget {
                             color: scheme.surfaceContainerLowest.withValues(alpha: dark ? 0.85 : 0.9),
                             borderRadius: MewRadius.rMd,
                             border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.78), width: 0.85),
-                            boxShadow: [
-                              BoxShadow(
-                                color: scheme.shadow.withValues(alpha: dark ? 0.16 : 0.045),
-                                blurRadius: 12,
-                                offset: const Offset(0, 4),
-                              ),
-                            ],
+                            boxShadow: MewPerf.shouldSimplifyShadows(context)
+                                ? null
+                                : [
+                                    BoxShadow(
+                                      color: scheme.shadow.withValues(alpha: dark ? 0.16 : 0.045),
+                                      blurRadius: 12,
+                                      offset: const Offset(0, 4),
+                                    ),
+                                  ],
                           ),
                           child: Row(
                             children: [

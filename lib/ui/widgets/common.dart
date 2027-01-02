@@ -486,12 +486,13 @@ class _MewCardState extends State<MewCard> {
     final surface = widget.color ?? (widget.elevated ? mew.elevatedSurface : mew.cardSurface);
     final outline = widget.borderColor ?? mew.cardBorder.withValues(alpha: dark ? 0.88 : 0.92);
     final interactive = widget.onTap != null || widget.onLongPress != null;
+    final animateScale = interactive && !MewPerf.isLinux && !MewMotion.reduceMotion(context);
 
     Widget content = widget.padding == null ? widget.child : Padding(padding: widget.padding!, child: widget.child);
     if (interactive) {
       content = InkWell(
         borderRadius: radius,
-        onHighlightChanged: _setPressed,
+        onHighlightChanged: animateScale ? _setPressed : null,
         onTap: widget.onTap == null
             ? null
             : () {
@@ -521,7 +522,7 @@ class _MewCardState extends State<MewCard> {
       child: content,
     );
 
-    if (interactive && !MewMotion.reduceMotion(context)) {
+    if (animateScale) {
       box = AnimatedScale(
         scale: _pressed ? 0.985 : 1.0,
         duration: _pressed ? MewMotion.instant : MewMotion.fast,

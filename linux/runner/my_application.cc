@@ -129,6 +129,28 @@ static gboolean should_enable_impeller() {
   return FALSE;
 }
 
+static bool gdk_backend_selects_x11() {
+  const char* backend = g_getenv("GDK_BACKEND");
+  if (backend == nullptr || *backend == '\0') {
+    return false;
+  }
+  g_autofree gchar* lower = g_ascii_strdown(backend, -1);
+  char* comma = std::strchr(lower, ',');
+  if (comma != nullptr) {
+    *comma = '\0';
+  }
+  g_strstrip(lower);
+  return std::strcmp(lower, "x11") == 0;
+}
+
+static bool is_wayland_session_env() {
+  const char* wayland_display = g_getenv("WAYLAND_DISPLAY");
+  const bool wayland_session =
+      (wayland_display != nullptr && *wayland_display != '\0') ||
+      env_contains_ci("XDG_SESSION_TYPE", "wayland");
+  return wayland_session && !gdk_backend_selects_x11();
+}
+
 void my_application_configure_environment() {
   // Respect MEWHUB_LINUX_BACKEND / MEWHUB_GDK_BACKEND even when the binary is
   // launched directly without mewhub-launch.sh.
@@ -149,6 +171,22 @@ void my_application_configure_environment() {
   // borders that severely degrade drag, resize, and frame pacing.
   if (is_kde_plasma() && g_getenv("GTK_CSD") == nullptr) {
     g_setenv("GTK_CSD", "0", FALSE);
+  }
+
+  // Under Wayland, FlView/GtkGLArea + GTK3 GdkFrameClock already synchronize
+  // presentation to wl_surface_frame callbacks. Leaving Mesa/NVIDIA OpenGL
+  // swap-interval vsync enabled causes a second blocking vblank wait that
+  // halves frame rate on KDE Plasma Wayland (especially on high-refresh or
+  // fractional-scaled monitors). Allow opt-in via MEWHUB_LINUX_VSYNC=1 and
+  // never overwrite user-supplied driver env vars.
+  if (is_wayland_session_env() &&
+      !env_is_truthy(g_getenv("MEWHUB_LINUX_VSYNC"))) {
+    if (g_getenv("vblank_mode") == nullptr) {
+      g_setenv("vblank_mode", "0", FALSE);
+    }
+    if (g_getenv("__GL_SYNC_TO_VBLANK") == nullptr) {
+      g_setenv("__GL_SYNC_TO_VBLANK", "0", FALSE);
+    }
   }
 }
 
@@ -276,6 +314,21 @@ static void window_realize_cb(GtkWidget* /*widget*/, gpointer user_data) {
   sync_surface_performance_hints(self, true);
 }
 
+static void window_scale_factor_cb(GObject* /*object*/,
+                                   GParamSpec* /*pspec*/,
+                                   gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  sync_surface_performance_hints(self, true);
+}
+
+static gboolean window_map_event_cb(GtkWidget* /*widget*/,
+                                    GdkEvent* /*event*/,
+                                    gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  sync_surface_performance_hints(self, true);
+  return FALSE;
+}
+
 static void window_size_allocate_cb(GtkWidget* /*widget*/,
                                     GtkAllocation* /*allocation*/,
                                     gpointer user_data) {
@@ -369,6 +422,9 @@ static void my_application_activate(GApplication* application) {
   g_object_add_weak_pointer(G_OBJECT(view),
                             reinterpret_cast<gpointer*>(&self->view));
   g_signal_connect(window, "realize", G_CALLBACK(window_realize_cb), self);
+  g_signal_connect(window, "map-event", G_CALLBACK(window_map_event_cb), self);
+  g_signal_connect(window, "notify::scale-factor",
+                   G_CALLBACK(window_scale_factor_cb), self);
   g_signal_connect(window, "size-allocate",
                    G_CALLBACK(window_size_allocate_cb), self);
   g_signal_connect(window, "destroy", G_CALLBACK(window_destroy_cb), self);

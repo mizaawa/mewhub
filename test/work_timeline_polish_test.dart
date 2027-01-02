@@ -1,6 +1,9 @@
 import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mewhub/core/i18n.dart';
@@ -755,6 +758,253 @@ void main() {
             expect(find.byKey(const ValueKey('kill-level-soft')), findsOneWidget);
             await tester.tapAt(const Offset(10, 10));
             await _frames(tester, 6);
+          }
+        }
+        tester.view.reset();
+      },
+    );
+
+    testWidgets(
+      'pixel check: expanded sticky header and hideHeader bodies clip all 4 rounded corners cleanly in light & dark themes',
+      (tester) async {
+        const sentinelScaffold = Color(0xFFFF00FF);
+        const contrastingCanvas = Color(0xFF00CC66);
+
+        Future<Uint8List> captureRgba(GlobalKey boundaryKey, ui.Size expectedSize) async {
+          final boundary = boundaryKey.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+          final bytes = await tester.runAsync(() async {
+            final img = await boundary.toImage(pixelRatio: 1.0);
+            try {
+              expect(img.width, expectedSize.width.round());
+              expect(img.height, expectedSize.height.round());
+              final data = await img.toByteData(format: ui.ImageByteFormat.rawRgba);
+              return data!.buffer.asUint8List();
+            } finally {
+              img.dispose();
+            }
+          });
+          return bytes!;
+        }
+
+        Color pixelAt(Uint8List rgba, int width, int x, int y) {
+          final i = (y * width + x) * 4;
+          return Color.fromARGB(rgba[i + 3], rgba[i], rgba[i + 1], rgba[i + 2]);
+        }
+
+        bool colorClose(Color a, Color b, {int tol = 8}) =>
+            (a.r * 255 - b.r * 255).abs() <= tol &&
+            (a.g * 255 - b.g * 255).abs() <= tol &&
+            (a.b * 255 - b.b * 255).abs() <= tol;
+
+        // 1. Standalone hideHeader bottom corners over a solid contrasting canvas.
+        for (final dark in [false, true]) {
+          final boundaryKey = GlobalKey();
+          final baseTheme = dark ? MewTheme.dark(0) : MewTheme.light(0);
+          tester.view.devicePixelRatio = 1.0;
+          tester.view.physicalSize = const Size(420, 900);
+          addTearDown(tester.view.reset);
+
+          await tester.pumpWidget(
+            MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: baseTheme.copyWith(scaffoldBackgroundColor: sentinelScaffold),
+              home: RepaintBoundary(
+                key: boundaryKey,
+                child: ColoredBox(
+                  color: contrastingCanvas,
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      children: [
+                        WorkActivityGroupCard(
+                          groupId: 'px-act',
+                          entries: _sampleMixedEntries(errorCount: 1),
+                          expanded: true,
+                          hideHeader: true,
+                        ),
+                        const WorkShellCard(
+                          call: WorkToolCall(
+                            callId: 'px-sh',
+                            kind: 'shell',
+                            title: 'echo ok',
+                            output: 'ok',
+                            status: 'completed',
+                            exitCode: 0,
+                            startedAtMs: 1000,
+                            seq: 1,
+                          ),
+                          expanded: true,
+                          hideHeader: true,
+                        ),
+                        WorkAgentGroupCard(
+                          groupId: 'px-ag',
+                          agents: const [
+                            WorkAgentInfo(
+                              agentId: 'ag-px',
+                              name: 'Worker',
+                              role: 'coder',
+                              status: 'completed',
+                              taskSummary: 'Done',
+                            ),
+                          ],
+                          expanded: true,
+                          hideHeader: true,
+                        ),
+                        ExplorationGroupCard(
+                          group: WorkExplorationGroup(
+                            id: 'px-exp',
+                            startedAtMs: 1000,
+                            completedAtMs: 1200,
+                            calls: const [
+                              WorkToolCall(
+                                callId: 'rd-px',
+                                kind: 'file_read',
+                                title: 'Read lib/app.dart',
+                                status: 'completed',
+                                startedAtMs: 1000,
+                                seq: 1,
+                              ),
+                            ],
+                          ),
+                          expanded: true,
+                          hideHeader: true,
+                        ),
+                        const WorkReasoningTile(
+                          entry: ReasoningEntry(
+                            id: 'px-rs',
+                            turnId: 't1',
+                            seq: 1,
+                            tsMs: 1000,
+                            text: 'Reasoning details',
+                            completed: true,
+                          ),
+                          expanded: true,
+                          hideHeader: true,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await _frames(tester, 4);
+          final rgba = await captureRgba(boundaryKey, const Size(420, 900));
+
+          for (final key in [
+            const ValueKey('activity-group-px-act'),
+            const ValueKey('work-shell-card-px-sh'),
+            const ValueKey('agent-group-px-ag'),
+            const ValueKey('exploration-group-px-exp'),
+            const ValueKey('work-reasoning-px-rs'),
+          ]) {
+            final rect = tester.getRect(find.byKey(key));
+            final bl = pixelAt(rgba, 420, rect.left.round() + 1, rect.bottom.round() - 2);
+            final br = pixelAt(rgba, 420, rect.right.round() - 2, rect.bottom.round() - 2);
+            expect(
+              colorClose(bl, contrastingCanvas),
+              isTrue,
+              reason: '$key dark=$dark bottom-left corner bled: $bl (expected $contrastingCanvas)',
+            );
+            expect(
+              colorClose(br, contrastingCanvas),
+              isTrue,
+              reason: '$key dark=$dark bottom-right corner bled: $br (expected $contrastingCanvas)',
+            );
+          }
+        }
+
+        // 2. WorkPage expanded sticky header (unpinned & pinned) + body corners over AmbientBackground
+        //    with contrasting sentinel scaffoldBackgroundColor.
+        await tester.runAsync(() => seedTimeline(running: false, shellCount: 16, includeFailedAgent: false));
+        work.setMode(AppWorkspaceMode.work);
+
+        for (final dark in [false, true]) {
+          final boundaryKey = GlobalKey();
+          final baseTheme = dark ? MewTheme.dark(0) : MewTheme.light(0);
+          tester.view.devicePixelRatio = 1.0;
+          tester.view.physicalSize = const Size(390, 760);
+
+          await tester.pumpWidget(
+            MultiProvider(
+              providers: [
+                ChangeNotifierProvider<SettingsStore>.value(value: store),
+                ChangeNotifierProvider<AppState>.value(value: app),
+                ChangeNotifierProvider<WorkAppState>.value(value: work),
+                ChangeNotifierProvider(create: (_) => TtsService()),
+              ],
+              child: MaterialApp(
+                debugShowCheckedModeBanner: false,
+                theme: baseTheme.copyWith(scaffoldBackgroundColor: sentinelScaffold),
+                routes: {
+                  '/settings/storage': (_) => const Scaffold(body: Text('storage-route')),
+                  '/work/nodes': (_) => const Scaffold(body: Text('nodes-route')),
+                  '/work/pair': (_) => const Scaffold(body: Text('pair-route')),
+                  '/work/github': (_) => const Scaffold(body: Text('github-route')),
+                },
+                builder: (context, appChild) =>
+                    MediaQuery(data: MediaQuery.of(context).copyWith(disableAnimations: true), child: appChild!),
+                home: RepaintBoundary(key: boundaryKey, child: const WorkPage()),
+              ),
+            ),
+          );
+          await _frames(tester, 12);
+
+          final collapsedGroup = find.byType(WorkActivityGroupCard);
+          if (collapsedGroup.evaluate().isNotEmpty) {
+            await tester.tap(collapsedGroup);
+            await _frames(tester, 10);
+          }
+
+          final stickyHeaderFinder = find.byWidgetPredicate(
+            (w) =>
+                w.key is ValueKey<String> && (w.key! as ValueKey<String>).value.startsWith('sticky-header-activity:'),
+          );
+          final bodyFinder = find.byWidgetPredicate(
+            (w) => w.key is ValueKey<String> && (w.key! as ValueKey<String>).value.startsWith('activity-group-'),
+          );
+          expect(stickyHeaderFinder, findsOneWidget);
+          expect(bodyFinder, findsOneWidget);
+
+          // Unpinned state: check top-left & top-right exterior corners of sticky header.
+          final unpinnedRect = tester.getRect(stickyHeaderFinder);
+          final rgbaUnpinned = await captureRgba(boundaryKey, const Size(390, 760));
+          final utl = pixelAt(rgbaUnpinned, 390, unpinnedRect.left.round() + 1, unpinnedRect.top.round() + 1);
+          final utr = pixelAt(rgbaUnpinned, 390, unpinnedRect.right.round() - 2, unpinnedRect.top.round() + 1);
+          final utlBg = pixelAt(rgbaUnpinned, 390, unpinnedRect.left.round() - 6, unpinnedRect.top.round() + 1);
+          final utrBg = pixelAt(rgbaUnpinned, 390, unpinnedRect.right.round() + 5, unpinnedRect.top.round() + 1);
+          expect(colorClose(utl, sentinelScaffold, tol: 20), isFalse, reason: 'dark=$dark unpinned TL bled scaffold');
+          expect(colorClose(utr, sentinelScaffold, tol: 20), isFalse, reason: 'dark=$dark unpinned TR bled scaffold');
+          expect(colorClose(utl, utlBg, tol: 12), isTrue, reason: 'dark=$dark unpinned TL=$utl != bg=$utlBg');
+          expect(colorClose(utr, utrBg, tol: 12), isTrue, reason: 'dark=$dark unpinned TR=$utr != bg=$utrBg');
+
+          // Scroll down to pinned state and verify top-left & top-right exterior corners remain transparent.
+          final scrollView = tester.widget<CustomScrollView>(find.byType(CustomScrollView));
+          scrollView.controller!.jumpTo(180);
+          await _frames(tester, 8);
+          final pinnedRect = tester.getRect(stickyHeaderFinder);
+          final rgbaPinned = await captureRgba(boundaryKey, const Size(390, 760));
+          final ptl = pixelAt(rgbaPinned, 390, pinnedRect.left.round() + 1, pinnedRect.top.round() + 1);
+          final ptr = pixelAt(rgbaPinned, 390, pinnedRect.right.round() - 2, pinnedRect.top.round() + 1);
+          final ptlBg = pixelAt(rgbaPinned, 390, pinnedRect.left.round() - 6, pinnedRect.top.round() + 1);
+          final ptrBg = pixelAt(rgbaPinned, 390, pinnedRect.right.round() + 5, pinnedRect.top.round() + 1);
+          expect(colorClose(ptl, sentinelScaffold, tol: 20), isFalse, reason: 'dark=$dark pinned TL bled scaffold');
+          expect(colorClose(ptr, sentinelScaffold, tol: 20), isFalse, reason: 'dark=$dark pinned TR bled scaffold');
+          expect(colorClose(ptl, ptlBg, tol: 12), isTrue, reason: 'dark=$dark pinned TL=$ptl != bg=$ptlBg');
+          expect(colorClose(ptr, ptrBg, tol: 12), isTrue, reason: 'dark=$dark pinned TR=$ptr != bg=$ptrBg');
+
+          // Scroll to reveal bottom of expanded activity group body and check BL/BR exterior corners.
+          scrollView.controller!.jumpTo(scrollView.controller!.position.maxScrollExtent);
+          await _frames(tester, 8);
+          final bodyRect = tester.getRect(bodyFinder);
+          if (bodyRect.bottom < 740) {
+            final rgbaBody = await captureRgba(boundaryKey, const Size(390, 760));
+            final bbl = pixelAt(rgbaBody, 390, bodyRect.left.round() + 1, bodyRect.bottom.round() - 2);
+            final bbr = pixelAt(rgbaBody, 390, bodyRect.right.round() - 2, bodyRect.bottom.round() - 2);
+            final bblBg = pixelAt(rgbaBody, 390, bodyRect.left.round() - 6, bodyRect.bottom.round() - 2);
+            final bbrBg = pixelAt(rgbaBody, 390, bodyRect.right.round() + 5, bodyRect.bottom.round() - 2);
+            expect(colorClose(bbl, bblBg, tol: 12), isTrue, reason: 'dark=$dark body BL=$bbl != bg=$bblBg');
+            expect(colorClose(bbr, bbrBg, tol: 12), isTrue, reason: 'dark=$dark body BR=$bbr != bg=$bbrBg');
           }
         }
         tester.view.reset();

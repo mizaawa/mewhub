@@ -98,6 +98,15 @@ class WorkSessionController extends ChangeNotifier {
 
   static const Duration _kSessionSaveDebounce = Duration(milliseconds: 350);
   static const Duration _kNotifyCoalesceInterval = Duration(milliseconds: 16);
+  static const Duration _kLinuxNotifyCoalesceInterval = Duration(milliseconds: 33);
+  static const Duration _kGapRecoveryDebounce = Duration(milliseconds: 250);
+  static const Duration _kGapRecoveryCooldown = Duration(seconds: 15);
+  static const int _kMaxGapRecoveryAttempts = 2;
+  static const int _kRecentCatchUpWindow = 200;
+
+  static Duration get _notifyCoalesceInterval => !kIsWeb && defaultTargetPlatform == TargetPlatform.linux
+      ? _kLinuxNotifyCoalesceInterval
+      : _kNotifyCoalesceInterval;
 
   WorkSession _session;
   final List<WorkEvent> _events = [];
@@ -148,6 +157,12 @@ class WorkSessionController extends ChangeNotifier {
   bool _sessionSaveDirty = false;
   Timer? _notifyThrottleTimer;
   bool _notifyPending = false;
+  Timer? _gapRecoveryTimer;
+  int? _pendingGapAfterSeq;
+  bool _gapRecoveryInFlight = false;
+  final Map<int, ({int attempts, DateTime lastAttempt})> _gapRecoveryHistory = {};
+  String? _lastTerminalCatchUpKey;
+  DateTime? _lastTerminalCatchUpAt;
 
   WorkSession get session => _session;
   List<WorkEvent> get events => List<WorkEvent>.unmodifiable(_events);
@@ -347,15 +362,17 @@ class WorkSessionController extends ChangeNotifier {
     final remoteUpdatedMs = remote.updatedAt.millisecondsSinceEpoch;
     final localUpdatedMs = _session.updatedAt.millisecondsSinceEpoch;
     final localActive = _state.sessionState.isActive || _session.state.isActive;
+    final hasRunningLocalEntries = _hasRunningLocalEntries();
     final remoteAuthoritativeTerminal =
         !remote.state.isActive &&
-        localActive &&
+        (localActive || hasRunningLocalEntries) &&
         _pendingOutbox.isEmpty &&
         (remote.lastCompletedSeq > _session.lastCompletedSeq ||
             (_state.lastSeq > 0 && remote.lastCompletedSeq >= _state.lastSeq) ||
             remoteUpdatedMs > localUpdatedMs ||
             (!_reducerAccumulator.hasAppliedEvent && _events.isEmpty));
 
+    var shouldCatchUpFromRemote = false;
     if (remoteAuthoritativeTerminal) {
       final nextOverrideSeq = math.max(remote.lastAckedSeq, remote.lastCompletedSeq);
       final nextZeroAgents = remote.activeAgentCount == 0;
@@ -369,6 +386,20 @@ class WorkSessionController extends ChangeNotifier {
       _remoteZeroActiveAgentsOverride = nextZeroAgents;
       updateStateFromRemote = true;
       updateAgentsFromRemote = true;
+      final transport = _transportProvider();
+      if (transport != null && transport.isConnected) {
+        final now = DateTime.now();
+        final key = '${_state.lastSeq}:${remote.lastCompletedSeq}';
+        final recentlyAttempted =
+            _lastTerminalCatchUpKey == key &&
+            _lastTerminalCatchUpAt != null &&
+            now.difference(_lastTerminalCatchUpAt!) < _kGapRecoveryCooldown;
+        if (overrideChanged || !recentlyAttempted) {
+          _lastTerminalCatchUpKey = key;
+          _lastTerminalCatchUpAt = now;
+          shouldCatchUpFromRemote = true;
+        }
+      }
     } else if (_events.isNotEmpty &&
         !remote.state.isActive &&
         !_state.sessionState.isActive &&
@@ -456,6 +487,9 @@ class WorkSessionController extends ChangeNotifier {
     }
     if (changed || overrideChanged || stateTransitioned || activeAgentCountTransitioned) {
       notifyListeners();
+    }
+    if (shouldCatchUpFromRemote) {
+      unawaited(hydrateFromRemote(forceRecentCatchUp: hasRunningLocalEntries));
     }
   }
 
@@ -655,7 +689,12 @@ class WorkSessionController extends ChangeNotifier {
     }
 
     if (_disposed) return newEvents.length + ephemeralQueueEvents.length;
+    final prevLastSeq = _state.lastSeq;
     if (replacedEvents != null) {
+      _gapRecoveryTimer?.cancel();
+      _gapRecoveryTimer = null;
+      _pendingGapAfterSeq = null;
+      _gapRecoveryHistory.clear();
       _events
         ..clear()
         ..addAll(replacedEvents);
@@ -666,6 +705,12 @@ class WorkSessionController extends ChangeNotifier {
         _rebuildStateFromAccumulator();
       } else {
         _recomputeState();
+      }
+      if (!_hydratingState) {
+        final gapAfterSeq = _detectSequenceGapAfter(prevLastSeq, newEvents);
+        if (gapAfterSeq != null) {
+          _scheduleGapRecovery(gapAfterSeq);
+        }
       }
     }
 
@@ -818,16 +863,16 @@ class WorkSessionController extends ChangeNotifier {
 
   /// Downloads missing session event pages from the remote daemon into SQLite.
   /// Concurrent calls coalesce onto the same in-flight hydration future.
-  Future<int> hydrateFromRemote() {
+  Future<int> hydrateFromRemote({bool forceRecentCatchUp = false}) {
     if (_disposed) return Future<int>.value(0);
     final inflight = _hydrating;
     if (inflight != null) return inflight;
-    final future = _hydrateFromRemoteImpl().whenComplete(() => _hydrating = null);
+    final future = _hydrateFromRemoteImpl(forceRecentCatchUp: forceRecentCatchUp).whenComplete(() => _hydrating = null);
     _hydrating = future;
     return future;
   }
 
-  Future<int> _hydrateFromRemoteImpl() async {
+  Future<int> _hydrateFromRemoteImpl({bool forceRecentCatchUp = false}) async {
     final transport = _transportProvider();
     if (_disposed || transport == null || !transport.isConnected) return 0;
 
@@ -835,7 +880,8 @@ class WorkSessionController extends ChangeNotifier {
     notifyListeners();
     var totalApplied = 0;
     try {
-      var cursor = await _db.maxWorkEventSeq(_session.id);
+      final dbCursor = await _db.maxWorkEventSeq(_session.id);
+      var cursor = (forceRecentCatchUp && dbCursor > 0) ? math.max(0, dbCursor - _kRecentCatchUpWindow) : dbCursor;
       const pageSize = 500;
       while (!_disposed && transport.isConnected) {
         final page = await transport.fetchSessionEvents(_session.id, afterSeq: cursor, limit: pageSize);
@@ -848,8 +894,9 @@ class WorkSessionController extends ChangeNotifier {
         if (!page.hasMore) break;
       }
 
-      if (!_disposed && totalApplied > 0 && transport.isConnected && cursor > 0) {
-        unawaited(transport.sendAck(_session.id, cursor));
+      final ackSeq = math.max(cursor, _state.lastSeq);
+      if (!_disposed && totalApplied > 0 && transport.isConnected && ackSeq > 0) {
+        unawaited(transport.sendAck(_session.id, ackSeq));
       }
 
       if (!_disposed && transport.isConnected) {
@@ -2122,9 +2169,9 @@ class WorkSessionController extends ChangeNotifier {
     if (_disposed) return;
     if (_notifyThrottleTimer == null) {
       // Deliver the first delta immediately (leading edge) and coalesce any
-      // burst that follows within one 60Hz frame window.
+      // burst that follows within one frame window (33ms on Linux desktop, 16ms elsewhere).
       notifyListeners();
-      _notifyThrottleTimer = Timer(_kNotifyCoalesceInterval, () {
+      _notifyThrottleTimer = Timer(_notifyCoalesceInterval, () {
         _notifyThrottleTimer = null;
         if (_notifyPending && !_disposed) {
           _notifyPending = false;
@@ -2133,6 +2180,118 @@ class WorkSessionController extends ChangeNotifier {
       });
     } else {
       _notifyPending = true;
+    }
+  }
+
+  bool _hasRunningLocalEntries() {
+    for (final entry in _state.entries) {
+      if (entry is ToolCallEntry && entry.call.isRunning) return true;
+      if (entry is ExplorationGroupEntry && entry.group.isRunning) return true;
+      if (entry is ReasoningEntry && !entry.completed) return true;
+    }
+    return false;
+  }
+
+  int? _detectSequenceGapAfter(int prevLastSeq, List<WorkEvent> newEvents) {
+    if (newEvents.isEmpty) return null;
+    var expectedNext = prevLastSeq > 0 ? prevLastSeq + 1 : 0;
+    for (final ev in newEvents) {
+      if (ev.seq <= 0) continue;
+      if (prevLastSeq > 0 && ev.seq <= prevLastSeq) continue;
+      if (expectedNext == 0) {
+        expectedNext = ev.seq + 1;
+        continue;
+      }
+      if (ev.seq > expectedNext && !_seenSeqs.contains(expectedNext)) {
+        return expectedNext - 1;
+      }
+      if (ev.seq >= expectedNext) {
+        expectedNext = ev.seq + 1;
+      }
+    }
+    return null;
+  }
+
+  void _scheduleGapRecovery(int afterSeq) {
+    if (_disposed || afterSeq < 0) return;
+    final transport = _transportProvider();
+    if (transport == null || !transport.isConnected) return;
+
+    final now = DateTime.now();
+    final history = _gapRecoveryHistory[afterSeq];
+    if (history != null) {
+      if (now.difference(history.lastAttempt) < _kGapRecoveryCooldown) return;
+      if (history.attempts >= _kMaxGapRecoveryAttempts) return;
+    }
+
+    if (_pendingGapAfterSeq == null || afterSeq < _pendingGapAfterSeq!) {
+      _pendingGapAfterSeq = afterSeq;
+    }
+    if (_gapRecoveryInFlight || _gapRecoveryTimer != null) return;
+    _gapRecoveryTimer = Timer(_kGapRecoveryDebounce, () {
+      _gapRecoveryTimer = null;
+      unawaited(_runGapRecovery());
+    });
+  }
+
+  Future<void> _runGapRecovery() async {
+    if (_disposed || _gapRecoveryInFlight) return;
+    final initialAfterSeq = _pendingGapAfterSeq;
+    _pendingGapAfterSeq = null;
+    if (initialAfterSeq == null) return;
+
+    var afterSeq = initialAfterSeq;
+    // Skip fetching if all missing sequences arrived live during the debounce window.
+    while (afterSeq < _state.lastSeq && _seenSeqs.contains(afterSeq + 1)) {
+      afterSeq++;
+    }
+    if (afterSeq >= _state.lastSeq) return;
+
+    final transport = _transportProvider();
+    if (transport == null || !transport.isConnected) return;
+
+    final now = DateTime.now();
+    final prev = _gapRecoveryHistory[afterSeq];
+    if (prev != null &&
+        (now.difference(prev.lastAttempt) < _kGapRecoveryCooldown || prev.attempts >= _kMaxGapRecoveryAttempts)) {
+      return;
+    }
+    if (_gapRecoveryHistory.length >= 64) {
+      _gapRecoveryHistory.remove(_gapRecoveryHistory.keys.first);
+    }
+    _gapRecoveryHistory[afterSeq] = (attempts: (prev?.attempts ?? 0) + 1, lastAttempt: now);
+
+    _gapRecoveryInFlight = true;
+    try {
+      var cursor = afterSeq;
+      const pageSize = 500;
+      while (!_disposed && transport.isConnected) {
+        final page = await transport.fetchSessionEvents(_session.id, afterSeq: cursor, limit: pageSize);
+        if (_disposed || page.events.isEmpty) break;
+        await applyBatchEvents(page.events);
+        final nextCursor = page.events.fold<int>(cursor, (m, e) => e.seq > m ? e.seq : m);
+        if (nextCursor <= cursor) break;
+        cursor = nextCursor;
+        if (!page.hasMore || cursor >= _state.lastSeq) break;
+      }
+    } catch (_) {
+      // Best-effort background recovery; avoid surfacing transient failures as _lastError.
+    } finally {
+      _gapRecoveryInFlight = false;
+      if (!_disposed && _pendingGapAfterSeq != null && _gapRecoveryTimer == null) {
+        final nextGap = _pendingGapAfterSeq!;
+        final hist = _gapRecoveryHistory[nextGap];
+        if (hist == null ||
+            (DateTime.now().difference(hist.lastAttempt) >= _kGapRecoveryCooldown &&
+                hist.attempts < _kMaxGapRecoveryAttempts)) {
+          _gapRecoveryTimer = Timer(_kGapRecoveryDebounce, () {
+            _gapRecoveryTimer = null;
+            unawaited(_runGapRecovery());
+          });
+        } else {
+          _pendingGapAfterSeq = null;
+        }
+      }
     }
   }
 
@@ -2204,6 +2363,10 @@ class WorkSessionController extends ChangeNotifier {
     _notifyThrottleTimer?.cancel();
     _notifyThrottleTimer = null;
     _notifyPending = false;
+    _gapRecoveryTimer?.cancel();
+    _gapRecoveryTimer = null;
+    _pendingGapAfterSeq = null;
+    _gapRecoveryHistory.clear();
     _sessionSaveTimer?.cancel();
     _sessionSaveTimer = null;
     if (_sessionSaveDirty) {

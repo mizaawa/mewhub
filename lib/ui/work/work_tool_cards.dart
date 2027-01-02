@@ -586,12 +586,16 @@ class _WorkReasoningTileState extends State<WorkReasoningTile> {
         padding: const EdgeInsets.only(bottom: 8),
         child: CustomPaint(
           foregroundPainter: _BottomRoundedBorderPainter(color: border, radius: 16.0),
-          child: Container(
-            key: ValueKey('work-reasoning-${entry.id}'),
-            width: double.infinity,
-            decoration: BoxDecoration(color: bg, borderRadius: radius),
+          child: ClipRRect(
+            borderRadius: const BorderRadius.vertical(bottom: Radius.circular(16)),
             clipBehavior: Clip.antiAlias,
-            child: bodyContent,
+            child: Container(
+              key: ValueKey('work-reasoning-${entry.id}'),
+              width: double.infinity,
+              decoration: BoxDecoration(color: bg, borderRadius: radius),
+              clipBehavior: Clip.antiAlias,
+              child: bodyContent,
+            ),
           ),
         ),
       );
@@ -688,7 +692,11 @@ class _WorkReasoningTileState extends State<WorkReasoningTile> {
           border: Border.all(color: border, width: 0.75),
         ),
         clipBehavior: Clip.antiAlias,
-        child: headerAndBody,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(15.25),
+          clipBehavior: Clip.antiAlias,
+          child: headerAndBody,
+        ),
       ),
     );
   }
@@ -849,10 +857,12 @@ class _DownloadFileChipState extends State<_DownloadFileChip> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (_busy)
-                  SizedBox(
-                    width: 12,
-                    height: 12,
-                    child: CircularProgressIndicator(strokeWidth: 1.7, color: scheme.primary),
+                  RepaintBoundary(
+                    child: SizedBox(
+                      width: 12,
+                      height: 12,
+                      child: CircularProgressIndicator(strokeWidth: 1.7, color: scheme.primary),
+                    ),
                   )
                 else
                   Icon(Icons.download_rounded, size: 13.5, color: scheme.primary),
@@ -1013,12 +1023,16 @@ class _ExplorationGroupCardState extends State<ExplorationGroupCard> {
         padding: const EdgeInsets.only(bottom: 8),
         child: CustomPaint(
           foregroundPainter: _BottomRoundedBorderPainter(color: border, radius: 16.0),
-          child: Container(
-            key: ValueKey('exploration-group-${g.id}'),
-            width: double.infinity,
-            decoration: BoxDecoration(color: bg, borderRadius: radius),
+          child: ClipRRect(
+            borderRadius: const BorderRadius.vertical(bottom: Radius.circular(16)),
             clipBehavior: Clip.antiAlias,
-            child: bodyContent,
+            child: Container(
+              key: ValueKey('exploration-group-${g.id}'),
+              width: double.infinity,
+              decoration: BoxDecoration(color: bg, borderRadius: radius),
+              clipBehavior: Clip.antiAlias,
+              child: bodyContent,
+            ),
           ),
         ),
       );
@@ -1117,7 +1131,11 @@ class _ExplorationGroupCardState extends State<ExplorationGroupCard> {
           border: Border.all(color: border, width: 0.75),
         ),
         clipBehavior: Clip.antiAlias,
-        child: headerAndBody,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(15.25),
+          clipBehavior: Clip.antiAlias,
+          child: headerAndBody,
+        ),
       ),
     );
   }
@@ -1344,15 +1362,19 @@ class _WorkShellCardState extends State<WorkShellCard> {
         padding: const EdgeInsets.only(bottom: 8),
         child: CustomPaint(
           foregroundPainter: _BottomRoundedBorderPainter(color: border, radius: 16.0),
-          child: Container(
-            key: ValueKey('work-shell-card-${c.callId}'),
-            width: double.infinity,
-            decoration: BoxDecoration(
-              color: mew.codeSurface,
-              borderRadius: const BorderRadius.vertical(bottom: Radius.circular(16)),
-            ),
+          child: ClipRRect(
+            borderRadius: const BorderRadius.vertical(bottom: Radius.circular(16)),
             clipBehavior: Clip.antiAlias,
-            child: _buildExpandedBody(context, c, border),
+            child: Container(
+              key: ValueKey('work-shell-card-${c.callId}'),
+              width: double.infinity,
+              decoration: BoxDecoration(
+                color: mew.codeSurface,
+                borderRadius: const BorderRadius.vertical(bottom: Radius.circular(16)),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: _buildExpandedBody(context, c, border),
+            ),
           ),
         ),
       );
@@ -1457,7 +1479,11 @@ class _WorkShellCardState extends State<WorkShellCard> {
           border: Border.all(color: border, width: 0.75),
         ),
         clipBehavior: Clip.antiAlias,
-        child: headerAndBody,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(15.25),
+          clipBehavior: Clip.antiAlias,
+          child: headerAndBody,
+        ),
       ),
     );
   }
@@ -1594,17 +1620,21 @@ class _WorkAgentGroupCardState extends State<WorkAgentGroupCard> {
         padding: const EdgeInsets.only(bottom: 8),
         child: CustomPaint(
           foregroundPainter: _BottomRoundedBorderPainter(color: border, radius: 16.0),
-          child: Container(
-            key: ValueKey('agent-group-$keyId'),
-            width: double.infinity,
-            decoration: BoxDecoration(
-              color: mew.cardSurface.withValues(alpha: dark ? 0.84 : 0.92),
-              borderRadius: const BorderRadius.vertical(bottom: Radius.circular(16)),
-            ),
+          child: ClipRRect(
+            borderRadius: const BorderRadius.vertical(bottom: Radius.circular(16)),
             clipBehavior: Clip.antiAlias,
-            child: Material(
-              type: MaterialType.transparency,
-              child: _buildExpandedList(context, running, ended, border),
+            child: Container(
+              key: ValueKey('agent-group-$keyId'),
+              width: double.infinity,
+              decoration: BoxDecoration(
+                color: mew.cardSurface.withValues(alpha: dark ? 0.84 : 0.92),
+                borderRadius: const BorderRadius.vertical(bottom: Radius.circular(16)),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Material(
+                type: MaterialType.transparency,
+                child: _buildExpandedList(context, running, ended, border),
+              ),
             ),
           ),
         ),
@@ -1621,65 +1651,69 @@ class _WorkAgentGroupCardState extends State<WorkAgentGroupCard> {
           border: Border.all(color: border, width: 0.75),
         ),
         clipBehavior: Clip.antiAlias,
-        child: Material(
-          type: MaterialType.transparency,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              InkWell(
-                onTap: _toggle,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(11, 8, 9, 8),
-                  child: Row(
-                    children: [
-                      if (anyRunning)
-                        RepaintBoundary(
-                          child: SizedBox(
-                            width: 13,
-                            height: 13,
-                            child: CircularProgressIndicator(strokeWidth: 1.8, color: scheme.primary),
-                          ),
-                        )
-                      else
-                        Icon(Icons.hub_outlined, size: 15, color: scheme.onSurfaceVariant),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          workAgentGroupSummary(deduped),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            fontSize: 12.2,
-                            fontWeight: FontWeight.w600,
-                            color: anyRunning ? scheme.onSurface : scheme.onSurface.withValues(alpha: 0.88),
-                            fontFeatures: const [FontFeature.tabularFigures()],
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(15.25),
+          clipBehavior: Clip.antiAlias,
+          child: Material(
+            type: MaterialType.transparency,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                InkWell(
+                  onTap: _toggle,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(11, 8, 9, 8),
+                    child: Row(
+                      children: [
+                        if (anyRunning)
+                          RepaintBoundary(
+                            child: SizedBox(
+                              width: 13,
+                              height: 13,
+                              child: CircularProgressIndicator(strokeWidth: 1.8, color: scheme.primary),
+                            ),
+                          )
+                        else
+                          Icon(Icons.hub_outlined, size: 15, color: scheme.onSurfaceVariant),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            workAgentGroupSummary(deduped),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              fontSize: 12.2,
+                              fontWeight: FontWeight.w600,
+                              color: anyRunning ? scheme.onSurface : scheme.onSurface.withValues(alpha: 0.88),
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 4),
-                      AnimatedRotation(
-                        turns: expanded ? 0.5 : 0,
-                        duration: MewMotion.duration(context, MewMotion.fast),
-                        curve: MewMotion.decelerate,
-                        child: Icon(Icons.expand_more_rounded, size: 17, color: scheme.onSurfaceVariant),
-                      ),
-                    ],
+                        const SizedBox(width: 4),
+                        AnimatedRotation(
+                          turns: expanded ? 0.5 : 0,
+                          duration: MewMotion.duration(context, MewMotion.fast),
+                          curve: MewMotion.decelerate,
+                          child: Icon(Icons.expand_more_rounded, size: 17, color: scheme.onSurfaceVariant),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              _maybeAnimatedSize(
-                context,
-                expanded
-                    ? Container(
-                        decoration: BoxDecoration(
-                          color: mew.cardSurface.withValues(alpha: dark ? 0.84 : 0.92),
-                          border: Border(top: BorderSide(color: border.withValues(alpha: 0.65), width: 0.65)),
-                        ),
-                        child: _buildExpandedList(context, running, ended, border),
-                      )
-                    : const SizedBox(width: double.infinity),
-              ),
-            ],
+                _maybeAnimatedSize(
+                  context,
+                  expanded
+                      ? Container(
+                          decoration: BoxDecoration(
+                            color: mew.cardSurface.withValues(alpha: dark ? 0.84 : 0.92),
+                            border: Border(top: BorderSide(color: border.withValues(alpha: 0.65), width: 0.65)),
+                          ),
+                          child: _buildExpandedList(context, running, ended, border),
+                        )
+                      : const SizedBox(width: double.infinity),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -1924,15 +1958,19 @@ class _WorkActivityGroupCardState extends State<WorkActivityGroupCard> {
         padding: const EdgeInsets.only(bottom: 8),
         child: CustomPaint(
           foregroundPainter: _BottomRoundedBorderPainter(color: border, radius: 16.0),
-          child: Container(
-            key: ValueKey('activity-group-$keyId'),
-            width: double.infinity,
-            decoration: BoxDecoration(
-              color: bodyBg,
-              borderRadius: const BorderRadius.vertical(bottom: Radius.circular(16)),
-            ),
+          child: ClipRRect(
+            borderRadius: const BorderRadius.vertical(bottom: Radius.circular(16)),
             clipBehavior: Clip.antiAlias,
-            child: Material(type: MaterialType.transparency, child: _buildExpandedList(context, visible)),
+            child: Container(
+              key: ValueKey('activity-group-$keyId'),
+              width: double.infinity,
+              decoration: BoxDecoration(
+                color: bodyBg,
+                borderRadius: const BorderRadius.vertical(bottom: Radius.circular(16)),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Material(type: MaterialType.transparency, child: _buildExpandedList(context, visible)),
+            ),
           ),
         ),
       );
@@ -1952,95 +1990,99 @@ class _WorkActivityGroupCardState extends State<WorkActivityGroupCard> {
           border: Border.all(color: border, width: 0.75),
         ),
         clipBehavior: Clip.antiAlias,
-        child: Material(
-          type: MaterialType.transparency,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              InkWell(
-                onTap: _toggle,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(11, 8, 9, 8),
-                  child: Row(
-                    children: [
-                      if (anyRunning)
-                        RepaintBoundary(
-                          child: SizedBox(
-                            width: 13,
-                            height: 13,
-                            child: CircularProgressIndicator(strokeWidth: 1.8, color: scheme.primary),
-                          ),
-                        )
-                      else
-                        Icon(Icons.handyman_outlined, size: 15, color: accent),
-                      const SizedBox(width: 8),
-                      if (anyRunning) ...[
-                        _MiniStatusChip(label: t('运行中', 'Running'), color: scheme.primary),
-                        const SizedBox(width: 6),
-                      ],
-                      Expanded(
-                        child: Row(
-                          children: [
-                            Flexible(
-                              child: Text(
-                                summaryText,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.labelMedium?.copyWith(
-                                  fontSize: 12.2,
-                                  fontWeight: FontWeight.w600,
-                                  color: anyRunning ? scheme.onSurface : scheme.onSurface.withValues(alpha: 0.88),
-                                  fontFeatures: const [FontFeature.tabularFigures()],
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(15.25),
+          clipBehavior: Clip.antiAlias,
+          child: Material(
+            type: MaterialType.transparency,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                InkWell(
+                  onTap: _toggle,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(11, 8, 9, 8),
+                    child: Row(
+                      children: [
+                        if (anyRunning)
+                          RepaintBoundary(
+                            child: SizedBox(
+                              width: 13,
+                              height: 13,
+                              child: CircularProgressIndicator(strokeWidth: 1.8, color: scheme.primary),
+                            ),
+                          )
+                        else
+                          Icon(Icons.handyman_outlined, size: 15, color: accent),
+                        const SizedBox(width: 8),
+                        if (anyRunning) ...[
+                          _MiniStatusChip(label: t('运行中', 'Running'), color: scheme.primary),
+                          const SizedBox(width: 6),
+                        ],
+                        Expanded(
+                          child: Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  summaryText,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.labelMedium?.copyWith(
+                                    fontSize: 12.2,
+                                    fontWeight: FontWeight.w600,
+                                    color: anyRunning ? scheme.onSurface : scheme.onSurface.withValues(alpha: 0.88),
+                                    fontFeatures: const [FontFeature.tabularFigures()],
+                                  ),
                                 ),
                               ),
-                            ),
-                            if (errorCount > 0) ...[
-                              const SizedBox(width: 6),
-                              MewPillBadge(
-                                key: ValueKey('activity-group-error-badge-$keyId'),
-                                label: t('$errorCount 个错误', '$errorCount error${errorCount == 1 ? '' : 's'}'),
-                                color: scheme.error,
-                                compact: true,
-                              ),
+                              if (errorCount > 0) ...[
+                                const SizedBox(width: 6),
+                                MewPillBadge(
+                                  key: ValueKey('activity-group-error-badge-$keyId'),
+                                  label: t('$errorCount 个错误', '$errorCount error${errorCount == 1 ? '' : 's'}'),
+                                  color: scheme.error,
+                                  compact: true,
+                                ),
+                              ],
                             ],
-                          ],
-                        ),
-                      ),
-                      if (durationMs > 0) ...[
-                        const SizedBox(width: 6),
-                        Text(
-                          _formatDuration(durationMs),
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: scheme.onSurfaceVariant,
-                            fontSize: 10.8,
-                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
+                        if (durationMs > 0) ...[
+                          const SizedBox(width: 6),
+                          Text(
+                            _formatDuration(durationMs),
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                              fontSize: 10.8,
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ],
+                        const SizedBox(width: 4),
+                        AnimatedRotation(
+                          turns: expanded ? 0.5 : 0,
+                          duration: MewMotion.duration(context, MewMotion.fast),
+                          curve: MewMotion.decelerate,
+                          child: Icon(Icons.expand_more_rounded, size: 17, color: scheme.onSurfaceVariant),
+                        ),
                       ],
-                      const SizedBox(width: 4),
-                      AnimatedRotation(
-                        turns: expanded ? 0.5 : 0,
-                        duration: MewMotion.duration(context, MewMotion.fast),
-                        curve: MewMotion.decelerate,
-                        child: Icon(Icons.expand_more_rounded, size: 17, color: scheme.onSurfaceVariant),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
-              ),
-              _maybeAnimatedSize(
-                context,
-                expanded
-                    ? Container(
-                        decoration: BoxDecoration(
-                          color: bodyBg,
-                          border: Border(top: BorderSide(color: border.withValues(alpha: 0.65), width: 0.65)),
-                        ),
-                        child: _buildExpandedList(context, visible),
-                      )
-                    : const SizedBox(width: double.infinity),
-              ),
-            ],
+                _maybeAnimatedSize(
+                  context,
+                  expanded
+                      ? Container(
+                          decoration: BoxDecoration(
+                            color: bodyBg,
+                            border: Border(top: BorderSide(color: border.withValues(alpha: 0.65), width: 0.65)),
+                          ),
+                          child: _buildExpandedList(context, visible),
+                        )
+                      : const SizedBox(width: double.infinity),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -3557,15 +3599,32 @@ class WorkLiveStatusIndicator extends StatefulWidget {
 }
 
 class _WorkLiveStatusIndicatorState extends State<WorkLiveStatusIndicator> with SingleTickerProviderStateMixin {
+  static const Duration _linuxCycle = Duration(milliseconds: 1800);
+  static const Duration _linuxTick = Duration(milliseconds: 150);
+
   AnimationController? _controller;
+  Timer? _linuxTimer;
+  final ValueNotifier<double> _linuxPhase = ValueNotifier<double>(0.0);
 
   void _syncTicker(bool animate) {
-    if (animate) {
-      _controller ??= AnimationController(vsync: this, duration: const Duration(milliseconds: 1100));
-      if (!_controller!.isAnimating) _controller!.repeat();
-    } else {
+    if (!animate) {
       _controller?.stop();
+      _linuxTimer?.cancel();
+      _linuxTimer = null;
+      return;
     }
+    if (MewPerf.isLinux) {
+      _controller?.stop();
+      _linuxTimer ??= Timer.periodic(_linuxTick, (_) {
+        if (!mounted) return;
+        _linuxPhase.value = (_linuxPhase.value + _linuxTick.inMilliseconds / _linuxCycle.inMilliseconds) % 1.0;
+      });
+      return;
+    }
+    _linuxTimer?.cancel();
+    _linuxTimer = null;
+    _controller ??= AnimationController(vsync: this, duration: const Duration(milliseconds: 1100));
+    if (!_controller!.isAnimating) _controller!.repeat();
   }
 
   @override
@@ -3576,6 +3635,8 @@ class _WorkLiveStatusIndicatorState extends State<WorkLiveStatusIndicator> with 
 
   @override
   void dispose() {
+    _linuxTimer?.cancel();
+    _linuxPhase.dispose();
     _controller?.dispose();
     super.dispose();
   }
@@ -3626,33 +3687,45 @@ class _WorkLiveStatusIndicatorState extends State<WorkLiveStatusIndicator> with 
       );
     }
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 6, 4, 10),
-      child: Row(
-        children: [
-          RepaintBoundary(
-            child: reduce || controller == null
-                ? buildGrid(0, animated: false)
-                : AnimatedBuilder(
-                    animation: controller,
-                    builder: (_, _) => buildGrid(controller.value, animated: true),
-                  ),
-          ),
-          const SizedBox(width: 9),
-          Expanded(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                fontSize: 13.0,
-                fontWeight: FontWeight.w500,
-                color: accent,
-                height: 1.3,
+    final Widget indicatorDots;
+    if (reduce) {
+      indicatorDots = buildGrid(0, animated: false);
+    } else if (MewPerf.isLinux) {
+      indicatorDots = ValueListenableBuilder<double>(
+        valueListenable: _linuxPhase,
+        builder: (_, phase, _) => buildGrid(phase, animated: true),
+      );
+    } else if (controller == null) {
+      indicatorDots = buildGrid(0, animated: false);
+    } else {
+      indicatorDots = AnimatedBuilder(
+        animation: controller,
+        builder: (_, _) => buildGrid(controller.value, animated: true),
+      );
+    }
+
+    return RepaintBoundary(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(4, 6, 4, 10),
+        child: Row(
+          children: [
+            RepaintBoundary(child: indicatorDots),
+            const SizedBox(width: 9),
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontSize: 13.0,
+                  fontWeight: FontWeight.w500,
+                  color: accent,
+                  height: 1.3,
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

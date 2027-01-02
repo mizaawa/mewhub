@@ -657,8 +657,8 @@ class _ApprovalDockState extends State<ApprovalDock> {
                 boxShadow: [
                   BoxShadow(
                     color: Color(dark ? 0x33000000 : 0x14000000),
-                    blurRadius: dark ? 16 : 14,
-                    offset: const Offset(0, 4),
+                    blurRadius: MewPerf.shouldSimplifyShadows(context) ? 8 : (dark ? 16 : 14),
+                    offset: Offset(0, MewPerf.shouldSimplifyShadows(context) ? 3 : 4),
                   ),
                 ],
               ),
@@ -1673,8 +1673,8 @@ class _ApprovalCardShell extends StatelessWidget {
         boxShadow: [
           BoxShadow(
             color: Color(dark ? 0x33000000 : 0x14000000),
-            blurRadius: dark ? 22 : 20,
-            offset: const Offset(0, 6),
+            blurRadius: MewPerf.shouldSimplifyShadows(context) ? 8 : (dark ? 22 : 20),
+            offset: Offset(0, MewPerf.shouldSimplifyShadows(context) ? 3 : 6),
           ),
         ],
       ),

@@ -1304,14 +1304,16 @@ class WorkComposerState extends State<WorkComposer> with SingleTickerProviderSta
           )
         : null;
 
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [?inlineFallbackPalette, anchoredComposerCard],
+    return RepaintBoundary(
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [?inlineFallbackPalette, anchoredComposerCard],
+          ),
         ),
       ),
     );
@@ -2166,7 +2168,7 @@ class _WorkMultiAgentFooterSwitchState extends State<WorkMultiAgentFooterSwitch>
                 : mew.cardBorder.withValues(alpha: 0.80),
             borderWidth: enabled ? 1.0 : 0.8,
             borderRadius: MewRadius.rSm,
-            boxShadow: (enabled && !reduceMotion)
+            boxShadow: (enabled && !reduceMotion && !MewPerf.shouldSimplifyShadows(context))
                 ? [
                     BoxShadow(
                       color: accent.withValues(alpha: dark ? 0.22 : 0.14),

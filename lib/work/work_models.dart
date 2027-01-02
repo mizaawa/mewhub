@@ -1460,10 +1460,44 @@ class WorkToolCall {
   final String? parentCallId;
   final int seq;
 
-  bool get isRunning => status == 'running';
+  static const Set<String> _kNonTerminalStatuses = {
+    'running',
+    'in_progress',
+    'inprogress',
+    'pending',
+    'started',
+    'queued',
+    'active',
+    'executing',
+  };
+
+  /// Normalizes a status received on a terminal tool event so non-terminal
+  /// or empty strings can never leave [isRunning] stuck `true`.
+  static String normalizeTerminalStatus(String rawStatus, {required bool isError}) {
+    final lower = rawStatus.trim().toLowerCase();
+    if (lower.isEmpty || _kNonTerminalStatuses.contains(lower)) {
+      return isError ? 'failed' : 'completed';
+    }
+    return switch (lower) {
+      'canceled' || 'cancelled' || 'aborted' || 'stopped' || 'interrupted' => 'cancelled',
+      'rejected' || 'declined' => 'declined',
+      'denied' => 'denied',
+      'failed' || 'error' || 'errored' || 'timeout' || 'timed_out' => 'failed',
+      'done' ||
+      'ok' ||
+      'success' ||
+      'succeeded' ||
+      'finished' ||
+      'skipped' ||
+      'completed' => isError ? 'failed' : 'completed',
+      _ => isError ? 'failed' : lower,
+    };
+  }
+
+  bool get isRunning => _kNonTerminalStatuses.contains(status.trim().toLowerCase());
   bool get isError {
     if (_explicitError) return true;
-    final lower = status.toLowerCase();
+    final lower = status.trim().toLowerCase();
     return lower == 'failed' ||
         lower == 'error' ||
         lower == 'denied' ||

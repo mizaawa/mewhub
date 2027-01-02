@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:ui' show ImageFilter;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -222,11 +221,7 @@ class _WorkSubagentChatPageState extends State<WorkSubagentChatPage> {
           if (agent.tokensUsed > 0) '${_formatTokenCount(agent.tokensUsed)} tok',
         ];
 
-        final isDesktop =
-            defaultTargetPlatform == TargetPlatform.windows ||
-            defaultTargetPlatform == TargetPlatform.linux ||
-            defaultTargetPlatform == TargetPlatform.macOS;
-        final skipBlur = isDesktop || MewMotion.reduceMotion(context);
+        final skipBlur = !MewPerf.shouldUseBackdropBlur(context);
 
         Widget footerContent = Container(
           key: const ValueKey('subagent-readonly-bar'),

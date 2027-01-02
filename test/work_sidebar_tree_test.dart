@@ -443,7 +443,7 @@ void main() {
   );
 
   testWidgets(
-    'Desktop 1280x800 embedded sidebar starts expanded with 5 tasks, expand-all and toggle-all work, zero overflow',
+    'Desktop 1280x800 embedded sidebar starts collapsed, expands to 5 tasks, expand-all and toggle-all work, zero overflow',
     (tester) async {
       tester.view.physicalSize = const Size(1280, 800);
       tester.view.devicePixelRatio = 1;
@@ -476,7 +476,14 @@ void main() {
       );
       await _pumpFrames(tester);
 
-      // Desktop starts expanded with open folder icon and 5 tasks visible.
+      // Desktop starts collapsed with closed folder icon and tasks hidden.
+      expect(find.byIcon(Icons.folder_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.folder_open_rounded), findsNothing);
+      expect(find.text('desk Task 1'), findsNothing);
+
+      // Expand folder -> open folder icon and 5 tasks visible + 展开全部 (还有 2 条).
+      await tester.tap(find.byKey(const ValueKey('work-folder-ws-main')));
+      await _pumpFrames(tester);
       expect(find.byIcon(Icons.folder_open_rounded), findsOneWidget);
       expect(find.text('desk Task 1'), findsOneWidget);
       expect(find.text('desk Task 5'), findsOneWidget);
@@ -576,6 +583,8 @@ void main() {
         work,
       ),
     );
+    await _pumpFrames(tester);
+    await tester.tap(find.byKey(const ValueKey('work-folder-ws-main')));
     await _pumpFrames(tester);
 
     // Open menu on item-1 and verify all 5 actions exist.
@@ -844,18 +853,23 @@ void main() {
       );
       await _pumpFrames(tester);
 
-      // Desktop starts expanded with both projects visible, and toggling one doesn't collapse the other.
+      // Desktop starts collapsed, expanding Alpha then Beta keeps both open simultaneously.
+      expect(find.text('alpha Task 1'), findsNothing);
+      expect(find.text('beta Task 1'), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('work-folder-ws-a')));
+      await _pumpFrames(tester);
+      expect(find.text('alpha Task 1'), findsOneWidget);
+      expect(find.text('beta Task 1'), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('work-folder-ws-b')));
+      await _pumpFrames(tester);
       expect(find.text('alpha Task 1'), findsOneWidget);
       expect(find.text('beta Task 1'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('work-folder-ws-a')));
       await _pumpFrames(tester);
       expect(find.text('alpha Task 1'), findsNothing);
-      expect(find.text('beta Task 1'), findsOneWidget);
-
-      await tester.tap(find.byKey(const ValueKey('work-folder-ws-a')));
-      await _pumpFrames(tester);
-      expect(find.text('alpha Task 1'), findsOneWidget);
       expect(find.text('beta Task 1'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },

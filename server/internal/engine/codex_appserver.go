@@ -99,6 +99,8 @@ func (a *CodexAppServerAdapter) StartWorker(ctx context.Context, cfg LaunchConfi
 		failedTurnErrors:      make(map[string]string),
 		pendingTurnError:      make(map[string]string),
 		emittedFatalErr:       make(map[string]string),
+		activeTools:           make(map[string]codexActiveTool),
+		completedTools:        make(map[string]bool),
 		lastActivity:          time.Now(),
 		stopIdleCh:            make(chan struct{}),
 	}
@@ -170,6 +172,14 @@ type codexPendingShell struct {
 	doneOnce    sync.Once
 }
 
+type codexActiveTool struct {
+	callID    string
+	turnID    string
+	kind      string
+	name      string
+	startedAt time.Time
+}
+
 type codexAppServerWorker struct {
 	cfg LaunchConfig
 	cb  Callbacks
@@ -183,6 +193,8 @@ type codexAppServerWorker struct {
 	closed                bool
 	threadID              string
 	activeTurnID          string
+	activeCompactTurnID   string
+	compactGraceTimer     *time.Timer
 	activePolicy          string
 	needsDefaultMode      bool
 	turnHistory           []string
@@ -190,6 +202,8 @@ type codexAppServerWorker struct {
 	lastPendingTurn       *pendingTurnMeta
 	turnIDToSynthetic     map[string]string
 	pendingFileChanges    map[string]map[string]any
+	activeTools           map[string]codexActiveTool
+	completedTools        map[string]bool
 	seenCollabAgents      map[string]struct{}
 	completedCollabAgents map[string]bool
 	threadToAgentID       map[string]string
@@ -199,6 +213,7 @@ type codexAppServerWorker struct {
 	subagentOutputs       map[string]string
 	pendingUserShells     []*codexPendingShell
 	compactTurnChs        []chan string
+	compactDoneChs        []chan struct{}
 	lastTokenUsageTotals  codexTokenTotals
 	seenWarnings          map[string]struct{}
 	failedTurnErrors      map[string]string
@@ -338,7 +353,7 @@ func (w *codexAppServerWorker) ensureStarted(ctx context.Context) error {
 	initParams := map[string]any{
 		"clientInfo": map[string]any{
 			"name":    "mewhub-daemon",
-			"version": "2.10.2",
+			"version": "2.10.3",
 		},
 		"capabilities": map[string]any{
 			"experimentalApi": true,
@@ -440,12 +455,158 @@ func (w *codexAppServerWorker) stopProcess() error {
 	return nil
 }
 
+func (w *codexAppServerWorker) stopCompactGraceTimerLocked() {
+	if w.compactGraceTimer != nil {
+		w.compactGraceTimer.Stop()
+		w.compactGraceTimer = nil
+	}
+}
+
+func (w *codexAppServerWorker) markToolCompletedLocked(callID string) {
+	if callID == "" {
+		return
+	}
+	if w.completedTools == nil || len(w.completedTools) > 1024 {
+		w.completedTools = make(map[string]bool)
+	}
+	w.completedTools[callID] = true
+}
+
+func (w *codexAppServerWorker) recordActiveTool(callID, turnID, kind, name string) bool {
+	if callID == "" {
+		return true
+	}
+	w.procMu.Lock()
+	defer w.procMu.Unlock()
+	if w.completedTools != nil && w.completedTools[callID] {
+		return false
+	}
+	if w.activeTools == nil {
+		w.activeTools = make(map[string]codexActiveTool)
+	}
+	w.activeTools[callID] = codexActiveTool{
+		callID:    callID,
+		turnID:    turnID,
+		kind:      kind,
+		name:      name,
+		startedAt: time.Now(),
+	}
+	return true
+}
+
+func (w *codexAppServerWorker) finishActiveTool(callID string) (codexActiveTool, bool) {
+	w.procMu.Lock()
+	defer w.procMu.Unlock()
+	var tool codexActiveTool
+	var had bool
+	if callID != "" && w.activeTools != nil {
+		tool, had = w.activeTools[callID]
+		delete(w.activeTools, callID)
+	}
+	w.markToolCompletedLocked(callID)
+	return tool, had
+}
+
+func (w *codexAppServerWorker) flushActiveTools(turnID, status string, isErr bool) {
+	w.procMu.Lock()
+	if len(w.activeTools) == 0 {
+		w.procMu.Unlock()
+		return
+	}
+	pending := make([]codexActiveTool, 0, len(w.activeTools))
+	for callID, tool := range w.activeTools {
+		if turnID != "" && tool.turnID != "" && tool.turnID != turnID {
+			continue
+		}
+		pending = append(pending, tool)
+		delete(w.activeTools, callID)
+		w.markToolCompletedLocked(callID)
+	}
+	w.procMu.Unlock()
+
+	sort.Slice(pending, func(i, j int) bool {
+		if !pending[i].startedAt.Equal(pending[j].startedAt) {
+			return pending[i].startedAt.Before(pending[j].startedAt)
+		}
+		return pending[i].callID < pending[j].callID
+	})
+	normStatus := normalizeTerminalToolStatus(status, isErr)
+	for _, tool := range pending {
+		emitTurnID := turnID
+		if emitTurnID == "" {
+			emitTurnID = tool.turnID
+		}
+		payload := map[string]any{
+			"call_id":  tool.callID,
+			"kind":     tool.kind,
+			"status":   normStatus,
+			"is_error": isErr,
+		}
+		if tool.name != "" {
+			payload["name"] = tool.name
+		}
+		if !tool.startedAt.IsZero() {
+			payload["duration_ms"] = time.Since(tool.startedAt).Milliseconds()
+		}
+		w.emit(protocol.EventToolCompleted, emitTurnID, tool.callID, payload)
+	}
+}
+
+func (w *codexAppServerWorker) notifyCompactDone(turnID string) {
+	w.procMu.Lock()
+	for _, ch := range w.compactDoneChs {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
+	w.compactDoneChs = nil
+	compactTurn := w.activeCompactTurnID
+	if w.closed || compactTurn == "" || (turnID != "" && turnID != compactTurn) {
+		w.procMu.Unlock()
+		return
+	}
+	w.stopCompactGraceTimerLocked()
+	w.compactGraceTimer = time.AfterFunc(2*time.Second, func() {
+		w.procMu.Lock()
+		if w.closed || w.activeCompactTurnID != compactTurn {
+			w.procMu.Unlock()
+			return
+		}
+		w.activeCompactTurnID = ""
+		w.compactGraceTimer = nil
+		if w.activeTurnID == compactTurn {
+			w.activeTurnID = ""
+		}
+		w.procMu.Unlock()
+
+		w.flushActiveTools(compactTurn, "completed", false)
+		w.emit(protocol.EventTurnCompleted, compactTurn, "", map[string]any{
+			"status":        "completed",
+			"codex_turn_id": compactTurn,
+			"synthetic":     true,
+		})
+	})
+	w.procMu.Unlock()
+}
+
 func (w *codexAppServerWorker) Close() error {
 	w.stopIdleOnce.Do(func() { close(w.stopIdleCh) })
 	w.procMu.Lock()
 	w.closed = true
+	w.stopCompactGraceTimerLocked()
+	w.activeCompactTurnID = ""
+	for _, ch := range w.compactDoneChs {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
+	w.compactDoneChs = nil
+	w.compactTurnChs = nil
 	w.procMu.Unlock()
 
+	w.flushActiveTools("", "cancelled", true)
 	w.CancelPendingApprovals("", "worker_closed")
 
 	return w.stopProcess()
@@ -557,14 +718,22 @@ func (w *codexAppServerWorker) StartCompact(ctx context.Context) (string, bool, 
 	}
 
 	compactTurnCh := make(chan string, 1)
+	compactDoneCh := make(chan struct{}, 1)
 	w.procMu.Lock()
 	w.compactTurnChs = append(w.compactTurnChs, compactTurnCh)
+	w.compactDoneChs = append(w.compactDoneChs, compactDoneCh)
 	w.procMu.Unlock()
-	removeCh := func() {
+	removeChs := func() {
 		w.procMu.Lock()
 		for i, ch := range w.compactTurnChs {
 			if ch == compactTurnCh {
 				w.compactTurnChs = append(w.compactTurnChs[:i], w.compactTurnChs[i+1:]...)
+				break
+			}
+		}
+		for i, ch := range w.compactDoneChs {
+			if ch == compactDoneCh {
+				w.compactDoneChs = append(w.compactDoneChs[:i], w.compactDoneChs[i+1:]...)
 				break
 			}
 		}
@@ -580,26 +749,43 @@ func (w *codexAppServerWorker) StartCompact(ctx context.Context) (string, bool, 
 		})
 	}
 	if err != nil {
-		removeCh()
+		removeChs()
 		return "", false, err
 	}
 	if turnID := extractIDField(raw, "turn", "turnId", "id"); turnID != "" {
-		removeCh()
+		removeChs()
+		w.procMu.Lock()
+		w.activeCompactTurnID = turnID
+		if w.activeTurnID == "" {
+			w.activeTurnID = turnID
+		}
+		w.procMu.Unlock()
 		return turnID, true, nil
 	}
-	probe := time.NewTimer(250 * time.Millisecond)
+	probe := time.NewTimer(1500 * time.Millisecond)
 	defer probe.Stop()
 	select {
 	case turnID := <-compactTurnCh:
+		removeChs()
 		if turnID != "" {
 			return turnID, true, nil
 		}
 		return "", false, nil
+	case <-compactDoneCh:
+		removeChs()
+		select {
+		case turnID := <-compactTurnCh:
+			if turnID != "" {
+				return turnID, true, nil
+			}
+		default:
+		}
+		return "", false, nil
 	case <-ctx.Done():
-		removeCh()
+		removeChs()
 		return "", false, ctx.Err()
 	case <-probe.C:
-		removeCh()
+		removeChs()
 		return "", false, nil
 	}
 }
@@ -1116,10 +1302,15 @@ func (w *codexAppServerWorker) InterruptTurn(ctx context.Context, turnID string)
 		turnID = w.activeTurnID
 	}
 	w.activeTurnID = ""
+	if turnID == "" || w.activeCompactTurnID == turnID {
+		w.stopCompactGraceTimerLocked()
+		w.activeCompactTurnID = ""
+	}
 	w.procMu.Unlock()
 
 	w.CancelPendingApprovals(turnID, "turn_interrupted")
 	if !running {
+		w.flushActiveTools(turnID, "cancelled", true)
 		return nil
 	}
 	w.touch()
@@ -1128,6 +1319,7 @@ func (w *codexAppServerWorker) InterruptTurn(ctx context.Context, turnID string)
 		"turnId":   turnID,
 	})
 	if err == nil {
+		w.flushActiveTools(turnID, "cancelled", true)
 		w.emit(protocol.EventTurnInterrupted, turnID, "", map[string]any{"reason": "user_interrupt"})
 	}
 	return err
@@ -1460,6 +1652,7 @@ func (w *codexAppServerWorker) readStdoutLoop(r io.Reader, ownerCmd *exec.Cmd) {
 
 	// Process exited; mark not running if this was still the active process.
 	var flushedErrs []struct{ turnID, msg string }
+	var shouldFlushTools, wasClosed bool
 	w.procMu.Lock()
 	if w.cmd == ownerCmd {
 		for tid, emsg := range w.pendingTurnError {
@@ -1472,13 +1665,24 @@ func (w *codexAppServerWorker) readStdoutLoop(r io.Reader, ownerCmd *exec.Cmd) {
 		w.cmd = nil
 		w.stdin = nil
 		w.activeTurnID = ""
+		w.stopCompactGraceTimerLocked()
+		w.activeCompactTurnID = ""
 		w.pendingTurns = make(map[string]*pendingTurnMeta)
 		w.lastPendingTurn = nil
 		w.pendingFileChanges = make(map[string]map[string]any)
 		w.pendingSpawnAgentIDs = nil
 		w.turnIDToSynthetic = make(map[string]string)
+		shouldFlushTools = true
+		wasClosed = w.closed
 	}
 	w.procMu.Unlock()
+	if shouldFlushTools {
+		if wasClosed {
+			w.flushActiveTools("", "cancelled", true)
+		} else {
+			w.flushActiveTools("", "failed", true)
+		}
+	}
 	for _, fe := range flushedErrs {
 		w.emit(protocol.EventSystemNotice, fe.turnID, "", map[string]any{
 			"severity": "error",
@@ -2185,7 +2389,7 @@ func (w *codexAppServerWorker) handleNotification(method string, rawParams json.
 		w.handleChildThreadNotification(method, notifThreadID, turnID, p)
 		return
 	}
-	itemID := firstString(p, "itemId", "item_id")
+	itemID := firstString(p, "itemId", "item_id", "callId", "call_id")
 
 	switch method {
 	case "turn/started":
@@ -2200,6 +2404,10 @@ func (w *codexAppServerWorker) handleNotification(method string, rawParams json.
 		var syntheticID string
 		w.procMu.Lock()
 		if turnID != "" && len(w.compactTurnChs) > 0 {
+			w.activeCompactTurnID = turnID
+			if w.activeTurnID == "" {
+				w.activeTurnID = turnID
+			}
 			for _, ch := range w.compactTurnChs {
 				select {
 				case ch <- turnID:
@@ -2207,6 +2415,7 @@ func (w *codexAppServerWorker) handleNotification(method string, rawParams json.
 				}
 			}
 			w.compactTurnChs = nil
+			w.compactDoneChs = nil
 		}
 		if turnID != "" {
 			if m, ok := w.pendingTurns[turnID]; ok {
@@ -2259,10 +2468,14 @@ func (w *codexAppServerWorker) handleNotification(method string, rawParams json.
 		}
 		w.emit(protocol.EventTurnStarted, turnID, "", payload)
 
-	case "turn/completed":
+	case "turn/completed", "turn/failed", "turn/interrupted":
 		w.procMu.Lock()
-		if w.activeTurnID == turnID {
+		if w.activeTurnID == turnID || (turnID != "" && w.activeCompactTurnID == turnID) {
 			w.activeTurnID = ""
+		}
+		if turnID == "" || w.activeCompactTurnID == turnID {
+			w.stopCompactGraceTimerLocked()
+			w.activeCompactTurnID = ""
 		}
 		pendingErr := ""
 		if w.pendingTurnError != nil {
@@ -2280,6 +2493,11 @@ func (w *codexAppServerWorker) handleNotification(method string, rawParams json.
 			if turnObj, ok := p["turn"].(map[string]any); ok {
 				status = strings.ToLower(strings.TrimSpace(firstString(turnObj, "status")))
 			}
+		}
+		if method == "turn/failed" && status == "" {
+			status = "failed"
+		} else if method == "turn/interrupted" && status == "" {
+			status = "interrupted"
 		}
 		errMsg := extractCodexErrorMessage(p)
 		payload := make(map[string]any, len(p)+5)
@@ -2307,8 +2525,10 @@ func (w *codexAppServerWorker) handleNotification(method string, rawParams json.
 			payload["error"] = errMsg
 			payload["message"] = errMsg
 			payload["status"] = "failed"
+			w.flushActiveTools(turnID, "failed", true)
 			w.emit(protocol.EventTurnFailed, turnID, "", payload)
-		} else if status == "interrupted" {
+		} else if status == "interrupted" || status == "cancelled" || status == "canceled" {
+			w.flushActiveTools(turnID, "cancelled", true)
 			w.emit(protocol.EventTurnInterrupted, turnID, "", payload)
 		} else {
 			if pendingErr != "" {
@@ -2318,6 +2538,7 @@ func (w *codexAppServerWorker) handleNotification(method string, rawParams json.
 					"message":  pendingErr,
 				})
 			}
+			w.flushActiveTools(turnID, "completed", false)
 			w.emit(protocol.EventTurnCompleted, turnID, "", payload)
 		}
 
@@ -2396,6 +2617,7 @@ func (w *codexAppServerWorker) handleNotification(method string, rawParams json.
 			"code":     "context_compacted",
 			"message":  "Context compacted.",
 		})
+		w.notifyCompactDone(turnID)
 
 	case "model/rerouted":
 		fromModel := firstString(p, "fromModel", "from_model")
@@ -2480,7 +2702,7 @@ func (w *codexAppServerWorker) handleNotification(method string, rawParams json.
 		if item == nil {
 			return
 		}
-		iid := firstString(item, "id")
+		iid := firstString(item, "id", "callId", "call_id", "toolCallId")
 		if iid == "" {
 			iid = itemID
 		}
@@ -2531,6 +2753,11 @@ func (w *codexAppServerWorker) handleNotification(method string, rawParams json.
 		}
 		switch strings.ToLower(itemType) {
 		case "filechange", "file_change":
+			kind := mapCodexItemKind(itemType)
+			name := firstString(item, "tool", "name", "type")
+			if !w.recordActiveTool(iid, turnID, kind, name) {
+				return
+			}
 			if iid != "" {
 				w.procMu.Lock()
 				if w.pendingFileChanges == nil {
@@ -2539,7 +2766,13 @@ func (w *codexAppServerWorker) handleNotification(method string, rawParams json.
 				w.pendingFileChanges[iid] = item
 				w.procMu.Unlock()
 			}
-			fallthrough
+			w.emit(protocol.EventToolStarted, turnID, iid, map[string]any{
+				"call_id":      iid,
+				"kind":         kind,
+				"title":        firstString(item, "command", "tool", "title", "query", "path", "review", "type"),
+				"args_preview": firstString(item, "command", "query", "path", "review"),
+				"item":         item,
+			})
 		case "commandexecution", "command_execution",
 			"mcptoolcall", "mcp_tool_call",
 			"websearch", "web_search",
@@ -2549,6 +2782,11 @@ func (w *codexAppServerWorker) handleNotification(method string, rawParams json.
 			"sleep",
 			"enteredreviewmode", "entered_review_mode",
 			"exitedreviewmode", "exited_review_mode":
+			kind := mapCodexItemKind(itemType)
+			name := firstString(item, "tool", "name", "type")
+			if !w.recordActiveTool(iid, turnID, kind, name) {
+				return
+			}
 			if strings.EqualFold(itemType, "commandexecution") || strings.EqualFold(itemType, "command_execution") {
 				w.procMu.Lock()
 				if ps := w.matchPendingUserShellLocked(iid, item); ps != nil {
@@ -2558,7 +2796,7 @@ func (w *codexAppServerWorker) handleNotification(method string, rawParams json.
 			}
 			w.emit(protocol.EventToolStarted, turnID, iid, map[string]any{
 				"call_id":      iid,
-				"kind":         mapCodexItemKind(itemType),
+				"kind":         kind,
 				"title":        firstString(item, "command", "tool", "title", "query", "path", "review", "type"),
 				"args_preview": firstString(item, "command", "query", "path", "review"),
 				"item":         item,
@@ -2571,7 +2809,7 @@ func (w *codexAppServerWorker) handleNotification(method string, rawParams json.
 		if item == nil {
 			item = p
 		}
-		iid := firstString(item, "id")
+		iid := firstString(item, "id", "callId", "call_id", "toolCallId")
 		if iid == "" {
 			iid = itemID
 		}
@@ -2581,8 +2819,8 @@ func (w *codexAppServerWorker) handleNotification(method string, rawParams json.
 			st := strings.ToLower(firstString(item, "status"))
 			terminalStatus := "completed"
 			evType := protocol.EventAgentCompleted
-			if st == "failed" || st == "error" || st == "cancelled" {
-				terminalStatus = st
+			if st == "failed" || st == "error" || st == "cancelled" || st == "canceled" {
+				terminalStatus = normalizeTerminalToolStatus(st, true)
 				evType = protocol.EventAgentFailed
 			}
 			canonicalID, isKnown := w.resolveCollabCanonicalID(iid, item)
@@ -2724,6 +2962,7 @@ func (w *codexAppServerWorker) handleNotification(method string, rawParams json.
 				"code":     "context_compacted",
 				"message":  "Context compacted.",
 			})
+			w.notifyCompactDone(turnID)
 		case "enteredreviewmode", "entered_review_mode":
 			msg := strings.TrimSpace(firstString(item, "review", "text", "summary"))
 			if msg == "" {
@@ -2734,6 +2973,21 @@ func (w *codexAppServerWorker) handleNotification(method string, rawParams json.
 				"code":     "review_mode",
 				"message":  msg,
 			})
+			if tool, hadActive := w.finishActiveTool(iid); hadActive {
+				rawStatus := firstString(item, "status")
+				isErr := isToolFailureStatus(rawStatus)
+				completedPayload := map[string]any{
+					"call_id":  iid,
+					"kind":     "review",
+					"status":   normalizeTerminalToolStatus(rawStatus, isErr),
+					"is_error": isErr,
+					"item":     item,
+				}
+				if !tool.startedAt.IsZero() {
+					completedPayload["duration_ms"] = time.Since(tool.startedAt).Milliseconds()
+				}
+				w.emit(protocol.EventToolCompleted, turnID, iid, completedPayload)
+			}
 		case "exitedreviewmode", "exited_review_mode":
 			msg := strings.TrimSpace(firstString(item, "review", "text", "summary"))
 			if msg == "" {
@@ -2744,12 +2998,28 @@ func (w *codexAppServerWorker) handleNotification(method string, rawParams json.
 				"code":     "review_mode",
 				"message":  msg,
 			})
+			if tool, hadActive := w.finishActiveTool(iid); hadActive {
+				rawStatus := firstString(item, "status")
+				isErr := isToolFailureStatus(rawStatus)
+				completedPayload := map[string]any{
+					"call_id":  iid,
+					"kind":     "review",
+					"status":   normalizeTerminalToolStatus(rawStatus, isErr),
+					"is_error": isErr,
+					"item":     item,
+				}
+				if !tool.startedAt.IsZero() {
+					completedPayload["duration_ms"] = time.Since(tool.startedAt).Milliseconds()
+				}
+				w.emit(protocol.EventToolCompleted, turnID, iid, completedPayload)
+			}
 		case "filechange", "file_change":
 			if iid != "" {
 				w.procMu.Lock()
 				delete(w.pendingFileChanges, iid)
 				w.procMu.Unlock()
 			}
+			tool, hadActive := w.finishActiveTool(iid)
 			diffPayload := make(map[string]any, len(item)+1)
 			for k, v := range item {
 				diffPayload[k] = v
@@ -2758,24 +3028,48 @@ func (w *codexAppServerWorker) handleNotification(method string, rawParams json.
 				diffPayload["files"] = files
 			}
 			w.emit(protocol.EventFileDiffUpdated, turnID, iid, diffPayload)
-			w.emit(protocol.EventToolCompleted, turnID, iid, map[string]any{
-				"call_id": iid,
-				"kind":    "file_edit",
-				"status":  firstString(item, "status"),
-				"item":    item,
-			})
+			rawStatus := firstString(item, "status")
+			exitCode, hasExitCode := int64FromMapAny(item, "exitCode", "exit_code")
+			isErr := isToolFailureStatus(rawStatus) || (hasExitCode && exitCode != 0)
+			completedPayload := map[string]any{
+				"call_id":  iid,
+				"kind":     "file_edit",
+				"status":   normalizeTerminalToolStatus(rawStatus, isErr),
+				"is_error": isErr,
+				"item":     item,
+			}
+			if hasExitCode {
+				completedPayload["exit_code"] = exitCode
+			}
+			if hadActive && !tool.startedAt.IsZero() {
+				completedPayload["duration_ms"] = time.Since(tool.startedAt).Milliseconds()
+			}
+			w.emit(protocol.EventToolCompleted, turnID, iid, completedPayload)
 		default:
 			if strings.EqualFold(itemType, "commandexecution") || strings.EqualFold(itemType, "command_execution") {
 				w.finishPendingUserShell(iid, item)
 			}
-			w.emit(protocol.EventToolCompleted, turnID, iid, map[string]any{
-				"call_id":   iid,
-				"kind":      mapCodexItemKind(itemType),
-				"status":    firstString(item, "status"),
-				"exit_code": item["exitCode"],
-				"output":    firstString(item, "aggregatedOutput", "output"),
-				"item":      item,
-			})
+			tool, hadActive := w.finishActiveTool(iid)
+			rawStatus := firstString(item, "status")
+			exitCode, hasExitCode := int64FromMapAny(item, "exitCode", "exit_code")
+			isErr := isToolFailureStatus(rawStatus) || (hasExitCode && exitCode != 0)
+			completedPayload := map[string]any{
+				"call_id":  iid,
+				"kind":     mapCodexItemKind(itemType),
+				"status":   normalizeTerminalToolStatus(rawStatus, isErr),
+				"is_error": isErr,
+				"output":   firstString(item, "aggregatedOutput", "output"),
+				"item":     item,
+			}
+			if hasExitCode {
+				completedPayload["exit_code"] = exitCode
+			} else if item["exitCode"] != nil {
+				completedPayload["exit_code"] = item["exitCode"]
+			}
+			if hadActive && !tool.startedAt.IsZero() {
+				completedPayload["duration_ms"] = time.Since(tool.startedAt).Milliseconds()
+			}
+			w.emit(protocol.EventToolCompleted, turnID, iid, completedPayload)
 		}
 
 	case "error":

@@ -109,6 +109,8 @@ type Server struct {
 	activeTurns            map[string]string          // sessionID -> active turnID
 	pendingSteerHandoff    map[string]string          // sessionID -> turnID being interrupted for steer handoff
 	emittedTurnStarted     map[string]string          // sessionID -> turnID already emitted by startTurnReserved
+	compactTurns           map[string]string          // sessionID -> active compact turnID awaiting context_compacted notice
+	compactNoticeSeen      map[string]bool            // turnID -> true once context_compacted notice emitted for turn
 	lastTurnCheckpoint     map[string]string          // sessionID -> most recent shadow checkpoint ID created for turn
 	approvalMap            map[string]string          // approvalID -> sessionID
 	interactiveApprovals   map[string]bool            // approvalID -> true for user_input / question / url elicitation
@@ -182,7 +184,7 @@ func NewServer(opts Options) *Server {
 		opts.Engines.Register(&engine.MockAdapter{})
 	}
 	if opts.PackVersion == "" {
-		opts.PackVersion = "2.10.2"
+		opts.PackVersion = "2.10.3"
 	}
 
 	collector := metrics.NewCollector(metrics.Options{
@@ -221,6 +223,8 @@ func NewServer(opts Options) *Server {
 		activeTurns:            make(map[string]string),
 		pendingSteerHandoff:    make(map[string]string),
 		emittedTurnStarted:     make(map[string]string),
+		compactTurns:           make(map[string]string),
+		compactNoticeSeen:      make(map[string]bool),
 		lastTurnCheckpoint:     make(map[string]string),
 		approvalMap:            make(map[string]string),
 		interactiveApprovals:   make(map[string]bool),
@@ -2894,6 +2898,31 @@ func (s *Server) releaseCommand(sessionID, placeholder string) {
 	if s.emittedTurnStarted[sessionID] == placeholder {
 		delete(s.emittedTurnStarted, sessionID)
 	}
+	if s.compactTurns[sessionID] == placeholder {
+		delete(s.compactTurns, sessionID)
+	}
+}
+
+func compactNativeNoticeMessage(engineID string) string {
+	switch engineID {
+	case engine.EngineClaudeCode:
+		return "Context compacted natively via Claude Code."
+	case engine.EngineOpenCode:
+		return "Context compacted natively via OpenCode."
+	default:
+		return "Context compacted natively via Codex app-server."
+	}
+}
+
+func (s *Server) markCompactNoticeSeenLocked(turnIDs ...string) {
+	if len(s.compactNoticeSeen) > 1024 {
+		s.compactNoticeSeen = make(map[string]bool)
+	}
+	for _, id := range turnIDs {
+		if id != "" {
+			s.compactNoticeSeen[id] = true
+		}
+	}
 }
 
 func (s *Server) compactSession(ctx context.Context, sessionID string) (map[string]any, error) {
@@ -2905,34 +2934,51 @@ func (s *Server) compactSession(ctx context.Context, sessionID string) (map[stri
 	if err != nil {
 		return nil, err
 	}
-
-	msg := "Context compacted natively via Codex app-server."
-	switch sess.EngineID {
-	case engine.EngineClaudeCode:
-		msg = "Context compacted natively via Claude Code."
-	case engine.EngineOpenCode:
-		msg = "Context compacted natively via OpenCode."
+	if w == nil {
+		w, err = s.ensureWorkerForTurn(ctx, sess, placeholder, "", "", "", "")
+		if err != nil {
+			s.releaseCommand(sessionID, placeholder)
+			return nil, err
+		}
 	}
 
+	msg := compactNativeNoticeMessage(sess.EngineID)
+
 	if acw, ok := w.(engine.AsyncCompactableWorker); ok {
+		s.workMu.Lock()
+		s.compactTurns[sessionID] = placeholder
+		s.workMu.Unlock()
+
 		turnID, async, err := acw.StartCompact(ctx)
 		if err == nil {
 			if async {
 				s.workMu.Lock()
 				cur := s.activeTurns[sessionID]
 				if cur == "" {
+					alreadyNoticed := s.compactNoticeSeen[placeholder] || (turnID != "" && s.compactNoticeSeen[turnID])
+					if s.compactTurns[sessionID] == placeholder || (turnID != "" && s.compactTurns[sessionID] == turnID) {
+						delete(s.compactTurns, sessionID)
+					}
+					if !alreadyNoticed {
+						s.markCompactNoticeSeenLocked(placeholder, turnID)
+					}
 					s.workMu.Unlock()
-					_, _ = s.hub.Publish(sessionID, turnID, "", protocol.EventSystemNotice, map[string]any{
-						"severity": "info",
-						"code":     "context_compacted",
-						"message":  msg,
-					})
-					return map[string]any{"ok": true, "mode": "native", "turn_id": turnID}, nil
+					if !alreadyNoticed {
+						_, _ = s.hub.Publish(sessionID, turnID, "", protocol.EventSystemNotice, map[string]any{
+							"severity": "info",
+							"code":     "context_compacted",
+							"message":  msg,
+						})
+					}
+					return map[string]any{"ok": true, "mode": "native", "async": false, "turn_id": turnID}, nil
 				}
 				if cur == placeholder && turnID != "" {
 					s.activeTurns[sessionID] = turnID
 				}
 				activeTurnID := s.activeTurns[sessionID]
+				if activeTurnID != "" {
+					s.compactTurns[sessionID] = activeTurnID
+				}
 				s.workMu.Unlock()
 				_ = s.store.UpdateSessionState(sessionID, protocol.SessionStateRunning, "")
 				_, _ = s.hub.Publish(sessionID, activeTurnID, "", protocol.EventSessionStateChanged, map[string]any{
@@ -2941,20 +2987,35 @@ func (s *Server) compactSession(ctx context.Context, sessionID string) (map[stri
 					"mode":    "compact",
 				})
 				s.publishSessionUpdated(sessionID)
-				_, _ = s.hub.Publish(sessionID, activeTurnID, "", protocol.EventSystemNotice, map[string]any{
+				return map[string]any{"ok": true, "mode": "native", "async": true, "turn_id": activeTurnID}, nil
+			}
+			s.workMu.Lock()
+			alreadyNoticed := s.compactNoticeSeen[placeholder] || (turnID != "" && s.compactNoticeSeen[turnID])
+			if s.compactTurns[sessionID] == placeholder || (turnID != "" && s.compactTurns[sessionID] == turnID) {
+				delete(s.compactTurns, sessionID)
+			}
+			if !alreadyNoticed {
+				s.markCompactNoticeSeenLocked(placeholder, turnID)
+			}
+			s.workMu.Unlock()
+			s.releaseCommand(sessionID, placeholder)
+			if !alreadyNoticed {
+				_, _ = s.hub.Publish(sessionID, "", "", protocol.EventSystemNotice, map[string]any{
 					"severity": "info",
 					"code":     "context_compacted",
 					"message":  msg,
 				})
-				return map[string]any{"ok": true, "mode": "native", "turn_id": activeTurnID}, nil
 			}
+			return map[string]any{"ok": true, "mode": "native", "async": false}, nil
+		}
+		s.workMu.Lock()
+		if s.compactTurns[sessionID] == placeholder {
+			delete(s.compactTurns, sessionID)
+		}
+		s.workMu.Unlock()
+		if ctx != nil && ctx.Err() != nil {
 			s.releaseCommand(sessionID, placeholder)
-			_, _ = s.hub.Publish(sessionID, "", "", protocol.EventSystemNotice, map[string]any{
-				"severity": "info",
-				"code":     "context_compacted",
-				"message":  msg,
-			})
-			return map[string]any{"ok": true, "mode": "native"}, nil
+			return nil, ctx.Err()
 		}
 	} else if cw, ok := w.(engine.CompactableWorker); ok {
 		err := cw.CompactThread(ctx)
@@ -2967,11 +3028,21 @@ func (s *Server) compactSession(ctx context.Context, sessionID string) (map[stri
 			})
 			return map[string]any{"ok": true, "mode": "native"}, nil
 		}
+		if ctx != nil && ctx.Err() != nil {
+			s.releaseCommand(sessionID, placeholder)
+			return nil, ctx.Err()
+		}
+	}
+
+	if ctx != nil && ctx.Err() != nil {
+		s.releaseCommand(sessionID, placeholder)
+		return nil, ctx.Err()
 	}
 
 	const compactPrompt = "Summarize the conversation so far concisely into a compact handoff context: goals, decisions made, files modified, current status, and open next steps."
 	res, err := s.commandFallback(ctx, sessionID, placeholder, "/compact", compactPrompt)
 	if err != nil {
+		s.releaseCommand(sessionID, placeholder)
 		return nil, err
 	}
 	return map[string]any{
@@ -3723,9 +3794,23 @@ func (s *Server) handleEngineEvent(sessionID string, ev engine.Event) {
 			}
 		}
 
+	case protocol.EventSystemNotice:
+		if strFromAny(ev.Payload["code"]) == "context_compacted" {
+			s.workMu.Lock()
+			if ev.TurnID != "" {
+				s.markCompactNoticeSeenLocked(ev.TurnID)
+			}
+			if ct := s.compactTurns[sessionID]; ct != "" && (ev.TurnID == "" || ev.TurnID == ct || isReservedPlaceholderTurnID(ct)) {
+				s.markCompactNoticeSeenLocked(ct)
+			}
+			s.workMu.Unlock()
+		}
+
 	case protocol.EventTurnCompleted, protocol.EventTurnFailed, protocol.EventTurnInterrupted:
 		expireTurnID := ev.TurnID
 		syntheticTurnID := strings.TrimSpace(strFromAny(ev.Payload["synthetic_turn_id"]))
+		emitCompactNotice := false
+		compactNoticeTurnID := ev.TurnID
 		s.workMu.Lock()
 		handoffTurnID := s.pendingSteerHandoff[sessionID]
 		curActive := s.activeTurns[sessionID]
@@ -3756,6 +3841,17 @@ func (s *Server) handleEngineEvent(sessionID string, ev engine.Event) {
 		if ev.TurnID == "" || curActive == "" || isReservedPlaceholderTurnID(curActive) || curActive == ev.TurnID || (syntheticTurnID != "" && curActive == syntheticTurnID) {
 			delete(s.activeTurns, sessionID)
 		}
+		if ct := s.compactTurns[sessionID]; ct != "" && (ev.TurnID == "" || ct == ev.TurnID || (syntheticTurnID != "" && ct == syntheticTurnID) || isReservedPlaceholderTurnID(ct)) {
+			delete(s.compactTurns, sessionID)
+			alreadyNoticed := s.compactNoticeSeen[ct] || (ev.TurnID != "" && s.compactNoticeSeen[ev.TurnID])
+			s.markCompactNoticeSeenLocked(ct, ev.TurnID)
+			if ev.Type == protocol.EventTurnCompleted && !alreadyNoticed {
+				emitCompactNotice = true
+				if compactNoticeTurnID == "" {
+					compactNoticeTurnID = ct
+				}
+			}
+		}
 		hasRemainingActive := s.activeTurns[sessionID] != ""
 		s.workMu.Unlock()
 		if !hasRemainingActive {
@@ -3782,6 +3878,17 @@ func (s *Server) handleEngineEvent(sessionID string, ev engine.Event) {
 			}
 		} else if ev.Type == protocol.EventTurnInterrupted {
 			errMsg = "Interrupted"
+		}
+		if emitCompactNotice {
+			noticeMsg := "Context compacted natively."
+			if sess, sErr := s.store.GetSession(sessionID); sErr == nil && sess != nil {
+				noticeMsg = compactNativeNoticeMessage(sess.EngineID)
+			}
+			_, _ = s.hub.Publish(sessionID, compactNoticeTurnID, "", protocol.EventSystemNotice, map[string]any{
+				"severity": "info",
+				"code":     "context_compacted",
+				"message":  noticeMsg,
+			})
 		}
 		s.expireSessionPendingApprovals(sessionID, expireTurnID, "turn_ended")
 		if succeeded {

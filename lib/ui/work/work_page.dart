@@ -93,6 +93,7 @@ class _WorkPageState extends State<WorkPage> {
   int _attachmentSeq = 0;
   WorkReasoningEffort? _effortBeforeUltra;
   final Set<String> _minimizedApprovalSessions = <String>{};
+  final Set<String> _compactingSessionIds = <String>{};
   String? _lastOpenedSessionId;
   int _lastHandledOpenRevision = -1;
   String? _pinBottomSessionId;
@@ -930,9 +931,22 @@ class _WorkPageState extends State<WorkPage> {
 
     switch (cmd.id) {
       case WorkSlashCommandId.compact:
+        if (controller != null && _compactingSessionIds.contains(controller.session.id)) {
+          if (mounted) {
+            toast(context, t('正在后台压缩 ${engine.shortName} 上下文…', 'Compacting ${engine.shortName} context…'));
+          }
+          return;
+        }
         final target = await _ensureActiveController(work);
         if (target == null) {
           if (mounted) toast(context, t('请先连接一个远端工作节点', 'Please connect a remote work node first'), error: true);
+          return;
+        }
+        final sid = target.session.id;
+        if (!_compactingSessionIds.add(sid)) {
+          if (mounted) {
+            toast(context, t('正在后台压缩 ${engine.shortName} 上下文…', 'Compacting ${engine.shortName} context…'));
+          }
           return;
         }
         if (mounted) toast(context, t('正在压缩 ${engine.shortName} 上下文…', 'Compacting ${engine.shortName} context…'));
@@ -940,15 +954,20 @@ class _WorkPageState extends State<WorkPage> {
           final res = await target.compactContext();
           if (mounted) {
             final isFallback = (res['mode']?.toString() ?? '').trim().toLowerCase() == 'turn_fallback';
+            final isAsync = res['async'] == true;
             toast(
               context,
               isFallback
                   ? t('已发送上下文压缩指令（当前引擎使用轮次回退）', 'Compaction dispatched via turn fallback')
+                  : isAsync
+                  ? t('正在后台压缩 ${engine.shortName} 上下文…', 'Compacting ${engine.shortName} context…')
                   : t('${engine.shortName} 上下文已压缩', '${engine.shortName} context compacted'),
             );
           }
         } catch (e) {
           if (mounted) toast(context, '$e', error: true);
+        } finally {
+          _compactingSessionIds.remove(sid);
         }
       case WorkSlashCommandId.review:
         await _openCodeReviewFlow(work, controller, args: invocation.args);
@@ -4946,11 +4965,12 @@ class _StickyCollapsibleHeaderDelegate extends SliverPersistentHeaderDelegate {
     final theme = Theme.of(context);
     const barRadius = BorderRadius.vertical(top: Radius.circular(16));
     final baseCanvas = theme.scaffoldBackgroundColor;
-    final fill = Color.alphaBlend(pinned ? glassColor : surfaceColor, baseCanvas);
+    final fill = pinned ? Color.alphaBlend(glassColor, baseCanvas) : surfaceColor;
 
     Widget bar = ClipRRect(
       key: ValueKey('sticky-header-$blockId'),
       borderRadius: barRadius,
+      clipBehavior: Clip.antiAlias,
       child: Container(
         height: _height,
         padding: const EdgeInsets.fromLTRB(11, 0, 8, 0),
@@ -5041,10 +5061,7 @@ class _StickyCollapsibleHeaderDelegate extends SliverPersistentHeaderDelegate {
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14),
-      child: MewReadableColumn(
-        maxWidth: kReadableWorkMaxWidth,
-        child: ColoredBox(color: baseCanvas, child: bar),
-      ),
+      child: MewReadableColumn(maxWidth: kReadableWorkMaxWidth, child: bar),
     );
   }
 

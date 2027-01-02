@@ -250,7 +250,7 @@ abstract final class WorkEventReducer {
 
         case 'tool.output_delta':
         case 'tool.delta':
-          final callId = asStr(p['call_id'] ?? p['callId'] ?? ev.itemId);
+          final callId = _extractCallId(ev);
           final chunk = asStr(p['chunk'] ?? p['delta'] ?? p['text']);
           final stream = asStr(p['stream'], 'stdout');
           final truncated = asBool(p['truncated']);
@@ -511,6 +511,25 @@ abstract final class WorkEventReducer {
       return '';
     }
     return asStr(raw).trim();
+  }
+
+  static String _extractCallId(WorkEvent ev, {String fallback = ''}) {
+    final p = ev.payload;
+    final item = asMap(p['item']);
+    for (final candidate in [
+      p['call_id'],
+      p['callId'],
+      p['tool_call_id'],
+      p['toolCallId'],
+      p['tool_use_id'],
+      p['id'],
+      item['id'],
+      ev.itemId,
+    ]) {
+      final s = asStr(candidate).trim();
+      if (s.isNotEmpty) return s;
+    }
+    return fallback;
   }
 
   static bool _isReadOnlyKind(String kind) {
@@ -889,6 +908,123 @@ class WorkEventReducerAccumulator {
     }
   }
 
+  void _finalizeOpenItems(
+    WorkEvent ev, {
+    required String toolStatus,
+    required bool isError,
+    bool ignoreTurnId = false,
+    String? excludeTurnId,
+  }) {
+    final targetTurnId = ignoreTurnId ? '' : (ev.turnId?.trim() ?? '');
+    final excludedTurn = excludeTurnId?.trim() ?? '';
+    final normalizedStatus = WorkToolCall.normalizeTerminalStatus(toolStatus, isError: isError);
+    final resolvedError =
+        isError ||
+        normalizedStatus == 'failed' ||
+        normalizedStatus == 'denied' ||
+        normalizedStatus == 'declined' ||
+        normalizedStatus == 'cancelled';
+
+    bool matchesTurn(String? entryTurnId) {
+      if (ignoreTurnId) return true;
+      final t = entryTurnId?.trim() ?? '';
+      if (excludedTurn.isNotEmpty) {
+        return t.isNotEmpty && t != excludedTurn;
+      }
+      if (targetTurnId.isEmpty) return true;
+      return t.isEmpty || t == targetTurnId;
+    }
+
+    for (var i = 0; i < _entries.length; i++) {
+      final current = _entries[i];
+      if (current is ToolCallEntry) {
+        final call = current.call;
+        if (!call.isRunning || !matchesTurn(call.turnId ?? current.turnId)) continue;
+        final completedAt = ev.tsMs >= call.startedAtMs ? ev.tsMs : call.startedAtMs;
+        final duration = call.durationMs ?? (completedAt - call.startedAtMs).clamp(0, 1 << 30);
+        _entries[i] = ToolCallEntry(
+          id: current.id,
+          turnId: current.turnId,
+          seq: current.seq,
+          tsMs: current.tsMs,
+          call: call.copyWith(
+            status: normalizedStatus,
+            isError: resolvedError,
+            durationMs: duration,
+            completedAtMs: call.completedAtMs ?? completedAt,
+          ),
+        );
+      } else if (current is ExplorationGroupEntry) {
+        if (!current.group.isRunning) continue;
+        var groupChanged = false;
+        var groupCompletedAt = current.group.completedAtMs;
+        final calls = <WorkToolCall>[];
+        for (final call in current.group.calls) {
+          if (call.isRunning && matchesTurn(call.turnId ?? current.turnId)) {
+            final completedAt = ev.tsMs >= call.startedAtMs ? ev.tsMs : call.startedAtMs;
+            final duration = call.durationMs ?? (completedAt - call.startedAtMs).clamp(0, 1 << 30);
+            calls.add(
+              call.copyWith(
+                status: normalizedStatus,
+                isError: resolvedError,
+                durationMs: duration,
+                completedAtMs: call.completedAtMs ?? completedAt,
+              ),
+            );
+            if (groupCompletedAt == null || completedAt > groupCompletedAt) {
+              groupCompletedAt = completedAt;
+            }
+            groupChanged = true;
+          } else {
+            calls.add(call);
+          }
+        }
+        if (groupChanged) {
+          _entries[i] = ExplorationGroupEntry(
+            id: current.id,
+            turnId: current.turnId,
+            seq: current.seq,
+            tsMs: current.tsMs,
+            group: WorkExplorationGroup(
+              id: current.group.id,
+              turnId: current.group.turnId,
+              calls: calls,
+              startedAtMs: current.group.startedAtMs,
+              completedAtMs: groupCompletedAt,
+            ),
+          );
+        }
+      } else if (current is ReasoningEntry) {
+        if (current.completed || !matchesTurn(current.turnId)) continue;
+        final completedAt = ev.tsMs >= current.tsMs ? ev.tsMs : current.tsMs;
+        _entries[i] = ReasoningEntry(
+          id: current.id,
+          turnId: current.turnId,
+          seq: current.seq,
+          tsMs: current.tsMs,
+          itemId: current.itemId,
+          text: current.text,
+          completed: true,
+          durationMs: current.durationMs ?? (completedAt - current.tsMs).clamp(0, 1 << 30),
+          reasoningEffort: current.reasoningEffort,
+        );
+      } else if (current is AssistantMessageEntry) {
+        if (current.completed || !matchesTurn(current.turnId)) continue;
+        _entries[i] = AssistantMessageEntry(
+          id: current.id,
+          turnId: current.turnId,
+          seq: current.seq,
+          tsMs: current.tsMs,
+          itemId: current.itemId,
+          text: current.text,
+          completed: true,
+          modelId: current.modelId,
+          reasoningEffort: current.reasoningEffort,
+        );
+      }
+    }
+  }
+
   /// Marks a locally cached approval as resolved without advancing [lastSeq],
   /// used to self-heal stale cards rejected by the daemon as no longer pending.
   bool evictStaleApproval(
@@ -975,9 +1111,12 @@ class WorkEventReducerAccumulator {
     switch (ev.type) {
       case 'session.snapshot_reset':
         final snapSession = asMap(p['session']);
-        final snapState = p['state'] ?? p['status'] ?? snapSession['state'] ?? snapSession['status'];
-        if (snapState != null) {
-          _sessionState = WorkSessionState.fromWire(snapState, _sessionState);
+        final rawSnapState = p['state'] ?? p['status'] ?? snapSession['state'] ?? snapSession['status'];
+        final authoritativeSnapState = rawSnapState != null
+            ? WorkSessionState.fromWire(rawSnapState, _sessionState)
+            : null;
+        if (authoritativeSnapState != null) {
+          _sessionState = authoritativeSnapState;
         }
         final snapSteps =
             p['plan_steps'] ??
@@ -1093,6 +1232,27 @@ class WorkEventReducerAccumulator {
           }
         }
 
+        if (authoritativeSnapState == WorkSessionState.idle || authoritativeSnapState == WorkSessionState.error) {
+          final isSnapError = authoritativeSnapState == WorkSessionState.error;
+          _sessionState = authoritativeSnapState!;
+          _expirePendingApprovals(
+            ev,
+            note: isSnapError ? 'Session entered error state' : 'Session returned to idle',
+            ignoreTurnId: true,
+          );
+          _finalizeActiveAgents(
+            ev,
+            status: isSnapError ? 'failed' : 'completed',
+            action: isSnapError ? 'Session error' : 'Turn completed',
+          );
+          _finalizeOpenItems(
+            ev,
+            toolStatus: isSnapError ? 'failed' : 'completed',
+            isError: isSnapError,
+            ignoreTurnId: true,
+          );
+        }
+
         // Preserve cumulative snapshot counters without double-counting recent_events usage.
         if (snapInput > _totalInputTokens) _totalInputTokens = snapInput;
         if (snapOutput > _totalOutputTokens) _totalOutputTokens = snapOutput;
@@ -1103,19 +1263,25 @@ class WorkEventReducerAccumulator {
       case 'session.state':
         _sessionState = WorkSessionState.fromWire(p['state'] ?? p['status'], _sessionState);
         if (_sessionState == WorkSessionState.idle || _sessionState == WorkSessionState.error) {
+          final isErr = _sessionState == WorkSessionState.error;
           _expirePendingApprovals(
             ev,
-            note: _sessionState == WorkSessionState.error ? 'Session entered error state' : 'Session returned to idle',
+            note: isErr ? 'Session entered error state' : 'Session returned to idle',
             ignoreTurnId: true,
           );
           _finalizeActiveAgents(
             ev,
-            status: _sessionState == WorkSessionState.error ? 'failed' : 'completed',
-            action: _sessionState == WorkSessionState.error ? 'Session error' : 'Turn completed',
+            status: isErr ? 'failed' : 'completed',
+            action: isErr ? 'Session error' : 'Turn completed',
           );
+          _finalizeOpenItems(ev, toolStatus: isErr ? 'failed' : 'completed', isError: isErr, ignoreTurnId: true);
         }
 
       case 'turn.started':
+        final startedTurnId = ev.turnId?.trim() ?? '';
+        if (startedTurnId.isNotEmpty) {
+          _finalizeOpenItems(ev, toolStatus: 'completed', isError: false, excludeTurnId: startedTurnId);
+        }
         _sessionState = WorkSessionState.running;
         final effort = asStr(p['reasoning_effort'] ?? p['reasoningEffort']).trim();
         if (effort.isNotEmpty) {
@@ -1186,6 +1352,7 @@ class WorkEventReducerAccumulator {
           status: isFailed ? 'failed' : 'completed',
           action: isFailed ? 'Turn failed' : 'Turn completed',
         );
+        _finalizeOpenItems(ev, toolStatus: isFailed ? 'failed' : 'completed', isError: isFailed);
         if (isFailed) {
           _sessionState = WorkSessionState.error;
           if (errMsg.isNotEmpty) {
@@ -1209,6 +1376,7 @@ class WorkEventReducerAccumulator {
         _clearRetrying(ev.turnId);
         _expirePendingApprovals(ev, note: 'Turn interrupted');
         _finalizeActiveAgents(ev, status: 'cancelled', action: 'Interrupted');
+        _finalizeOpenItems(ev, toolStatus: 'cancelled', isError: true);
         if (_sessionState == WorkSessionState.running ||
             _sessionState == WorkSessionState.waitingApproval ||
             _sessionState == WorkSessionState.waitingInput) {
@@ -1233,6 +1401,7 @@ class WorkEventReducerAccumulator {
         _clearRetrying(ev.turnId);
         _expirePendingApprovals(ev, note: 'Turn failed');
         _finalizeActiveAgents(ev, status: 'failed', action: 'Turn failed');
+        _finalizeOpenItems(ev, toolStatus: 'failed', isError: true);
         _sessionState = WorkSessionState.error;
         final turnMap = asMap(p['turn']);
         var msg = WorkEventReducer._extractErrorMessage(p['error']);
@@ -1406,7 +1575,7 @@ class WorkEventReducerAccumulator {
         }
 
       case 'tool.started':
-        final callId = asStr(p['call_id'] ?? p['callId'] ?? ev.itemId, ev.eventId);
+        final callId = WorkEventReducer._extractCallId(ev, fallback: ev.eventId);
         final kind = asStr(p['kind'] ?? p['category'], 'shell');
         final defaultRisk = WorkEventReducer._isReadOnlyKind(kind) ? WorkRiskLevel.l0 : WorkRiskLevel.l1;
         final riskLevel = p['risk_level'] != null || p['riskLevel'] != null
@@ -1482,7 +1651,7 @@ class WorkEventReducerAccumulator {
 
       case 'tool.output_delta':
       case 'tool.delta':
-        final callId = asStr(p['call_id'] ?? p['callId'] ?? ev.itemId);
+        final callId = WorkEventReducer._extractCallId(ev);
         final chunk = asStr(p['chunk'] ?? p['delta'] ?? p['text']);
         final stream = asStr(p['stream'], 'stdout');
         final truncated = asBool(p['truncated']);
@@ -1497,15 +1666,17 @@ class WorkEventReducerAccumulator {
       case 'tool.done':
         final itemType = asStr(asMap(p['item'])['type']).trim().toLowerCase();
         if (itemType == 'usermessage' || itemType == 'user_message') break;
-        final callId = asStr(p['call_id'] ?? p['callId'] ?? ev.itemId);
+        final callId = WorkEventReducer._extractCallId(ev);
         final exitCode = asIntOrNull(p['exit_code'] ?? p['exitCode']);
-        final rawStatus = asStr(p['status']).trim().toLowerCase();
-        final isError = asBool(p['is_error'] ?? p['isError']) || (exitCode != null && exitCode != 0);
-        final isTerminalNonFailed =
-            rawStatus == 'denied' || rawStatus == 'declined' || rawStatus == 'cancelled' || rawStatus == 'canceled';
-        final status = isError
-            ? (isTerminalNonFailed ? rawStatus : 'failed')
-            : (rawStatus.isNotEmpty ? rawStatus : 'completed');
+        final rawStatus = asStr(p['status']);
+        final explicitOrExitError = asBool(p['is_error'] ?? p['isError']) || (exitCode != null && exitCode != 0);
+        final status = WorkToolCall.normalizeTerminalStatus(rawStatus, isError: explicitOrExitError);
+        final isError =
+            explicitOrExitError ||
+            status == 'failed' ||
+            status == 'denied' ||
+            status == 'declined' ||
+            status == 'cancelled';
         final durationMs = asIntOrNull(p['duration_ms'] ?? p['durationMs']);
         final summary = asStrOrNull(p['summary']);
         final fullOutput = asStrOrNull(p['output']);

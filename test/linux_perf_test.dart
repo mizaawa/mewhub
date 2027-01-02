@@ -108,34 +108,90 @@ void main() {
       }
     });
 
-    testWidgets('MewShadows collapses multi-layer blurs into single tight shadow on Linux', (tester) async {
+    testWidgets('MewShadows omits soft blurs and keeps tight single-pass shadows on Linux and reduced motion', (
+      tester,
+    ) async {
       try {
         debugDefaultTargetPlatformOverride = TargetPlatform.linux;
 
-        late List<BoxShadow> soft;
-        late List<BoxShadow> popover;
-        late List<BoxShadow> floating;
+        late List<BoxShadow> lightSoft;
+        late List<BoxShadow> lightPopover;
+        late List<BoxShadow> lightFloating;
+        late List<BoxShadow> darkSoft;
+        late List<BoxShadow> darkPopover;
+        late List<BoxShadow> darkFloating;
 
         await tester.pumpWidget(
           MaterialApp(
             theme: MewTheme.light(0),
             home: Builder(
               builder: (context) {
-                soft = MewShadows.soft(context);
-                popover = MewShadows.popover(context);
-                floating = MewShadows.floating(context);
+                lightSoft = MewShadows.soft(context);
+                lightPopover = MewShadows.popover(context);
+                lightFloating = MewShadows.floating(context);
                 return const SizedBox.shrink();
               },
             ),
           ),
         );
 
-        expect(soft, hasLength(1));
-        expect(soft.first.blurRadius, lessThanOrEqualTo(8));
-        expect(popover, hasLength(1));
-        expect(popover.first.blurRadius, lessThanOrEqualTo(16));
-        expect(floating, hasLength(1));
-        expect(floating.first.blurRadius, lessThanOrEqualTo(12));
+        expect(lightSoft, isEmpty);
+        expect(lightPopover, hasLength(1));
+        expect(lightPopover.first.blurRadius, lessThanOrEqualTo(10));
+        expect(lightFloating, hasLength(1));
+        expect(lightFloating.first.blurRadius, lessThanOrEqualTo(8));
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: MewTheme.dark(0),
+            home: Builder(
+              builder: (context) {
+                darkSoft = MewShadows.soft(context);
+                darkPopover = MewShadows.popover(context);
+                darkFloating = MewShadows.floating(context);
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        );
+
+        expect(darkSoft, isEmpty);
+        expect(darkPopover, hasLength(1));
+        expect(darkPopover.first.blurRadius, lessThanOrEqualTo(10));
+        expect(darkFloating, hasLength(1));
+        expect(darkFloating.first.blurRadius, lessThanOrEqualTo(8));
+
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        late List<BoxShadow> androidLightSoft;
+        late List<BoxShadow> androidReducedSoft;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: MewTheme.light(0),
+            home: Builder(
+              builder: (context) {
+                androidLightSoft = MewShadows.soft(context);
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        );
+        expect(androidLightSoft, hasLength(2));
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: MewTheme.light(0),
+            home: MediaQuery(
+              data: const MediaQueryData(disableAnimations: true),
+              child: Builder(
+                builder: (context) {
+                  androidReducedSoft = MewShadows.soft(context);
+                  return const SizedBox.shrink();
+                },
+              ),
+            ),
+          ),
+        );
+        expect(androidReducedSoft, isEmpty);
       } finally {
         debugDefaultTargetPlatformOverride = null;
       }
@@ -310,14 +366,75 @@ void main() {
   });
 
   group('Linux runner and packaging configuration', () {
-    test('my_application.cc configures SSD, app-paintable, opaque region, and Impeller policy', () {
-      final runnerSource = File('linux/runner/my_application.cc').readAsStringSync();
-      expect(runnerSource, contains('gtk_window_set_decorated(window, TRUE)'));
-      expect(runnerSource, isNot(contains('gtk_window_set_titlebar(')));
-      expect(runnerSource, contains('fl_dart_project_set_enable_impeller'));
-      expect(runnerSource, contains('gtk_widget_set_app_paintable'));
-      expect(runnerSource, contains('gdk_window_set_opaque_region'));
-      expect(runnerSource, contains('GTK_CSD'));
+    test(
+      'my_application.cc configures SSD, app-paintable, opaque region, scale-factor/map hints, and vsync policy',
+      () {
+        final runnerSource = File('linux/runner/my_application.cc').readAsStringSync();
+        expect(runnerSource, contains('gtk_window_set_decorated(window, TRUE)'));
+        expect(runnerSource, isNot(contains('gtk_window_set_titlebar(')));
+        expect(runnerSource, contains('fl_dart_project_set_enable_impeller'));
+        expect(runnerSource, contains('gtk_widget_set_app_paintable'));
+        expect(runnerSource, contains('gdk_window_set_opaque_region'));
+        expect(runnerSource, contains('GTK_CSD'));
+        expect(runnerSource, contains('window_scale_factor_cb'));
+        expect(runnerSource, contains('notify::scale-factor'));
+        expect(runnerSource, contains('window_map_event_cb'));
+        expect(runnerSource, contains('map-event'));
+        expect(runnerSource, contains('vblank_mode'));
+        expect(runnerSource, contains('__GL_SYNC_TO_VBLANK'));
+        expect(runnerSource, contains('MEWHUB_LINUX_VSYNC'));
+      },
+    );
+
+    testWidgets('MewCard skips AnimatedScale on Linux and keeps it on Android', (tester) async {
+      try {
+        debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: MewTheme.light(0),
+            home: Scaffold(
+              body: MewCard(onTap: () {}, child: const Text('Card Linux')),
+            ),
+          ),
+        );
+        expect(find.descendant(of: find.byType(MewCard), matching: find.byType(AnimatedScale)), findsNothing);
+
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: MewTheme.light(0),
+            home: Scaffold(
+              body: MewCard(onTap: () {}, child: const Text('Card Android')),
+            ),
+          ),
+        );
+        expect(find.descendant(of: find.byType(MewCard), matching: find.byType(AnimatedScale)), findsOneWidget);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+
+    testWidgets('AmbientBackground on Linux desktop uses static gradient inside RepaintBoundary', (tester) async {
+      try {
+        debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: MewTheme.light(0),
+            home: const AmbientBackground(child: Text('Body')),
+          ),
+        );
+        expect(
+          find.descendant(of: find.byType(AmbientBackground), matching: find.byType(RepaintBoundary)),
+          findsOneWidget,
+        );
+        expect(find.descendant(of: find.byType(AmbientBackground), matching: find.byType(CustomPaint)), findsNothing);
+        expect(
+          find.descendant(of: find.byType(AmbientBackground), matching: find.byType(AnimatedBuilder)),
+          findsNothing,
+        );
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
     });
 
     test('mewhub.desktop matches Wayland app_id and provides X11 compatibility action', () {
@@ -327,93 +444,143 @@ void main() {
       expect(desktop, contains('Exec=mewhub --x11 %U'));
     });
 
-    test('mewhub-launch.sh configures KDE Plasma CSD, backend/renderer overrides, and safe Wayland fallback', () async {
-      final tempDir = await Directory.systemTemp.createTemp('mewhub_launch_test_');
-      addTearDown(() async {
-        if (await tempDir.exists()) {
-          await tempDir.delete(recursive: true);
-        }
-      });
+    test(
+      'mewhub-launch.sh configures KDE Plasma CSD, Wayland vsync, backend/renderer overrides, and safe fallback',
+      () async {
+        final tempDir = await Directory.systemTemp.createTemp('mewhub_launch_test_');
+        addTearDown(() async {
+          if (await tempDir.exists()) {
+            await tempDir.delete(recursive: true);
+          }
+        });
 
-      final launcherSrc = File('linux/packaging/mewhub-launch.sh');
-      final launcherCopy = File('${tempDir.path}/mewhub');
-      await launcherSrc.copy(launcherCopy.path);
-      await Process.run('chmod', ['0755', launcherCopy.path]);
+        final launcherSrc = File('linux/packaging/mewhub-launch.sh');
+        final launcherCopy = File('${tempDir.path}/mewhub');
+        await launcherSrc.copy(launcherCopy.path);
+        await Process.run('chmod', ['0755', launcherCopy.path]);
 
-      final bundleDir = Directory('${tempDir.path}/bundle');
-      await bundleDir.create(recursive: true);
-      final mockBin = File('${bundleDir.path}/mewhub');
-      await mockBin.writeAsString('''#!/usr/bin/env bash
+        final bundleDir = Directory('${tempDir.path}/bundle');
+        await bundleDir.create(recursive: true);
+        final mockBin = File('${bundleDir.path}/mewhub');
+        await mockBin.writeAsString('''#!/usr/bin/env bash
 echo "GDK_BACKEND=\${GDK_BACKEND:-}"
 echo "GTK_CSD=\${GTK_CSD:-}"
 echo "MEWHUB_LINUX_IMPELLER=\${MEWHUB_LINUX_IMPELLER:-}"
+echo "vblank_mode=\${vblank_mode:-}"
+echo "__GL_SYNC_TO_VBLANK=\${__GL_SYNC_TO_VBLANK:-}"
 echo "ARGS=\$*"
 if [ "\${MOCK_CRASH_WAYLAND:-0}" = "1" ] && [ -z "\${GDK_BACKEND:-}" ]; then
   exit 139
 fi
 exit 0
 ''');
-      await Process.run('chmod', ['0755', mockBin.path]);
+        await Process.run('chmod', ['0755', mockBin.path]);
 
-      // 1. KDE Plasma Wayland default: sets GTK_CSD=0, keeps native Wayland (GDK_BACKEND unset).
-      final kdeWayland = await Process.run(
-        launcherCopy.path,
-        ['--foo'],
-        environment: {'WAYLAND_DISPLAY': 'wayland-0', 'DISPLAY': ':0', 'XDG_CURRENT_DESKTOP': 'KDE'},
-        includeParentEnvironment: false,
-      );
-      expect(kdeWayland.exitCode, 0, reason: kdeWayland.stderr.toString());
-      expect(kdeWayland.stdout.toString(), contains('GDK_BACKEND=\n'));
-      expect(kdeWayland.stdout.toString(), contains('GTK_CSD=0\n'));
-      expect(kdeWayland.stdout.toString(), contains('ARGS=--foo\n'));
+        // 1. KDE Plasma Wayland default: sets GTK_CSD=0, disables driver double-vsync, keeps native Wayland.
+        final kdeWayland = await Process.run(
+          launcherCopy.path,
+          ['--foo'],
+          environment: {'WAYLAND_DISPLAY': 'wayland-0', 'DISPLAY': ':0', 'XDG_CURRENT_DESKTOP': 'KDE'},
+          includeParentEnvironment: false,
+        );
+        expect(kdeWayland.exitCode, 0, reason: kdeWayland.stderr.toString());
+        expect(kdeWayland.stdout.toString(), contains('GDK_BACKEND=\n'));
+        expect(kdeWayland.stdout.toString(), contains('GTK_CSD=0\n'));
+        expect(kdeWayland.stdout.toString(), contains('vblank_mode=0\n'));
+        expect(kdeWayland.stdout.toString(), contains('__GL_SYNC_TO_VBLANK=0\n'));
+        expect(kdeWayland.stdout.toString(), contains('ARGS=--foo\n'));
 
-      // 2. Explicit user overrides win (--x11, --impeller, explicit GTK_CSD=1).
-      final explicitOverride = await Process.run(
-        launcherCopy.path,
-        ['--x11', '--impeller', 'hello'],
-        environment: {'WAYLAND_DISPLAY': 'wayland-0', 'DISPLAY': ':0', 'XDG_CURRENT_DESKTOP': 'KDE', 'GTK_CSD': '1'},
-        includeParentEnvironment: false,
-      );
-      expect(explicitOverride.exitCode, 0);
-      expect(explicitOverride.stdout.toString(), contains('GDK_BACKEND=x11\n'));
-      expect(explicitOverride.stdout.toString(), contains('GTK_CSD=1\n'));
-      expect(explicitOverride.stdout.toString(), contains('MEWHUB_LINUX_IMPELLER=1\n'));
-      expect(explicitOverride.stdout.toString(), contains('ARGS=hello\n'));
+        // 2. Explicit user overrides win (--x11 skips Wayland vsync overrides, --impeller, explicit GTK_CSD=1).
+        final explicitOverride = await Process.run(
+          launcherCopy.path,
+          ['--x11', '--impeller', 'hello'],
+          environment: {'WAYLAND_DISPLAY': 'wayland-0', 'DISPLAY': ':0', 'XDG_CURRENT_DESKTOP': 'KDE', 'GTK_CSD': '1'},
+          includeParentEnvironment: false,
+        );
+        expect(explicitOverride.exitCode, 0);
+        expect(explicitOverride.stdout.toString(), contains('GDK_BACKEND=x11\n'));
+        expect(explicitOverride.stdout.toString(), contains('GTK_CSD=1\n'));
+        expect(explicitOverride.stdout.toString(), contains('MEWHUB_LINUX_IMPELLER=1\n'));
+        expect(explicitOverride.stdout.toString(), contains('vblank_mode=\n'));
+        expect(explicitOverride.stdout.toString(), contains('__GL_SYNC_TO_VBLANK=\n'));
+        expect(explicitOverride.stdout.toString(), contains('ARGS=hello\n'));
 
-      // 3. MEWHUB_LINUX_BACKEND=auto preserves native Wayland; explicit value overrides.
-      final autoBackend = await Process.run(
-        launcherCopy.path,
-        const [],
-        environment: {'WAYLAND_DISPLAY': 'wayland-0', 'XDG_CURRENT_DESKTOP': 'GNOME', 'MEWHUB_LINUX_BACKEND': 'auto'},
-        includeParentEnvironment: false,
-      );
-      expect(autoBackend.exitCode, 0);
-      expect(autoBackend.stdout.toString(), contains('GDK_BACKEND=\n'));
-      expect(autoBackend.stdout.toString(), contains('GTK_CSD=\n'));
+        // 3. Pure X11 session does NOT set Wayland driver vsync overrides.
+        final pureX11 = await Process.run(
+          launcherCopy.path,
+          const [],
+          environment: {'DISPLAY': ':0', 'XDG_SESSION_TYPE': 'x11', 'XDG_CURRENT_DESKTOP': 'KDE'},
+          includeParentEnvironment: false,
+        );
+        expect(pureX11.exitCode, 0);
+        expect(pureX11.stdout.toString(), contains('vblank_mode=\n'));
+        expect(pureX11.stdout.toString(), contains('__GL_SYNC_TO_VBLANK=\n'));
 
-      // 4. Wayland immediate crash (139) falls back once to XWayland when DISPLAY is available.
-      final fallback = await Process.run(
-        launcherCopy.path,
-        const [],
-        environment: {
-          'WAYLAND_DISPLAY': 'wayland-0',
-          'DISPLAY': ':0',
-          'XDG_CURRENT_DESKTOP': 'KDE',
-          'MOCK_CRASH_WAYLAND': '1',
-        },
-        includeParentEnvironment: false,
-      );
-      expect(fallback.exitCode, 0);
-      expect(fallback.stdout.toString(), contains('GDK_BACKEND=x11\n'));
+        // 4. MEWHUB_LINUX_VSYNC=1 and user-supplied driver env vars are preserved on Wayland.
+        final vsyncOptIn = await Process.run(
+          launcherCopy.path,
+          const [],
+          environment: {'WAYLAND_DISPLAY': 'wayland-0', 'MEWHUB_LINUX_VSYNC': '1'},
+          includeParentEnvironment: false,
+        );
+        expect(vsyncOptIn.exitCode, 0);
+        expect(vsyncOptIn.stdout.toString(), contains('vblank_mode=\n'));
+        expect(vsyncOptIn.stdout.toString(), contains('__GL_SYNC_TO_VBLANK=\n'));
 
-      // 5. Pure Wayland (no DISPLAY) does NOT blindly retry with GDK_BACKEND=x11.
-      final pureWaylandCrash = await Process.run(
-        launcherCopy.path,
-        const [],
-        environment: {'WAYLAND_DISPLAY': 'wayland-0', 'MOCK_CRASH_WAYLAND': '1'},
-        includeParentEnvironment: false,
-      );
-      expect(pureWaylandCrash.exitCode, 139);
-    }, skip: !Platform.isLinux);
+        final userDriverVars = await Process.run(
+          launcherCopy.path,
+          const [],
+          environment: {'WAYLAND_DISPLAY': 'wayland-0', 'vblank_mode': '2', '__GL_SYNC_TO_VBLANK': '1'},
+          includeParentEnvironment: false,
+        );
+        expect(userDriverVars.exitCode, 0);
+        expect(userDriverVars.stdout.toString(), contains('vblank_mode=2\n'));
+        expect(userDriverVars.stdout.toString(), contains('__GL_SYNC_TO_VBLANK=1\n'));
+
+        // 5. MEWHUB_LINUX_BACKEND=auto preserves native Wayland; explicit value overrides.
+        final autoBackend = await Process.run(
+          launcherCopy.path,
+          const [],
+          environment: {'WAYLAND_DISPLAY': 'wayland-0', 'XDG_CURRENT_DESKTOP': 'GNOME', 'MEWHUB_LINUX_BACKEND': 'auto'},
+          includeParentEnvironment: false,
+        );
+        expect(autoBackend.exitCode, 0);
+        expect(autoBackend.stdout.toString(), contains('GDK_BACKEND=\n'));
+        expect(autoBackend.stdout.toString(), contains('GTK_CSD=\n'));
+        expect(autoBackend.stdout.toString(), contains('vblank_mode=0\n'));
+        expect(autoBackend.stdout.toString(), contains('__GL_SYNC_TO_VBLANK=0\n'));
+
+        // 6. Wayland immediate crash (139) falls back once to XWayland and clears launcher-added vsync vars.
+        final fallback = await Process.run(
+          launcherCopy.path,
+          const [],
+          environment: {
+            'WAYLAND_DISPLAY': 'wayland-0',
+            'DISPLAY': ':0',
+            'XDG_CURRENT_DESKTOP': 'KDE',
+            'MOCK_CRASH_WAYLAND': '1',
+          },
+          includeParentEnvironment: false,
+        );
+        expect(fallback.exitCode, 0);
+        expect(fallback.stdout.toString(), contains('GDK_BACKEND=x11\n'));
+        expect(fallback.stdout.toString(), endsWith('ARGS=\n'));
+        final fallbackLines = fallback.stdout.toString().split('\n');
+        final x11Idx = fallbackLines.indexOf('GDK_BACKEND=x11');
+        expect(x11Idx, greaterThanOrEqualTo(0));
+        expect(fallbackLines.sublist(x11Idx), contains('vblank_mode='));
+        expect(fallbackLines.sublist(x11Idx), contains('__GL_SYNC_TO_VBLANK='));
+
+        // 7. Pure Wayland (no DISPLAY) does NOT blindly retry with GDK_BACKEND=x11.
+        final pureWaylandCrash = await Process.run(
+          launcherCopy.path,
+          const [],
+          environment: {'WAYLAND_DISPLAY': 'wayland-0', 'MOCK_CRASH_WAYLAND': '1'},
+          includeParentEnvironment: false,
+        );
+        expect(pureWaylandCrash.exitCode, 139);
+      },
+      skip: !Platform.isLinux,
+    );
   });
 }

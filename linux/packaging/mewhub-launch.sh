@@ -78,6 +78,38 @@ elif [ -n "$ENV_BACKEND" ] && [ "$ENV_BACKEND_LOWER" != "auto" ]; then
   export GDK_BACKEND="$ENV_BACKEND"
 fi
 
+# Under Wayland, Flutter's FlView/GtkGLArea + GTK3 GdkFrameClock already
+# synchronize presentation to wl_surface_frame callbacks. Leaving Mesa/NVIDIA
+# OpenGL swap-interval vsync enabled causes a second blocking vblank wait that
+# halves frame rate on KDE Plasma Wayland. Respect user overrides and
+# MEWHUB_LINUX_VSYNC=1, and skip when forcing X11 or running on pure X11.
+SESSION_TYPE_LOWER="$(printf '%s' "${XDG_SESSION_TYPE:-}" | tr '[:upper:]' '[:lower:]')"
+EFFECTIVE_BACKEND_LOWER="$(printf '%s' "${GDK_BACKEND:-}" | tr '[:upper:]' '[:lower:]')"
+EFFECTIVE_BACKEND_FIRST="${EFFECTIVE_BACKEND_LOWER%%,*}"
+EFFECTIVE_BACKEND_FIRST="${EFFECTIVE_BACKEND_FIRST#"${EFFECTIVE_BACKEND_FIRST%%[![:space:]]*}"}"
+EFFECTIVE_BACKEND_FIRST="${EFFECTIVE_BACKEND_FIRST%"${EFFECTIVE_BACKEND_FIRST##*[![:space:]]}"}"
+VSYNC_OVERRIDE_LOWER="$(printf '%s' "${MEWHUB_LINUX_VSYNC:-}" | tr '[:upper:]' '[:lower:]')"
+IS_WAYLAND_SESSION=0
+if [ -n "${WAYLAND_DISPLAY:-}" ] || [[ "$SESSION_TYPE_LOWER" == *wayland* ]]; then
+  IS_WAYLAND_SESSION=1
+fi
+VSYNC_REQUESTED=0
+case "$VSYNC_OVERRIDE_LOWER" in
+  1|true|yes|on) VSYNC_REQUESTED=1 ;;
+esac
+SET_WAYLAND_VBLANK_MODE=0
+SET_WAYLAND_GL_SYNC=0
+if [ "$IS_WAYLAND_SESSION" -eq 1 ] && [ "$EFFECTIVE_BACKEND_FIRST" != "x11" ] && [ "$VSYNC_REQUESTED" -eq 0 ]; then
+  if [ -z "${vblank_mode:-}" ]; then
+    export vblank_mode=0
+    SET_WAYLAND_VBLANK_MODE=1
+  fi
+  if [ -z "${__GL_SYNC_TO_VBLANK:-}" ]; then
+    export __GL_SYNC_TO_VBLANK=0
+    SET_WAYLAND_GL_SYNC=1
+  fi
+fi
+
 # Under Wayland (when no explicit backend override was requested), launch
 # natively and fall back once to XWayland if the process crashes immediately
 # with SIGABRT (134) or SIGSEGV (139) and an XWayland DISPLAY is available.
@@ -87,6 +119,12 @@ if [ -n "${WAYLAND_DISPLAY:-}" ] && [ -z "${GDK_BACKEND:-}" ]; then
   STATUS=$?
   if [ "$SECONDS" -lt 3 ] && { [ "$STATUS" -eq 134 ] || [ "$STATUS" -eq 139 ]; } && [ -n "${DISPLAY:-}" ]; then
     echo "Warning: MewHub exited with status $STATUS under Wayland within ${SECONDS}s; retrying once with GDK_BACKEND=x11." >&2
+    if [ "$SET_WAYLAND_VBLANK_MODE" -eq 1 ]; then
+      unset vblank_mode
+    fi
+    if [ "$SET_WAYLAND_GL_SYNC" -eq 1 ]; then
+      unset __GL_SYNC_TO_VBLANK
+    fi
     GDK_BACKEND=x11 exec "$BIN" ${ARGS[@]+"${ARGS[@]}"}
   fi
   exit "$STATUS"

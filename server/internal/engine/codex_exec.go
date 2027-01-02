@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -65,13 +67,23 @@ func (a *CodexExecAdapter) StartWorker(_ context.Context, cfg LaunchConfig, cb C
 	return &codexExecWorker{cfg: cfg, cb: cb}, nil
 }
 
+type codexExecActiveTool struct {
+	callID    string
+	kind      string
+	name      string
+	startedAt time.Time
+}
+
 type codexExecWorker struct {
-	cfg      LaunchConfig
-	cb       Callbacks
-	mu       sync.Mutex
-	threadID string
-	cmd      *exec.Cmd
-	cancel   context.CancelFunc
+	cfg            LaunchConfig
+	cb             Callbacks
+	mu             sync.Mutex
+	threadID       string
+	activeTurnID   string
+	activeTools    map[string]codexExecActiveTool
+	completedTools map[string]bool
+	cmd            *exec.Cmd
+	cancel         context.CancelFunc
 }
 
 func (w *codexExecWorker) EngineID() string { return EngineCodexExec }
@@ -106,6 +118,200 @@ func (w *codexExecWorker) ResumeThread(_ context.Context, threadID string) error
 
 func (w *codexExecWorker) ForkThread(_ context.Context, _ string) (string, error) {
 	return "", errors.New("thread fork unsupported in codex-exec mode")
+}
+
+func isCodexExecNonToolItemType(itemType string) bool {
+	switch strings.ToLower(strings.TrimSpace(itemType)) {
+	case "agent_message", "agentmessage", "reasoning",
+		"user_message", "usermessage",
+		"hook_prompt", "hookprompt",
+		"context_compaction", "contextcompaction":
+		return true
+	default:
+		return false
+	}
+}
+
+func (w *codexExecWorker) recordActiveTool(callID, kind, name string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if callID != "" && w.completedTools != nil && w.completedTools[callID] {
+		return false
+	}
+	if w.activeTools == nil {
+		w.activeTools = make(map[string]codexExecActiveTool)
+	}
+	if callID != "" {
+		w.activeTools[callID] = codexExecActiveTool{
+			callID:    callID,
+			kind:      kind,
+			name:      name,
+			startedAt: time.Now(),
+		}
+	}
+	return true
+}
+
+func (w *codexExecWorker) finishActiveTool(callID string) (codexExecActiveTool, bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	var tool codexExecActiveTool
+	var had bool
+	if callID != "" && w.activeTools != nil {
+		tool, had = w.activeTools[callID]
+		delete(w.activeTools, callID)
+	}
+	if callID != "" {
+		if w.completedTools == nil || len(w.completedTools) > 1024 {
+			w.completedTools = make(map[string]bool)
+		}
+		w.completedTools[callID] = true
+	}
+	return tool, had
+}
+
+func (w *codexExecWorker) flushActiveTools(turnID, status string, isErr bool) {
+	w.mu.Lock()
+	if len(w.activeTools) == 0 {
+		w.mu.Unlock()
+		return
+	}
+	pending := make([]codexExecActiveTool, 0, len(w.activeTools))
+	for callID, tool := range w.activeTools {
+		pending = append(pending, tool)
+		delete(w.activeTools, callID)
+		if callID != "" {
+			if w.completedTools == nil || len(w.completedTools) > 1024 {
+				w.completedTools = make(map[string]bool)
+			}
+			w.completedTools[callID] = true
+		}
+	}
+	w.mu.Unlock()
+
+	sort.Slice(pending, func(i, j int) bool {
+		if !pending[i].startedAt.Equal(pending[j].startedAt) {
+			return pending[i].startedAt.Before(pending[j].startedAt)
+		}
+		return pending[i].callID < pending[j].callID
+	})
+	normStatus := normalizeTerminalToolStatus(status, isErr)
+	for _, tool := range pending {
+		payload := map[string]any{
+			"call_id":  tool.callID,
+			"kind":     tool.kind,
+			"status":   normStatus,
+			"is_error": isErr,
+		}
+		if tool.name != "" {
+			payload["name"] = tool.name
+		}
+		if !tool.startedAt.IsZero() {
+			payload["duration_ms"] = time.Since(tool.startedAt).Milliseconds()
+		}
+		w.emit(protocol.EventToolCompleted, turnID, tool.callID, payload)
+	}
+}
+
+func (w *codexExecWorker) handleExecLine(turnID string, raw map[string]any) {
+	evType := firstString(raw, "type")
+	switch evType {
+	case "thread.started":
+		if newTID := firstString(raw, "thread_id", "threadId"); newTID != "" {
+			w.mu.Lock()
+			w.threadID = newTID
+			w.mu.Unlock()
+		}
+	case "item.started":
+		item, _ := raw["item"].(map[string]any)
+		if item == nil {
+			return
+		}
+		it := firstString(item, "type")
+		iid := firstString(item, "id", "callId", "call_id", "toolCallId")
+		if IsCollabItemType(it) {
+			w.emit(protocol.EventAgentSpawned, turnID, iid, BuildCollabAgentPayload(w.cfg.SessionID, turnID, iid, item, "running"))
+		} else if !isCodexExecNonToolItemType(it) {
+			kind := mapCodexItemKind(it)
+			name := firstString(item, "tool", "name", "type")
+			if !w.recordActiveTool(iid, kind, name) {
+				return
+			}
+			w.emit(protocol.EventToolStarted, turnID, iid, map[string]any{
+				"call_id":      iid,
+				"kind":         kind,
+				"title":        firstString(item, "command", "tool", "title", "query", "path", "review", "type"),
+				"args_preview": firstString(item, "command", "query", "path", "review"),
+				"item":         item,
+			})
+		}
+	case "item.completed":
+		item, _ := raw["item"].(map[string]any)
+		if item == nil {
+			item = raw
+		}
+		it := firstString(item, "type")
+		iid := firstString(item, "id", "callId", "call_id", "toolCallId")
+		lowerType := strings.ToLower(strings.TrimSpace(it))
+		if IsCollabItemType(it) {
+			st := strings.ToLower(firstString(item, "status"))
+			if st == "failed" || st == "error" || st == "cancelled" || st == "canceled" {
+				w.emit(protocol.EventAgentFailed, turnID, iid, BuildCollabAgentPayload(w.cfg.SessionID, turnID, iid, item, normalizeTerminalToolStatus(st, true)))
+			} else {
+				w.emit(protocol.EventAgentCompleted, turnID, iid, BuildCollabAgentPayload(w.cfg.SessionID, turnID, iid, item, "completed"))
+			}
+		} else if lowerType == "agent_message" || lowerType == "agentmessage" {
+			w.emit(protocol.EventMessageCompleted, turnID, iid, map[string]any{"text": firstString(item, "text")})
+		} else if lowerType == "reasoning" {
+			w.emit(protocol.EventReasoningCompleted, turnID, iid, map[string]any{"text": firstString(item, "text")})
+		} else if lowerType == "user_message" || lowerType == "usermessage" || lowerType == "hook_prompt" || lowerType == "hookprompt" {
+			return
+		} else if lowerType == "context_compaction" || lowerType == "contextcompaction" {
+			w.emit(protocol.EventSystemNotice, turnID, iid, map[string]any{
+				"severity": "info",
+				"code":     "context_compacted",
+				"message":  "Context compacted.",
+			})
+		} else {
+			tool, hadActive := w.finishActiveTool(iid)
+			rawStatus := firstString(item, "status")
+			exitCode, hasExitCode := int64FromMapAny(item, "exitCode", "exit_code")
+			isErr := isToolFailureStatus(rawStatus) || (hasExitCode && exitCode != 0)
+			status := normalizeTerminalToolStatus(rawStatus, isErr)
+			kind := mapCodexItemKind(it)
+			if kind == "tool" && tool.kind != "" {
+				kind = tool.kind
+			}
+			payload := map[string]any{
+				"call_id":  iid,
+				"kind":     kind,
+				"status":   status,
+				"is_error": isErr,
+				"output":   firstString(item, "aggregatedOutput", "output"),
+				"item":     item,
+			}
+			if hasExitCode {
+				payload["exit_code"] = exitCode
+			}
+			if hadActive && !tool.startedAt.IsZero() {
+				payload["duration_ms"] = time.Since(tool.startedAt).Milliseconds()
+			}
+			w.emit(protocol.EventToolCompleted, turnID, iid, payload)
+		}
+	case "turn.completed":
+		if usage, ok := raw["usage"].(map[string]any); ok {
+			w.emit(protocol.EventUsageMetrics, turnID, "", usage)
+		}
+	case "error":
+		sev := firstString(raw, "severity")
+		if sev == "" {
+			sev = "error"
+		}
+		w.emit(protocol.EventSystemNotice, turnID, "", map[string]any{
+			"severity": sev,
+			"message":  firstString(raw, "message"),
+		})
+	}
 }
 
 func (w *codexExecWorker) StartTurn(ctx context.Context, req TurnRequest) (string, error) {
@@ -175,6 +381,9 @@ func (w *codexExecWorker) StartTurn(ctx context.Context, req TurnRequest) (strin
 	w.mu.Lock()
 	w.cmd = cmd
 	w.cancel = cancel
+	w.activeTurnID = turnID
+	w.activeTools = make(map[string]codexExecActiveTool)
+	w.completedTools = make(map[string]bool)
 	w.mu.Unlock()
 
 	w.emit(protocol.EventTurnStarted, turnID, "", map[string]any{"prompt": req.Prompt})
@@ -192,68 +401,24 @@ func (w *codexExecWorker) StartTurn(ctx context.Context, req TurnRequest) (strin
 			if err := json.Unmarshal([]byte(line), &raw); err != nil {
 				continue
 			}
-			evType := firstString(raw, "type")
-			switch evType {
-			case "thread.started":
-				if newTID := firstString(raw, "thread_id", "threadId"); newTID != "" {
-					w.mu.Lock()
-					w.threadID = newTID
-					w.mu.Unlock()
-				}
-			case "item.started":
-				item, _ := raw["item"].(map[string]any)
-				it := firstString(item, "type")
-				iid := firstString(item, "id")
-				if IsCollabItemType(it) {
-					w.emit(protocol.EventAgentSpawned, turnID, iid, BuildCollabAgentPayload(w.cfg.SessionID, turnID, iid, item, "running"))
-				} else {
-					w.emit(protocol.EventToolStarted, turnID, iid, item)
-				}
-			case "item.completed":
-				item, _ := raw["item"].(map[string]any)
-				if item == nil {
-					item = raw
-				}
-				it := firstString(item, "type")
-				iid := firstString(item, "id")
-				if IsCollabItemType(it) {
-					st := strings.ToLower(firstString(item, "status"))
-					if st == "failed" || st == "error" || st == "cancelled" {
-						w.emit(protocol.EventAgentFailed, turnID, iid, BuildCollabAgentPayload(w.cfg.SessionID, turnID, iid, item, st))
-					} else {
-						w.emit(protocol.EventAgentCompleted, turnID, iid, BuildCollabAgentPayload(w.cfg.SessionID, turnID, iid, item, "completed"))
-					}
-				} else if it == "agent_message" || it == "agentMessage" {
-					w.emit(protocol.EventMessageCompleted, turnID, iid, map[string]any{"text": firstString(item, "text")})
-				} else if it == "reasoning" {
-					w.emit(protocol.EventReasoningCompleted, turnID, iid, map[string]any{"text": firstString(item, "text")})
-				} else {
-					w.emit(protocol.EventToolCompleted, turnID, iid, item)
-				}
-			case "turn.completed":
-				if usage, ok := raw["usage"].(map[string]any); ok {
-					w.emit(protocol.EventUsageMetrics, turnID, "", usage)
-				}
-			case "error":
-				sev := firstString(raw, "severity")
-				if sev == "" {
-					sev = "error"
-				}
-				w.emit(protocol.EventSystemNotice, turnID, "", map[string]any{
-					"severity": sev,
-					"message":  firstString(raw, "message"),
-				})
-			}
+			w.handleExecLine(turnID, raw)
 		}
 		err := cmd.Wait()
 		w.mu.Lock()
-		w.cmd = nil
-		w.cancel = nil
+		if w.cmd == cmd {
+			w.cmd = nil
+			w.cancel = nil
+		}
+		if w.activeTurnID == turnID {
+			w.activeTurnID = ""
+		}
 		w.mu.Unlock()
 
 		if err != nil {
+			w.flushActiveTools(turnID, "failed", true)
 			w.emit(protocol.EventTurnFailed, turnID, "", map[string]any{"error": err.Error()})
 		} else {
+			w.flushActiveTools(turnID, "completed", false)
 			w.emit(protocol.EventTurnCompleted, turnID, "", map[string]any{"status": "completed"})
 		}
 	}()
@@ -270,6 +435,10 @@ func (w *codexExecWorker) InterruptTurn(_ context.Context, turnID string) error 
 	w.mu.Lock()
 	cmd := w.cmd
 	cancel := w.cancel
+	if turnID == "" {
+		turnID = w.activeTurnID
+	}
+	w.activeTurnID = ""
 	w.mu.Unlock()
 	if cancel != nil {
 		cancel()
@@ -277,6 +446,7 @@ func (w *codexExecWorker) InterruptTurn(_ context.Context, turnID string) error 
 	if cmd != nil && cmd.Process != nil {
 		_ = sandbox.KillProcessGroup(cmd.Process.Pid, 1000)
 	}
+	w.flushActiveTools(turnID, "cancelled", true)
 	w.emit(protocol.EventTurnInterrupted, turnID, "", map[string]any{"reason": "user_interrupt"})
 	return nil
 }

@@ -44,6 +44,7 @@ var (
 	_ AgentEngineAdapter        = (*ClaudeCodeAdapter)(nil)
 	_ Worker                    = (*claudeCodeWorker)(nil)
 	_ CompactableWorker         = (*claudeCodeWorker)(nil)
+	_ AsyncCompactableWorker    = (*claudeCodeWorker)(nil)
 	_ ReviewableWorker          = (*claudeCodeWorker)(nil)
 	_ ReviewTargetWorker        = (*claudeCodeWorker)(nil)
 	_ ShellWorker               = (*claudeCodeWorker)(nil)
@@ -261,6 +262,7 @@ func (a *claudePendingApproval) deliver(out claudeApprovalOutcome) bool {
 type claudeToolMeta struct {
 	name          string
 	kind          string
+	msgID         string
 	isSubagent    bool
 	isPlanTool    bool
 	parentAgentID string
@@ -285,13 +287,15 @@ type claudeStreamState struct {
 	sawCompactBoundary    bool
 	suppressCompactNotice bool
 	activeTools           map[string]claudeToolMeta
+	completedTools        map[string]bool
 }
 
 func newClaudeStreamState() *claudeStreamState {
 	return &claudeStreamState{
-		blockKinds:   make(map[int]string),
-		blockItemIDs: make(map[int]string),
-		activeTools:  make(map[string]claudeToolMeta),
+		blockKinds:     make(map[int]string),
+		blockItemIDs:   make(map[int]string),
+		activeTools:    make(map[string]claudeToolMeta),
+		completedTools: make(map[string]bool),
 	}
 }
 
@@ -363,6 +367,8 @@ func (w *claudeCodeWorker) ForkThread(_ context.Context, threadID string) (strin
 type claudeTurnOptions struct {
 	ephemeralPolicy       bool
 	suppressCompactNotice bool
+	isCompact             bool
+	timeout               time.Duration
 }
 
 func isClaudeUltraCodeMode(executionTier, reasoningEffort string) bool {
@@ -518,7 +524,13 @@ func (w *claudeCodeWorker) startTurnInternal(_ context.Context, req TurnRequest,
 		prompt:            req.Prompt,
 	})
 
-	runCtx, cancel := context.WithCancel(context.Background())
+	var runCtx context.Context
+	var cancel context.CancelFunc
+	if opts.timeout > 0 {
+		runCtx, cancel = context.WithTimeout(context.Background(), opts.timeout)
+	} else {
+		runCtx, cancel = context.WithCancel(context.Background())
+	}
 	turn := &claudeActiveTurn{
 		turnID:          turnID,
 		effectivePolicy: effectivePolicy,
@@ -946,6 +958,7 @@ func (w *claudeCodeWorker) runTurnLoop(
 		restoreEphemeral()
 
 		if interrupted {
+			w.flushActiveTools(turn.turnID, state, "cancelled", true)
 			if !alreadyEmittedInterrupt {
 				w.emit(protocol.EventTurnInterrupted, turn.turnID, "", map[string]any{"reason": "user_interrupt"})
 			}
@@ -957,6 +970,22 @@ func (w *claudeCodeWorker) runTurnLoop(
 			})
 		}
 		if sawResult && termType != "" {
+			switch termType {
+			case protocol.EventTurnFailed:
+				w.flushActiveTools(turn.turnID, state, "failed", true)
+			case protocol.EventTurnInterrupted:
+				w.flushActiveTools(turn.turnID, state, "cancelled", true)
+			default:
+				w.flushActiveTools(turn.turnID, state, "completed", false)
+				if opts.isCompact && !state.sawCompactBoundary {
+					state.sawCompactBoundary = true
+					w.emit(protocol.EventSystemNotice, turn.turnID, "", map[string]any{
+						"severity": "info",
+						"code":     "context_compacted",
+						"message":  "Context compacted.",
+					})
+				}
+			}
 			w.emit(termType, turn.turnID, "", termPayload)
 			return
 		}
@@ -969,12 +998,22 @@ func (w *claudeCodeWorker) runTurnLoop(
 			turn.isErrorResult = true
 			turn.resultErrMsg = errMsg
 			w.mu.Unlock()
+			w.flushActiveTools(turn.turnID, state, "failed", true)
 			w.emit(protocol.EventTurnFailed, turn.turnID, "", map[string]any{
 				"error":   errMsg,
 				"message": errMsg,
 				"status":  "failed",
 			})
 		} else {
+			w.flushActiveTools(turn.turnID, state, "completed", false)
+			if opts.isCompact && !state.sawCompactBoundary {
+				state.sawCompactBoundary = true
+				w.emit(protocol.EventSystemNotice, turn.turnID, "", map[string]any{
+					"severity": "info",
+					"code":     "context_compacted",
+					"message":  "Context compacted.",
+				})
+			}
 			w.emit(protocol.EventTurnCompleted, turn.turnID, "", map[string]any{"status": "completed"})
 		}
 		return
@@ -1194,6 +1233,145 @@ func (w *claudeCodeWorker) handleStreamEvent(turnID string, state *claudeStreamS
 	}
 }
 
+func (w *claudeCodeWorker) markClaudeToolCompleted(state *claudeStreamState, callID string) {
+	if callID == "" {
+		return
+	}
+	if state.completedTools == nil || len(state.completedTools) > 1024 {
+		state.completedTools = make(map[string]bool)
+	}
+	state.completedTools[callID] = true
+}
+
+func (w *claudeCodeWorker) emitClaudeToolDone(turnID, callID string, meta claudeToolMeta, status string, isErr bool) {
+	if meta.isPlanTool {
+		return
+	}
+	normStatus := normalizeTerminalToolStatus(status, isErr)
+	var durationMs int64
+	if !meta.startedAt.IsZero() {
+		durationMs = time.Since(meta.startedAt).Milliseconds()
+	}
+	if meta.isSubagent {
+		now := time.Now().UnixMilli()
+		evType := protocol.EventAgentCompleted
+		if isErr || normStatus != "completed" {
+			evType = protocol.EventAgentFailed
+		}
+		resolvedParent := meta.parentAgentID
+		if resolvedParent == "" {
+			resolvedParent = "agent_main"
+		}
+		payload := map[string]any{
+			"agent_id":        callID,
+			"session_id":      w.cfg.SessionID,
+			"turn_id":         turnID,
+			"parent_agent_id": resolvedParent,
+			"name":            meta.agentName,
+			"role":            meta.agentRole,
+			"status":          normStatus,
+			"task_summary":    meta.summary,
+			"prompt":          meta.prompt,
+			"current_action":  normStatus,
+			"updated_at":      now,
+			"completed_at":    now,
+		}
+		if meta.model != "" {
+			payload["model_ref"] = meta.model
+			payload["model"] = meta.model
+		}
+		w.emit(evType, turnID, callID, payload)
+		return
+	}
+	kind := meta.kind
+	if kind == "" {
+		kind = "tool"
+	}
+	payload := map[string]any{
+		"call_id":     callID,
+		"kind":        kind,
+		"status":      normStatus,
+		"is_error":    isErr,
+		"duration_ms": durationMs,
+	}
+	if meta.parentAgentID != "" {
+		payload["parent_agent_id"] = meta.parentAgentID
+	}
+	if meta.name != "" {
+		payload["name"] = meta.name
+	}
+	w.emit(protocol.EventToolCompleted, turnID, callID, payload)
+}
+
+func (w *claudeCodeWorker) flushClaudeChildTools(turnID string, state *claudeStreamState, parentCallID, status string, isErr bool) {
+	if parentCallID == "" || len(state.activeTools) == 0 {
+		return
+	}
+	type entry struct {
+		id   string
+		meta claudeToolMeta
+	}
+	var children []entry
+	for id, meta := range state.activeTools {
+		if meta.parentAgentID == parentCallID {
+			children = append(children, entry{id: id, meta: meta})
+			delete(state.activeTools, id)
+			w.markClaudeToolCompleted(state, id)
+		}
+	}
+	sort.Slice(children, func(i, j int) bool {
+		if !children[i].meta.startedAt.Equal(children[j].meta.startedAt) {
+			return children[i].meta.startedAt.Before(children[j].meta.startedAt)
+		}
+		return children[i].id < children[j].id
+	})
+	for _, ch := range children {
+		if ch.meta.isSubagent {
+			w.flushClaudeChildTools(turnID, state, ch.id, status, isErr)
+		}
+		w.emitClaudeToolDone(turnID, ch.id, ch.meta, status, isErr)
+	}
+}
+
+func (w *claudeCodeWorker) flushActiveTools(turnID string, state *claudeStreamState, terminalStatus string, isErr bool) {
+	if state == nil || len(state.activeTools) == 0 {
+		return
+	}
+	type entry struct {
+		id   string
+		meta claudeToolMeta
+	}
+	var tools, agents []entry
+	for id, meta := range state.activeTools {
+		delete(state.activeTools, id)
+		w.markClaudeToolCompleted(state, id)
+		if meta.isPlanTool {
+			continue
+		}
+		if meta.isSubagent {
+			agents = append(agents, entry{id: id, meta: meta})
+		} else {
+			tools = append(tools, entry{id: id, meta: meta})
+		}
+	}
+	sortEntries := func(items []entry) {
+		sort.Slice(items, func(i, j int) bool {
+			if !items[i].meta.startedAt.Equal(items[j].meta.startedAt) {
+				return items[i].meta.startedAt.Before(items[j].meta.startedAt)
+			}
+			return items[i].id < items[j].id
+		})
+	}
+	sortEntries(tools)
+	sortEntries(agents)
+	for _, item := range tools {
+		w.emitClaudeToolDone(turnID, item.id, item.meta, terminalStatus, isErr)
+	}
+	for _, item := range agents {
+		w.emitClaudeToolDone(turnID, item.id, item.meta, terminalStatus, isErr)
+	}
+}
+
 func (w *claudeCodeWorker) handleAssistantEvent(turnID string, state *claudeStreamState, raw map[string]any) {
 	msg, ok := raw["message"].(map[string]any)
 	if !ok || msg == nil {
@@ -1203,6 +1381,7 @@ func (w *claudeCodeWorker) handleAssistantEvent(turnID string, state *claudeStre
 	if !ok {
 		return
 	}
+	msgID := firstString(msg, "id")
 	if parentID := strings.TrimSpace(firstString(raw, "parent_tool_use_id")); parentID != "" {
 		now := time.Now().UnixMilli()
 		for _, rawBlock := range content {
@@ -1238,11 +1417,34 @@ func (w *claudeCodeWorker) handleAssistantEvent(turnID string, state *claudeStre
 					"current_action": "thinking",
 					"updated_at":     now,
 				})
-			case "tool_use":
-				w.handleToolUseBlockWithParent(turnID, state, block, parentID)
+			case "tool_use", "server_tool_use", "mcp_tool_use":
+				w.handleToolUseBlockWithParentAndMsg(turnID, state, block, parentID, msgID)
 			}
 		}
 		return
+	}
+	if msgID != "" && len(state.activeTools) > 0 {
+		type entry struct {
+			id   string
+			meta claudeToolMeta
+		}
+		var stale []entry
+		for id, meta := range state.activeTools {
+			if !meta.isSubagent && !meta.isPlanTool && meta.parentAgentID == "" && meta.msgID != "" && meta.msgID != msgID {
+				stale = append(stale, entry{id: id, meta: meta})
+				delete(state.activeTools, id)
+				w.markClaudeToolCompleted(state, id)
+			}
+		}
+		sort.Slice(stale, func(i, j int) bool {
+			if !stale[i].meta.startedAt.Equal(stale[j].meta.startedAt) {
+				return stale[i].meta.startedAt.Before(stale[j].meta.startedAt)
+			}
+			return stale[i].id < stale[j].id
+		})
+		for _, item := range stale {
+			w.emitClaudeToolDone(turnID, item.id, item.meta, "completed", false)
+		}
 	}
 	if state.msgSeq == 0 {
 		state.msgSeq = 1
@@ -1299,8 +1501,8 @@ func (w *claudeCodeWorker) handleAssistantEvent(turnID string, state *claudeStre
 			thinkOrd++
 			w.emit(protocol.EventReasoningCompleted, turnID, itemID, map[string]any{"text": txt})
 
-		case "tool_use":
-			w.handleToolUseBlockWithParent(turnID, state, block, "")
+		case "tool_use", "server_tool_use", "mcp_tool_use":
+			w.handleToolUseBlockWithParentAndMsg(turnID, state, block, "", msgID)
 		}
 	}
 
@@ -1315,13 +1517,24 @@ func (w *claudeCodeWorker) handleAssistantEvent(turnID string, state *claudeStre
 }
 
 func (w *claudeCodeWorker) handleToolUseBlock(turnID string, state *claudeStreamState, block map[string]any) {
-	w.handleToolUseBlockWithParent(turnID, state, block, "")
+	w.handleToolUseBlockWithParentAndMsg(turnID, state, block, "", "")
 }
 
 func (w *claudeCodeWorker) handleToolUseBlockWithParent(turnID string, state *claudeStreamState, block map[string]any, parentToolUseID string) {
+	w.handleToolUseBlockWithParentAndMsg(turnID, state, block, parentToolUseID, "")
+}
+
+func (w *claudeCodeWorker) handleToolUseBlockWithParentAndMsg(turnID string, state *claudeStreamState, block map[string]any, parentToolUseID, msgID string) {
 	callID := firstString(block, "id")
 	if callID == "" {
-		callID = "tool_" + uuid.NewString()
+		// Without a stable tool_use id a synthetic UUID could never match tool_result.
+		return
+	}
+	if state.completedTools != nil && state.completedTools[callID] {
+		return
+	}
+	if state.activeTools == nil {
+		state.activeTools = make(map[string]claudeToolMeta)
 	}
 	toolName := firstString(block, "name")
 	input, _ := block["input"].(map[string]any)
@@ -1346,6 +1559,7 @@ func (w *claudeCodeWorker) handleToolUseBlockWithParent(turnID string, state *cl
 		state.activeTools[callID] = claudeToolMeta{
 			name:          toolName,
 			kind:          "agent",
+			msgID:         msgID,
 			isSubagent:    true,
 			parentAgentID: parentAgentID,
 			startedAt:     time.Now(),
@@ -1384,6 +1598,7 @@ func (w *claudeCodeWorker) handleToolUseBlockWithParent(turnID string, state *cl
 				state.activeTools[callID] = claudeToolMeta{
 					name:       toolName,
 					kind:       "plan",
+					msgID:      msgID,
 					isPlanTool: true,
 					startedAt:  time.Now(),
 				}
@@ -1396,6 +1611,7 @@ func (w *claudeCodeWorker) handleToolUseBlockWithParent(turnID string, state *cl
 			state.activeTools[callID] = claudeToolMeta{
 				name:          toolName,
 				kind:          "plan",
+				msgID:         msgID,
 				isPlanTool:    true,
 				parentAgentID: parentToolUseID,
 				startedAt:     time.Now(),
@@ -1412,6 +1628,7 @@ func (w *claudeCodeWorker) handleToolUseBlockWithParent(turnID string, state *cl
 	state.activeTools[callID] = claudeToolMeta{
 		name:          toolName,
 		kind:          kind,
+		msgID:         msgID,
 		parentAgentID: parentToolUseID,
 		diffEntry:     diffEntry,
 		startedAt:     time.Now(),
@@ -1511,10 +1728,17 @@ func (w *claudeCodeWorker) handleUserEvent(turnID string, state *claudeStreamSta
 	evParentID := strings.TrimSpace(firstString(raw, "parent_tool_use_id"))
 	for _, rawBlock := range content {
 		block, ok := rawBlock.(map[string]any)
-		if !ok || firstString(block, "type") != "tool_result" {
+		if !ok {
+			continue
+		}
+		bt := firstString(block, "type")
+		if bt != "tool_result" && !strings.HasSuffix(bt, "_tool_result") {
 			continue
 		}
 		callID := firstString(block, "tool_use_id", "id")
+		if callID == "" {
+			continue
+		}
 		isErr, _ := block["is_error"].(bool)
 		rawOutput := extractClaudeToolResultText(block["content"])
 
@@ -1522,6 +1746,7 @@ func (w *claudeCodeWorker) handleUserEvent(turnID string, state *claudeStreamSta
 		if hasMeta {
 			delete(state.activeTools, callID)
 		}
+		w.markClaudeToolCompleted(state, callID)
 		parentID := evParentID
 		if hasMeta && meta.parentAgentID != "" {
 			parentID = meta.parentAgentID
@@ -1544,6 +1769,7 @@ func (w *claudeCodeWorker) handleUserEvent(turnID string, state *claudeStreamSta
 				status = "failed"
 				evType = protocol.EventAgentFailed
 			}
+			w.flushClaudeChildTools(turnID, state, callID, status, isErr)
 			resolvedParent := parentID
 			if resolvedParent == "" {
 				resolvedParent = "agent_main"
@@ -2240,6 +2466,28 @@ func (w *claudeCodeWorker) ResolveApprovalWithAnswersBy(_ context.Context, appro
 	return nil
 }
 
+func (w *claudeCodeWorker) StartCompact(ctx context.Context) (string, bool, error) {
+	w.mu.Lock()
+	sid := w.claudeSessionID
+	w.mu.Unlock()
+	if sid == "" {
+		return "", false, errors.New("no active Claude Code session to compact")
+	}
+	turn, err := w.startTurnInternal(ctx, TurnRequest{
+		Prompt:         "/compact",
+		ApprovalPolicy: "plan",
+	}, claudeTurnOptions{
+		ephemeralPolicy:       true,
+		suppressCompactNotice: false,
+		isCompact:             true,
+		timeout:               5 * time.Minute,
+	})
+	if err != nil {
+		return "", false, err
+	}
+	return turn.turnID, true, nil
+}
+
 func (w *claudeCodeWorker) CompactThread(ctx context.Context) error {
 	w.mu.Lock()
 	sid := w.claudeSessionID
@@ -2253,6 +2501,7 @@ func (w *claudeCodeWorker) CompactThread(ctx context.Context) error {
 	}, claudeTurnOptions{
 		ephemeralPolicy:       true,
 		suppressCompactNotice: true,
+		timeout:               5 * time.Minute,
 	})
 	if err != nil {
 		return err

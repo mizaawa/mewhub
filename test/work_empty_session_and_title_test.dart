@@ -495,6 +495,12 @@ void main() {
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
         await _pumpFrames(tester);
 
+        // Desktop starts projects collapsed; expand Alpha to inspect real vs hidden empty sessions.
+        expect(find.text('Real Scratch Task'), findsOneWidget);
+        expect(find.text('Real Alpha Task'), findsNothing);
+        await tester.tap(find.byKey(const ValueKey('work-folder-ws-alpha')));
+        await _pumpFrames(tester);
+
         expect(find.text('Real Alpha Task'), findsOneWidget);
         expect(find.text('Real Scratch Task'), findsOneWidget);
         expect(find.text('Work session in Alpha'), findsNothing);
@@ -575,7 +581,9 @@ void main() {
       final draftId = harness.work.activeSessionId!;
       expect(draftId, 'created-1');
 
-      // 2. Project Beta `+` reuses & rebinds the same draft instead of creating a second one.
+      // 2. Expand Project Beta so inline `+` is shown; tapping it reuses & rebinds the same draft.
+      await tester.tap(find.byKey(const ValueKey('work-folder-ws-beta')));
+      await _pumpFrames(tester);
       await tester.tap(find.byKey(const ValueKey('work-folder-new-ws-beta')));
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
       await _pumpFrames(tester);
@@ -661,6 +669,8 @@ void main() {
             ),
           ),
         );
+        await _pumpFrames(tester);
+        await tester.tap(find.byKey(const ValueKey('work-folder-ws-alpha')));
         await _pumpFrames(tester);
 
         // Initially hidden in drawer; header displays clean workspace name instead of "Work session in Alpha".

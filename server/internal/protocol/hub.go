@@ -264,7 +264,7 @@ func (h *Hub) Subscribe(sessionID string, lastSeq int64) (*SubscriptionResult, e
 	h.FlushSession(sessionID)
 
 	// Register live channel BEFORE reading SQLite so zero events are missed in the gap.
-	ch := make(chan EventEnvelope, 256)
+	ch := make(chan EventEnvelope, 1024)
 	h.mu.Lock()
 	if h.closed {
 		h.mu.Unlock()
@@ -393,21 +393,48 @@ func (h *Hub) IsAcked(sessionID string, targetSeq int64) bool {
 func (h *Hub) broadcast(env EventEnvelope) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	incomingDelta := IsDeltaEvent(env.Type)
 	for _, sub := range h.subs {
-		if sub.sessionID == "*" || sub.sessionID == env.SessionID {
+		if sub.sessionID != "*" && sub.sessionID != env.SessionID {
+			continue
+		}
+		select {
+		case sub.ch <- env:
+			continue
+		default:
+		}
+		if incomingDelta {
+			// Slow subscriber: shed streaming delta rather than evicting critical lifecycle events.
+			continue
+		}
+		n := len(sub.ch)
+		keep := make([]EventEnvelope, 0, n)
+		evicted := false
+		for i := 0; i < n; i++ {
 			select {
-			case sub.ch <- env:
+			case old := <-sub.ch:
+				if !evicted && IsDeltaEvent(old.Type) {
+					evicted = true
+					continue
+				}
+				keep = append(keep, old)
 			default:
-				// Slow subscriber: drop oldest unread buffered event to avoid stalling the node.
-				select {
-				case <-sub.ch:
-				default:
-				}
-				select {
-				case sub.ch <- env:
-				default:
-				}
+				i = n
 			}
+		}
+		if !evicted && len(keep) >= cap(sub.ch) && len(keep) > 0 {
+			// No buffered delta available to shed; drop the oldest unread item so the critical event fits.
+			keep = keep[1:]
+		}
+		for _, old := range keep {
+			select {
+			case sub.ch <- old:
+			default:
+			}
+		}
+		select {
+		case sub.ch <- env:
+		default:
 		}
 	}
 }
